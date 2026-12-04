@@ -4,7 +4,7 @@
 // iPhone kilitlemeye izin vermez: orada yalnızca uyarı ve döndürme kilidi ipucu çıkar. Tablet ve bilgisayarda uyarı yok.
 
 // Yatay oynanan oyunlar (birinci şahıs görüş ve iki elle kontrol). Geri kalan her oyun dikey.
-export const YATAY = new Set(['catisma', 'blok-adasi']);
+export const YATAY = new Set(['catisma', 'blok-adasi', 'hali-saha']);
 export const yonu = (id) => (YATAY.has(id) ? 'yatay' : 'dikey');
 
 const CSS = `

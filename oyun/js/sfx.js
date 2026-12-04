@@ -615,7 +615,7 @@ const SCENE_OF = {
   'aramizdaki-casus': 'tension', 'frekans': 'quiz', 'renk-sasirtmaca': 'party', 'iki-dogru-bir-yalan': 'tension', 'bosluk-doldur': 'party', 'sayi-bombasi': 'tension', 'cabuk-hesap': 'quiz', 'dogru-yanlis': 'quiz', 'hafiza-sirasi': 'tension', 'kor-labirent': 'tension', 'uyum-testi': 'lobby', 'kod-adi': 'tension', 'ates-su-bilgi': 'quiz', 'baskent-yarisi': 'quiz', 'siradaki-sayi': 'quiz', 'harf-karmasi': 'quiz', 'parmak-yarisi': 'party', 'kelime-avi': 'quiz', 'ciz-tahmin': 'party', 'kurye-yarisi': 'race', 'sumo-tepsisi': 'race', 'mini-golf': 'race', 'mutfak-kaosu': 'party', 'sicak-patates': 'party', 'pizza-kulesi': 'party', 'sosis-bowling': 'race',
 };
 // Kendi müziğini çalan 3D oyunlarda site sahnesi susar (müzikler üst üste binmesin)
-const OWN_MUSIC = new Set(['catisma', 'blok-adasi', 'kurye-yarisi', 'sumo-tepsisi', 'mini-golf', 'mutfak-kaosu', 'pizza-kulesi', 'sosis-bowling', 'sicak-patates', 'hesabi-kim-oder', 'tas-kagit-makas', 'sayi-bombasi', 'hafiza-sirasi', 'tostuna-dovus', 'parmak-yarisi', 'kor-labirent', 'uyum-testi', 'aramizdaki-casus', 'vampir-koylu', 'dogruluk-cesaret', 'kim-yapar', 'anlat-bakalim', 'sessiz-sinema', 'ciz-tahmin', 'kelime-avi', 'iki-dogru-bir-yalan', 'bu-mu-su-mu', 'bil-bakalim', 'emoji-bilmece', 'baskent-yarisi', 'dogru-yanlis', 'tahmin-ustasi', 'harf-karmasi', 'renk-sasirtmaca']);
+const OWN_MUSIC = new Set(['catisma', 'blok-adasi', 'hali-saha', 'kurye-yarisi', 'sumo-tepsisi', 'mini-golf', 'mutfak-kaosu', 'pizza-kulesi', 'sosis-bowling', 'sicak-patates', 'hesabi-kim-oder', 'tas-kagit-makas', 'sayi-bombasi', 'hafiza-sirasi', 'tostuna-dovus', 'parmak-yarisi', 'kor-labirent', 'uyum-testi', 'aramizdaki-casus', 'vampir-koylu', 'dogruluk-cesaret', 'kim-yapar', 'anlat-bakalim', 'sessiz-sinema', 'ciz-tahmin', 'kelime-avi', 'iki-dogru-bir-yalan', 'bu-mu-su-mu', 'bil-bakalim', 'emoji-bilmece', 'baskent-yarisi', 'dogru-yanlis', 'tahmin-ustasi', 'harf-karmasi', 'renk-sasirtmaca']);
 
 export function sceneFor(gameId, view) {
   if (!gameId) return 'lobby';
@@ -639,6 +639,7 @@ const GAME_SOUNDS = {
   'satranc'() { return true; }, // kendi seslerini çalar
   'tavla'() { return true; }, // kendi seslerini çalar
   'okey'() { return true; }, // kendi seslerini çalar
+  'hali-saha'() { return true; }, // kendi seslerini çalar
   'blok-adasi'() { return true; }, // blok adası kendi seslerini ve müziğini çalar
   'pizza-kulesi'() { return true; }, // pizza kulesi kendi seslerini ve müziğini çalar
   'sosis-bowling'() { return true; }, // sosis bowling kendi seslerini ve müziğini çalar
