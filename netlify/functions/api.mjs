@@ -24,7 +24,16 @@ async function gizli(st) {
   if (!g?.k) { g = { k: crypto.randomBytes(32).toString('hex') }; await st.setJSON('gizli', g); }
   return g.k;
 }
-async function sifreBilgi(st) { return (await st.get('sifre', { type: 'json' })) || VARSAYILAN; }
+// TEK SEFERLİK şifre sıfırlama (2026-12-05-b): ilk çağrıda uygular, sonra işaret kaydı bırakır. Şifre yalnız özet olarak yazılı; girişten sonra panelden değiştirilir.
+const SIFIRLA = { id: '2026-12-05-b', salt: 'a59d8c1209de8b1a', hash: 'aceebd8fb077fea4fa22accac49149588432b04fe7fa1abaad8665f6f694af84', it: 150000 };
+async function sifreBilgi(st) {
+  if ((await st.get('sifirla-isareti')) !== SIFIRLA.id) {
+    const eski = (await st.get('sifre', { type: 'json' })) || VARSAYILAN;
+    await st.setJSON('sifre', { salt: SIFIRLA.salt, it: SIFIRLA.it, hash: SIFIRLA.hash, pv: (eski.pv || 0) + 1 });
+    await st.set('sifirla-isareti', SIFIRLA.id);
+  }
+  return (await st.get('sifre', { type: 'json' })) || VARSAYILAN;
+}
 function imzala(k, p) { const b = b64u(JSON.stringify(p)); return b + '.' + crypto.createHmac('sha256', k).update(b).digest('base64url'); }
 async function yetki(req, st) {
   const t = (req.headers.get('authorization') || '').replace(/^Bearer /, '');
