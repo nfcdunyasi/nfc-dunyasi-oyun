@@ -3,6 +3,7 @@
 // Veriler Netlify fonksiyonunda (/api) saklanır; yerleşik temalar /oyun/js/themes.js içinden okunur.
 import { THEMES } from '/oyun/js/themes.js?v=2026-12-05-d';
 import { qrMatris } from '/yonetim/qr.js?v=2026-11-24-b';
+import { altyapiYorum, RENDER_PLANLAR, tl as tlTam } from '/yonetim/altyapi.js?v=2026-12-05-e';
 
 const SITE = 'https://nfcdunyasi.com';
 const SUNUCU = String(window.OYUN_SUNUCU || '').replace(/\/+$/, '');
@@ -203,7 +204,7 @@ function goster() {
   sonHash = location.hash;
   window.scrollTo(0, 0);
   if (a !== 'isletme' && a !== 'yeni') E = null;
-  if (a === 'ozet') { sekmeIsaretle('ozet'); sayfa.innerHTML = ozetHtml(); istKartOzet(); }
+  if (a === 'ozet') { sekmeIsaretle('ozet'); sayfa.innerHTML = ozetHtml(); istKartOzet(); altyapiKart(); }
   else if (a === 'istatistik') { sekmeIsaretle('istatistik'); istatistikSayfa(b ? decodeURIComponent(b) : null); }
   else if (a === 'isletmeler') { sekmeIsaretle('isletmeler'); sayfa.innerHTML = listeHtml(); }
   else if (a === 'isletme' || a === 'yeni') { sekmeIsaretle('isletmeler'); duzenleyici(a === 'yeni' ? null : decodeURIComponent(b || '')); }
@@ -230,6 +231,7 @@ function ozetHtml() {
     <div class="sayi"><small>Yayındaki işletme</small><b>${L.filter((x) => x.durum === 'yayinda' && x.aktif !== false).length}</b><em>toplam ${L.length} işletme</em></div>
     <div class="sayi mor"><small>Hazırlanan</small><b>${hazirlanan.length}</b><em>tema ya da QR aşamasında</em></div>
   </div>
+  <section class="kart" style="margin-top:16px"><div class="kb"><h2>💸 Paket ve limit</h2><span class="bosluk"></span><button class="dugme kucuk" data-act="altyapi-yenile">↻ Yenile</button></div><div id="altyapi"><p class="not" style="margin:0">Render ve Netlify’dan kullanım alınıyor…</p></div></section>
   <div class="izgara iki" style="margin-top:16px">
     <section class="kart"><div class="kb"><h2>📊 Bugün oyunlarda</h2><span class="bosluk"></span><a class="dugme kucuk" href="#/istatistik">Ayrıntı</a></div><div id="istOzet"><p class="not" style="margin:0">Yükleniyor…</p></div></section>
     <section class="kart"><div class="kb"><h2>⏰ Geciken ödemeler</h2></div>
@@ -833,6 +835,61 @@ function soruFormu(b, { k = null, ek = null } = {}) {
 }
 
 // ---------------------------------------------------------------- ayarlar
+// ---------------------------------------------------------------- paket ve limit (Render + Netlify)
+const ALTYAPI = { d: null };
+const SEV = { tamam: ['yesil', '✅ Uygun'], izle: ['sari', '👀 Takipte'], dusur: ['mavi', '💡 Düşürülebilir'], yukselt: ['kirmizi', '⬆️ Yükselt'], hata: ['gri', '⚙️ Kurulum'] };
+async function altyapiKart(yenile = false) {
+  const el = $('#altyapi'); if (!el) return;
+  if (yenile) el.innerHTML = '<p class="not" style="margin:0">Yenileniyor…</p>';
+  try { ALTYAPI.d = await api('/altyapi' + (yenile ? '?yenile=1' : '')); }
+  catch (e) { el.innerHTML = `<p class="not" style="margin:0">⚠️ ${esc(e.message)}</p>`; return; }
+  if (!$('#altyapi')) return;
+  $('#altyapi').innerHTML = altyapiHtml(ALTYAPI.d);
+}
+function cubuk(oran, etiket) {
+  if (oran == null || !isFinite(oran)) return '';
+  const w = Math.max(2, Math.min(100, oran * 100)), renk = oran >= 0.9 ? '#e5533d' : oran >= 0.6 ? '#f2b705' : '#2fae6b';
+  return `<div class="cubuk-s"><span>${esc(etiket)}</span><b>%${Math.round(oran * 100)}</b></div><div class="cubuk"><i style="width:${w}%;background:${renk}"></i></div>`;
+}
+function altyapiHtml(d) {
+  const m = { kur: 50, dahilGb: 5, gbUsd: 0.15, ...(S.ayar?.maliyet || {}) };
+  const yayinda = hepsi().filter((x) => x.durum === 'yayinda' && x.aktif !== false).length;
+  const y = altyapiYorum(d, m, yayinda), r = y.render, n = y.netlify, kur = y.kur;
+  const rozet = (s) => `<span class="rozet ${SEV[s]?.[0] || 'gri'}">${SEV[s]?.[1] || s}</span>`;
+  const blok = (ad, z, ust, cubuklar, dugmeler) => `<div class="alt-blok"><div class="alt-bas"><h3>${ad}</h3>${rozet(z.seviye)}</div>
+    <p class="alt-baslik">${esc(z.baslik || '')}</p>${ust || ''}${cubuklar || ''}
+    ${z.maddeler.length ? `<ul class="alt-liste">${z.maddeler.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+    ${dugmeler ? `<div class="alt-dug">${dugmeler}</div>` : ''}</div>`;
+  const servis = d?.render?.servis || 'srv-darromjbc2fs7389l61g', takim = d?.netlify?.takim || 'beratsiyar04';
+  const rUst = r.plan ? `<p class="not" style="margin:4px 0 8px">Paket: <b>${esc(r.plan.etiket)}</b> · ${r.plan.usd ? `${r.plan.usd} $ ≈ ${tlTam(r.plan.usd * kur)}/ay` : 'ücretsiz'}${r.ayGb != null ? ` · bu ay ${r.ayGb < 1 ? Math.round(r.ayGb * 1024) + ' MB' : r.ayGb.toLocaleString('tr-TR', { maximumFractionDigits: 1 }) + ' GB'} veri` : ''}</p>` : '';
+  const rCub = (r.tahminGb != null ? cubuk(r.tahminGb / (r.dahilGb || 5), 'Veri kotası (ay sonu tahmini)') : '') + cubuk(r.bellekOran, 'Bellek (7 gün tepe)') + cubuk(r.cpuOran, 'İşlemci (7 gün ort.)');
+  const ayarUsd = +m.aylikUsd || 0, uyumsuz = r.plan && r.plan.usd !== ayarUsd;
+  const rDug = [
+    `<a class="dugme kucuk ${r.seviye === 'yukselt' || r.seviye === 'dusur' ? 'ana' : ''}" href="https://dashboard.render.com/web/${encodeURIComponent(servis)}/settings#instance-type" target="_blank" rel="noopener">Render’da paketi değiştir ↗</a>`,
+    uyumsuz ? `<button class="dugme kucuk" data-act="altyapi-uygula" data-plan="${esc(r.plan.ad)}">Maliyet hesabına ${esc(r.plan.etiket)} fiyatını yaz</button>` : '',
+  ].join('');
+  const nUst = n.plan ? `<p class="not" style="margin:4px 0 8px">Paket: <b>${esc(n.plan.ad)}</b> · ${n.planUsd ? `${n.planUsd} $ ≈ ${tlTam(n.planUsd * kur)}/ay` : 'ücretsiz'}${n.donemSon ? ` · dönem ${new Date(n.donemSon).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' })} biter` : ''}</p>` : '';
+  const nCub = cubuk(n.oran, 'Kota (şu an)') + cubuk(n.tahminOran, 'Kota (dönem sonu tahmini)');
+  const nDug = `<a class="dugme kucuk ${n.seviye === 'yukselt' ? 'ana' : ''}" href="https://app.netlify.com/teams/${encodeURIComponent(takim)}/billing/general" target="_blank" rel="noopener">Netlify planı ↗</a>`;
+  const kurulum = (r.seviye === 'hata' || n.seviye === 'hata') ? `<details class="alt-kur"><summary>Anahtarlar nasıl eklenir?</summary><ol>
+    <li>Render: dashboard.render.com → sağ üstte profil → <b>Account Settings → API Keys → Create API Key</b>. Anahtarı kopyala.</li>
+    <li>Netlify: app.netlify.com → profil → <b>User settings → Applications → Personal access tokens → New access token</b> (süresiz seç). Kopyala.</li>
+    <li>Netlify’da <b>fluffy-empanada-9a4187</b> sitesi → <b>Site configuration → Environment variables → Add a variable</b>: <code>RENDER_API_KEY</code> ve <code>NETLIFY_TOKEN</code> adlarıyla ekle, “Contains secret values” işaretli olsun.</li>
+    <li>Deploys sekmesinden <b>Trigger deploy</b> de, sonra burada ↻ Yenile’ye bas.</li></ol>
+    <p class="not">Anahtarlar yalnızca sunucuda durur; bu sayfaya ve tarayıcıya gelmez. Kimseyle paylaşma.</p></details>` : '';
+  const zaman = d?.t ? `${d.onbellek ? 'Son kontrol' : 'Şimdi alındı'}: ${new Date(d.t).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}` : '';
+  return `<div class="sayilar" style="margin-bottom:12px">
+      <div class="sayi ${y.seviye === 'yukselt' ? 'kirmizi' : y.seviye === 'tamam' ? 'yesil' : 'sari'}"><small>Tahmini aylık altyapı</small><b>${tlTam(y.toplamUsd * kur)}</b><em>${y.toplamUsd.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} $ · kur ${kur} ₺</em></div>
+    </div>
+    <div class="izgara iki">${blok('🎮 Oyun sunucusu (Render)', r, rUst, rCub, rDug)}${blok('🌐 Site (Netlify)', n, nUst, nCub, nDug)}</div>
+    ${kurulum}<p class="not" style="margin:10px 0 0">${zaman}. Paketi panel kendi kendine değiştirmez: para harcayan her değişiklik senin onayınla, yukarıdaki düğmeden yapılır.</p>`;
+}
+async function altyapiUygula(planAd) {
+  const p = RENDER_PLANLAR.find((x) => x.ad === planAd); if (!p) return;
+  const m = { kur: 50, dahilGb: 5, gbUsd: 0.15, ...(S.ayar?.maliyet || {}), aylikUsd: p.usd, plan: p.etiket + (p.usd ? '' : ' (ücretsiz)') };
+  try { S.ayar = await api('/ayar', { method: 'PUT', body: { maliyet: m } }); bildir('Maliyet hesabı güncellendi ✓'); altyapiKart(); }
+  catch (e) { bildir(e.message, true); }
+}
 function ayarlarHtml() {
   return `<div class="baslik-satir"><h1>Ayarlar</h1></div>
   <div class="izgara iki">
@@ -1109,6 +1166,8 @@ document.addEventListener('click', async (e) => {
   if (a === 'sq-daha') { SQ.n += 300; sorularYenile(); return; }
   if (!b) {
     if (a === 'cikis') return cikis();
+    if (a === 'altyapi-yenile') return altyapiKart(true);
+    if (a === 'altyapi-uygula') return altyapiUygula(el.dataset.plan);
     if (a === 'sunucu-yenile') { sunucuyaHaber(); bildir('Sunucuya gönderildi'); setTimeout(sunucuDurum, 3000); }
     return;
   }

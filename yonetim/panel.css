@@ -265,3 +265,18 @@ textarea.girdi { resize: vertical; min-height: 84px; line-height: 1.4; }
 .saatler i { display: block; background: var(--limon); border: 1.5px solid var(--murekkep); border-radius: 4px 4px 0 0; min-height: 2px; }
 .saatler small { font-size: 10px; font-weight: 800; color: var(--gri); text-align: center; height: 14px; }
 .sat.hesap { grid-template-columns: minmax(0, 1fr) auto; }
+/* paket ve limit */
+.alt-blok { border: 2px solid var(--murekkep); border-radius: 16px; padding: 12px 14px; background: var(--beyaz); min-width: 0; }
+.alt-bas { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.alt-bas h3 { margin: 0; font-size: 15px; }
+.alt-baslik { margin: 6px 0 0; font-weight: 800; font-size: 16px; }
+.alt-liste { margin: 8px 0 0; padding-left: 18px; font-size: 13.5px; }
+.alt-liste li { margin: 3px 0; }
+.alt-dug { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.cubuk-s { display: flex; justify-content: space-between; font-size: 12px; font-weight: 800; color: var(--gri); margin-top: 8px; }
+.cubuk { height: 10px; border-radius: 99px; border: 1.5px solid var(--murekkep); background: var(--kagit2); overflow: hidden; margin-top: 3px; }
+.cubuk i { display: block; height: 100%; border-radius: 99px; }
+.alt-kur { margin-top: 12px; border: 2px dashed var(--murekkep); border-radius: 14px; padding: 10px 14px; background: var(--kagit2); }
+.alt-kur summary { cursor: pointer; font-weight: 800; }
+.alt-kur ol { padding-left: 18px; font-size: 13.5px; }
+.alt-kur code { background: var(--beyaz); border: 1px solid var(--murekkep); border-radius: 6px; padding: 0 4px; }

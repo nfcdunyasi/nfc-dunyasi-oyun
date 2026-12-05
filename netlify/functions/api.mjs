@@ -105,6 +105,77 @@ function temizAyar(a) {
 }
 async function ayarAl(st) { const a = await st.get('ayar', { type: 'json' }); return a ? temizAyar(a) : { maliyet: { ...MALIYET_VARSAYILAN } }; }
 
+// ---- altyapı: Render ve Netlify'dan plan ve kullanım (anahtarlar yalnız ortam değişkeninde durur) ----
+// RENDER_API_KEY, NETLIFY_TOKEN zorunlu; RENDER_SERVIS ve NETLIFY_TAKIM verilmezse aşağıdakiler kullanılır.
+const RENDER_SERVIS0 = 'srv-darromjbc2fs7389l61g', NETLIFY_TAKIM0 = 'beratsiyar04';
+async function dis(url, anahtar) {
+  const r = await fetch(url, { headers: { authorization: 'Bearer ' + anahtar, accept: 'application/json' }, signal: AbortSignal.timeout(12000) });
+  const d = await r.json().catch(() => null);
+  if (!r.ok) throw new Error((d && (d.message || d.error)) || ('HTTP ' + r.status));
+  return d;
+}
+function seriler(d) { // Render metrik yanıtı: [{labels, unit, values:[{timestamp,value}]}]
+  const a = Array.isArray(d) ? d : Array.isArray(d?.data) ? d.data : [];
+  return a.map((s) => ({ birim: String(s.unit || '').toLowerCase(), v: (s.values || []).map((x) => ({ t: Date.parse(x.timestamp), v: +x.value || 0 })) }));
+}
+async function renderMetrik(anahtar, servis, ad, bas, son, coz) {
+  const q = new URLSearchParams({ resource: servis, startTime: new Date(bas).toISOString(), endTime: new Date(son).toISOString(), resolutionSeconds: String(coz) });
+  return seriler(await dis(`https://api.render.com/v1/metrics/${ad}?${q}`, anahtar));
+}
+async function renderBilgi() {
+  const anahtar = process.env.RENDER_API_KEY || '', servis = process.env.RENDER_SERVIS || RENDER_SERVIS0;
+  if (!anahtar) return { ok: false, anahtarYok: true };
+  const o = { ok: true, servis };
+  const s = await dis(`https://api.render.com/v1/services/${encodeURIComponent(servis)}`, anahtar);
+  o.ad = s.name || servis; o.plan = s.serviceDetails?.plan || 'bilinmiyor'; o.askida = s.suspended === 'suspended'; o.bolge = s.serviceDetails?.region || '';
+  const simdi = Date.now(), ayBas = Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1), h7 = simdi - 7 * GUN;
+  const toplaMb = (ss) => ss.reduce((a, s) => a + s.v.reduce((b, x) => b + x.v, 0) * (s.birim.startsWith('gb') ? 1024 : s.birim.startsWith('kb') ? 1 / 1024 : s.birim === 'b' || s.birim.startsWith('byte') ? 1 / 1048576 : 1), 0);
+  const tepe = (ss) => ss.reduce((a, s) => Math.max(a, ...s.v.map((x) => x.v), 0), 0);
+  const ort = (ss) => { const v = ss.flatMap((s) => s.v.map((x) => x.v)); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0; };
+  const mbYap = (ss) => ss.map((s) => ({ ...s, v: s.v.map((x) => ({ ...x, v: s.birim.startsWith('gb') ? x.v * 1024 : s.birim === 'b' || s.birim.startsWith('byte') ? x.v / 1048576 : s.birim.startsWith('kb') ? x.v / 1024 : x.v })) }));
+  const [bAy, b7, bel, belL, cpu, cpuL] = await Promise.allSettled([
+    renderMetrik(anahtar, servis, 'bandwidth', ayBas, simdi, 3600),
+    renderMetrik(anahtar, servis, 'bandwidth', h7, simdi, 3600),
+    renderMetrik(anahtar, servis, 'memory', h7, simdi, 3600),
+    renderMetrik(anahtar, servis, 'memory-limit', h7, simdi, 3600),
+    renderMetrik(anahtar, servis, 'cpu', h7, simdi, 3600),
+    renderMetrik(anahtar, servis, 'cpu-limit', h7, simdi, 3600),
+  ]);
+  const d = (x) => (x.status === 'fulfilled' ? x.value : null);
+  o.bant = d(bAy) ? { ayMb: toplaMb(d(bAy)), ayBas } : null;
+  o.son7Mb = d(b7) ? toplaMb(d(b7)) : null;
+  o.aktifSaat7 = d(b7) ? new Set(d(b7).flatMap((s) => s.v.filter((x) => x.v > 0.05).map((x) => Math.floor(x.t / 36e5)))).size : null;
+  o.bellek = d(bel) && d(bel).length ? { tepeMb: tepe(mbYap(d(bel))), ortMb: ort(mbYap(d(bel))), limitMb: d(belL) && d(belL).length ? tepe(mbYap(d(belL))) : null } : null;
+  o.islemci = d(cpu) && d(cpu).length ? { tepe: tepe(d(cpu)), ort: ort(d(cpu)), limit: d(cpuL) && d(cpuL).length ? tepe(d(cpuL)) : null } : null;
+  const ilkHata = [bAy, bel, cpu].find((x) => x.status === 'rejected');
+  if (ilkHata && !o.bant) o.metrikHata = String(ilkHata.reason?.message || ilkHata.reason).slice(0, 160);
+  return o;
+}
+async function netlifyBilgi() {
+  const anahtar = process.env.NETLIFY_TOKEN || '', takim = process.env.NETLIFY_TAKIM || NETLIFY_TAKIM0;
+  if (!anahtar) return { ok: false, anahtarYok: true };
+  const o = { ok: true, takim };
+  const [hes, bw] = await Promise.allSettled([
+    dis(`https://api.netlify.com/api/v1/accounts/${encodeURIComponent(takim)}`, anahtar),
+    dis(`https://api.netlify.com/api/v1/accounts/${encodeURIComponent(takim)}/bandwidth`, anahtar),
+  ]);
+  if (hes.status === 'fulfilled') { o.plan = hes.value.type_name || hes.value.type || ''; o.planUsd = +hes.value.type_monthly_price || 0; }
+  if (bw.status === 'fulfilled' && bw.value) {
+    const b = bw.value; o.bant = { kullanilan: +b.used || 0, dahil: +b.included || 0, ek: +b.additional || 0, bas: b.period_start_date || null, son: b.period_end_date || null, guncel: b.last_updated_at || null };
+  } else if (bw.status === 'rejected') o.bantHata = String(bw.reason?.message || bw.reason).slice(0, 160);
+  if (hes.status === 'rejected' && bw.status === 'rejected') throw new Error(o.bantHata || 'Netlify yanıt vermedi');
+  return o;
+}
+async function altyapi(st, yenile) {
+  const eski = await st.get('altyapi-onbellek', { type: 'json' });
+  if (!yenile && eski && Date.now() - eski.t < 10 * 60e3) return { ...eski, onbellek: true };
+  const sar = async (f) => { try { return await f(); } catch (e) { return { ok: false, hata: String(e.message || e).slice(0, 200) }; } };
+  const [render, netlify] = await Promise.all([sar(renderBilgi), sar(netlifyBilgi)]);
+  const o = { t: Date.now(), render, netlify };
+  await st.setJSON('altyapi-onbellek', o);
+  return o;
+}
+
 async function hepsi(st) {
   const { blobs } = await st.list({ prefix: 'isletme/' });
   const out = await Promise.all(blobs.map((b) => st.get(b.key, { type: 'json' })));
@@ -168,6 +239,7 @@ export default async (req, context) => {
     if (m === 'GET' && yol[0] === 'yonetim') {
       return json({ isletmeler: await hepsi(st), sorular: (await st.get('sorular', { type: 'json' })) || {}, ayar: await ayarAl(st) });
     }
+    if (m === 'GET' && yol[0] === 'altyapi') return json(await altyapi(st, url.searchParams.get('yenile') === '1'));
     if (m === 'GET' && yol[0] === 'istat') {
       const bas = url.searchParams.get('bas') || '', son = url.searchParams.get('son') || '';
       if (!GUN_RE.test(bas) || !GUN_RE.test(son) || bas > son) return hata('tarih aralığı geçersiz');
