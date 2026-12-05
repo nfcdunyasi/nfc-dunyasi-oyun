@@ -176,6 +176,14 @@ async function altyapi(st, yenile) {
   return o;
 }
 
+// TEK SEFERLİK (2026-12-05-f): panelde kayıtlı Cajun Corner temasının renklerini amber palete çevirir; logo, emoji ve linkler korunur.
+const CAJUN_GOC = { id: '2026-12-05-f', vars: { gece: '196 112 10', morarti: '140 72 8', murekkep: '44 24 6', ortu: '255 251 238', limon: '255 205 40', cay: '100 42 6' } };
+async function cajunGoc(st) {
+  if ((await st.get('goc-cajun')) === CAJUN_GOC.id) return;
+  const x = await st.get('isletme/cajun-corner', { type: 'json' });
+  if (x?.tema) { x.tema.vars = { ...(x.tema.vars || {}), ...CAJUN_GOC.vars }; await st.setJSON('isletme/cajun-corner', x); }
+  await st.set('goc-cajun', CAJUN_GOC.id);
+}
 async function hepsi(st) {
   const { blobs } = await st.list({ prefix: 'isletme/' });
   const out = await Promise.all(blobs.map((b) => st.get(b.key, { type: 'json' })));
@@ -192,6 +200,7 @@ export default async (req, context) => {
     if (m === 'GET' && yol[0] === 'tema' && yol[1]) {
       const slug = decodeURIComponent(yol[1]).toLowerCase();
       if (!SLUG_RE.test(slug)) return hata('yok', 404);
+      if (slug === 'cajun-corner') await cajunGoc(st);
       const x = await st.get('isletme/' + slug, { type: 'json' });
       const ch = { 'cache-control': 'public, max-age=0, must-revalidate', 'netlify-cdn-cache-control': 'public, s-maxage=60, stale-while-revalidate=600' };
       if (!x || (!x.tema && x.aktif !== false)) return json({ slug, yok: true }, 404, ch);
@@ -237,6 +246,7 @@ export default async (req, context) => {
     if (!(await yetki(req, st))) return hata('Oturum süresi doldu, tekrar giriş yap', 401);
 
     if (m === 'GET' && yol[0] === 'yonetim') {
+      await cajunGoc(st);
       return json({ isletmeler: await hepsi(st), sorular: (await st.get('sorular', { type: 'json' })) || {}, ayar: await ayarAl(st) });
     }
     if (m === 'GET' && yol[0] === 'altyapi') return json(await altyapi(st, url.searchParams.get('yenile') === '1'));
