@@ -106,7 +106,7 @@ function temizAyar(a) {
 async function ayarAl(st) { const a = await st.get('ayar', { type: 'json' }); return a ? temizAyar(a) : { maliyet: { ...MALIYET_VARSAYILAN } }; }
 
 // ---- altyapı: Render ve Netlify'dan plan ve kullanım (anahtarlar yalnız ortam değişkeninde durur) ----
-// RENDER_API_KEY, NETLIFY_TOKEN zorunlu; RENDER_SERVIS ve NETLIFY_TAKIM verilmezse aşağıdakiler kullanılır.
+// RENDER_API_KEY, NETLIFY_TOKEN (Netlify ortam değişkeni, 2026-12-05 eklendi) zorunlu; RENDER_SERVIS ve NETLIFY_TAKIM verilmezse aşağıdakiler kullanılır.
 const RENDER_SERVIS0 = 'srv-darromjbc2fs7389l61g', NETLIFY_TAKIM0 = 'beratsiyar04';
 async function dis(url, anahtar) {
   const r = await fetch(url, { headers: { authorization: 'Bearer ' + anahtar, accept: 'application/json' }, signal: AbortSignal.timeout(12000) });
