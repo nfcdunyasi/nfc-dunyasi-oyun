@@ -2,8 +2,8 @@
 // Kurye Yarışı'nın küçük WebGL motorunu ve masa karakterlerini kullanır: oyuncu her oyunda aynı görünür (burada formayla).
 // Top yolu çekirdekte deterministik: sunucu vuruşu onaylar, telefon topu kendi hesaplar. Kendi futbolcunu telefon yürütür,
 // diğerleri (insan, bot, kaleci) sunucudan gelen durumdan yumuşatılarak çizilir.
-import { _eng } from './kuryeYarisi.js?v=2026-12-05-c';
-import { _masa } from './masa3d.js?v=2026-12-05-c';
+import { _eng } from './kuryeYarisi.js?v=2026-12-05-d';
+import { _masa } from './masa3d.js?v=2026-12-05-d';
 const { limb, brandInfo, ctx2d, placeLabels, EmoteUI, aoOn, detailOn, drawToon, postFX, KIT, shadowBegin, shadowCast, shadowEnd, autoRes, sfx, clamp, lerp, esc, hexRGB, C, shade, M, makeGL, MB, freeMesh, makeTexture, useProg, drawMesh, drawSky, drawDynamic, emitSoft, TOD, Res, Snd, pcol, vibrate, ONE3, injectStyle, medal } = _eng();
 let MA = null;
 const masa = () => MA || (MA = _masa());

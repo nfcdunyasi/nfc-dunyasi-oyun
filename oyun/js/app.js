@@ -1,8 +1,8 @@
-import * as sfx from './sfx.js?v=2026-12-05-c';
-import { $, esc, toast, vibrate, fmtTime } from './ui.js?v=2026-12-05-c';
-import { gameRenderers } from './games/index.js?v=2026-12-05-c';
-import { THEMES, THEME_VARS } from './themes.js?v=2026-12-05-c';
-import { yonOyun, YATAY, YON_IKON } from './yon.js?v=2026-12-05-c';
+import * as sfx from './sfx.js?v=2026-12-05-d';
+import { $, esc, toast, vibrate, fmtTime } from './ui.js?v=2026-12-05-d';
+import { gameRenderers } from './games/index.js?v=2026-12-05-d';
+import { THEMES, THEME_VARS } from './themes.js?v=2026-12-05-d';
+import { yonOyun, YATAY, YON_IKON } from './yon.js?v=2026-12-05-d';
 
 const SESSION_KEY = 'nfcd:session';
 const NICK_KEY = 'nfcd:nick';

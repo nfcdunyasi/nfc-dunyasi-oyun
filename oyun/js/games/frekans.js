@@ -1,5 +1,5 @@
-import { esc } from '../ui.js?v=2026-12-05-c';
-import { act, btn, hostOr, center, progress, scoreList, countdown, keepInput } from './_kit.js?v=2026-12-05-c';
+import { esc } from '../ui.js?v=2026-12-05-d';
+import { act, btn, hostOr, center, progress, scoreList, countdown, keepInput } from './_kit.js?v=2026-12-05-d';
 
 let tick = null;
 export function destroy() { clearInterval(tick); tick = null; }

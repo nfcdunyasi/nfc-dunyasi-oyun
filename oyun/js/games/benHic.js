@@ -1,5 +1,5 @@
-import { esc } from '../ui.js?v=2026-12-05-c';
-import { act, btn, hostOr, center, card, people, progress } from './_kit.js?v=2026-12-05-c';
+import { esc } from '../ui.js?v=2026-12-05-d';
+import { act, btn, hostOr, center, card, people, progress } from './_kit.js?v=2026-12-05-d';
 
 export function destroy() {}
 

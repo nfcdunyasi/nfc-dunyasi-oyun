@@ -1,6 +1,6 @@
 // Oyun arayüzlerinin ortak parçaları
-import { countdownTick } from '../sfx.js?v=2026-12-05-c';
-import { esc, fmtTime } from '../ui.js?v=2026-12-05-c';
+import { countdownTick } from '../sfx.js?v=2026-12-05-d';
+import { esc, fmtTime } from '../ui.js?v=2026-12-05-d';
 
 const TONES = {
   limon: 'bg-limon text-murekkep',
