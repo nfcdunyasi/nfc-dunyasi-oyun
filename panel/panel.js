@@ -2,7 +2,7 @@
 // Tek girişle üç ürünün özeti: Okut ve Oyna (/api, işletmeler ve aylık ödemeler), Düğün Planla (/dugun-api, salonlar,
 // düğünler ve düğün başı ücret) ve Randevu Vaktim (/randevu-api, işletmeler, randevular ve aylık ücret).
 // Oturum anahtarı üç panelle ortaktır (localStorage 'yonetim-token').
-import { THEMES } from '/oyun/js/themes.js?v=2026-11-24-b';
+import { THEMES } from '/oyun/js/themes.js?v=2026-12-05-d';
 import { $, esc, ikon, markaIkon, bildir, onayla, TL, sayiYaz } from '/dugun/js/ui.js?v=2026-11-24-b';
 import * as C from '/dugun/js/cekirdek.js?v=2026-11-24-b';
 import * as U from '/dugun/js/ucret.js?v=2026-11-24-b';

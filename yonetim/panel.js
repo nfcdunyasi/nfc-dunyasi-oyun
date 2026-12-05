@@ -1,7 +1,7 @@
 // Okut ve Oyna · Yönetici paneli (nfcdunyasi.com/yonetim)
 // İşletmeler ve temaları, takip durumu, QR kartları, ödemeler ve oyun soruları tek yerden yönetilir.
 // Veriler Netlify fonksiyonunda (/api) saklanır; yerleşik temalar /oyun/js/themes.js içinden okunur.
-import { THEMES } from '/oyun/js/themes.js?v=2026-11-24-b';
+import { THEMES } from '/oyun/js/themes.js?v=2026-12-05-d';
 import { qrMatris } from '/yonetim/qr.js?v=2026-11-24-b';
 
 const SITE = 'https://nfcdunyasi.com';
