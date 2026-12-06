@@ -11,6 +11,8 @@ const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
 const RGB_RE = /^\d{1,3} \d{1,3} \d{1,3}$/;
 const VARS = ['gece', 'morarti', 'murekkep', 'ortu', 'limon', 'cay'];
 const DURUMLAR = ['gorusme', 'tasarim', 'onay', 'qr', 'yayinda', 'durdu'];
+const ARKA_ID = /^[a-f0-9]{12}$/;
+const ARKA_EN_COK = 1_500_000; // bayt; panel görseli küçültüp webp'ye çevirerek yükler (genelde 150-300 KB)
 
 const store = () => getStore({ name: 'yonetim', consistency: 'strong' });
 const json = (d, st = 200, h = {}) => new Response(JSON.stringify(d), { status: st, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...h } });
@@ -61,7 +63,10 @@ function temizTema(t) {
   if (ig && !/^[A-Za-z0-9._]{1,30}$/.test(ig)) throw new Error('Instagram kullanıcı adı geçersiz');
   if (rv && !/^https:\/\/[^\s"'<>]+$/.test(rv)) throw new Error('Google yorum linki https:// ile başlamalı');
   const deco = (Array.isArray(t.deco) ? t.deco : []).map((x) => str(x, 16)).filter(Boolean).slice(0, 8);
-  return { name: str(t.name, 40), tagline: str(t.tagline, 60) || 'Okut ve Oyna', shape: t.shape === 'wide' ? 'wide' : undefined, logo, links: { instagram: ig, review: rv }, vars, deco };
+  const sure = t.sure == null || t.sure === '' ? undefined : Math.round(sayi(t.sure, 5, 180, 30)); // masa süresi (dakika); yoksa sunucunun varsayılanı (30)
+  const bekle = t.bekle == null || t.bekle === '' ? undefined : Math.round(sayi(t.bekle, 0, 720, 0)) || undefined; // süre dolunca tekrar girmeden önce beklenecek dakika
+  const arka = typeof t.arka === 'string' && ARKA_ID.test(t.arka) ? t.arka : ''; // /api/arka/<kod>?v=<arka> görseli
+  return { name: str(t.name, 40), tagline: str(t.tagline, 60) || 'Okut ve Oyna', shape: t.shape === 'wide' ? 'wide' : undefined, logo, links: { instagram: ig, review: rv }, vars, deco, sure, bekle, arka };
 }
 function temizIsletme(slug, x, eski) {
   const o = {
@@ -206,6 +211,15 @@ export default async (req, context) => {
       if (!x || (!x.tema && x.aktif !== false)) return json({ slug, yok: true }, 404, ch);
       return json({ slug, aktif: x.aktif !== false, tema: x.aktif !== false ? x.tema : null }, 200, ch);
     }
+    if (m === 'GET' && yol[0] === 'arka' && yol[1]) {
+      const slug = decodeURIComponent(yol[1]).toLowerCase(), id = url.searchParams.get('v') || '';
+      if (!SLUG_RE.test(slug) || !ARKA_ID.test(id)) return hata('yok', 404);
+      const g = await st.getWithMetadata(`arka/${slug}/${id}`, { type: 'arrayBuffer' });
+      if (!g?.data) return hata('yok', 404);
+      const tip = /^image\/(webp|jpeg|png)$/.test(g.metadata?.tip || '') ? g.metadata.tip : 'image/webp';
+      const uzun = 'public, max-age=31536000, immutable'; // adres görsel değişince değişir (?v=)
+      return new Response(g.data, { status: 200, headers: { 'content-type': tip, 'cache-control': uzun, 'netlify-cdn-cache-control': uzun } });
+    }
     if (m === 'GET' && yol[0] === 'sorular') {
       const s = (await st.get('sorular', { type: 'json' })) || {};
       return json({ banks: s });
@@ -264,6 +278,22 @@ export default async (req, context) => {
       const a = temizAyar(b);
       await st.setJSON('ayar', a);
       return json(a);
+    }
+    if (m === 'PUT' && yol[0] === 'arka' && yol[1]) {
+      const slug = decodeURIComponent(yol[1]).toLowerCase();
+      if (!SLUG_RE.test(slug)) return hata('QR kodu geçersiz');
+      const b = await req.json().catch(() => ({}));
+      const mm = /^data:(image\/(?:webp|jpeg|png));base64,([A-Za-z0-9+/=]+)$/.exec(typeof b.gorsel === 'string' ? b.gorsel : '');
+      if (!mm) return hata('Görsel okunamadı');
+      const veri = Buffer.from(mm[2], 'base64');
+      if (veri.length > ARKA_EN_COK) return hata('Görsel çok büyük');
+      const id = crypto.createHash('sha256').update(veri).digest('hex').slice(0, 12);
+      await st.set(`arka/${slug}/${id}`, veri, { metadata: { tip: mm[1], t: Date.now() } });
+      // bu işletmenin eski, kullanılmayan görsellerini sil (kayıtlı olan ve yeni yüklenen kalır)
+      const kayitli = (await st.get('isletme/' + slug, { type: 'json' }))?.tema?.arka;
+      const { blobs } = await st.list({ prefix: `arka/${slug}/` });
+      await Promise.all(blobs.map((x) => x.key.split('/').pop()).filter((k) => k !== id && k !== kayitli).map((k) => st.delete(`arka/${slug}/${k}`)));
+      return json({ arka: id, bayt: veri.length });
     }
     if (yol[0] === 'isletme' && yol[1]) {
       const slug = decodeURIComponent(yol[1]).toLowerCase();

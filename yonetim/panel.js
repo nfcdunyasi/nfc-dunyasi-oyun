@@ -309,6 +309,21 @@ function duzenleyici(slug) {
         <p class="not">Oyun bitince ve açılışta “⭐ Bizi puanla” ile “📷 Bizi takip et” düğmeleri bu linklere gider.</p>
       </div></section>
 
+      <section class="kart"><div class="kb"><h2>⏱️ Oyun ayarları</h2></div><div class="yigin">
+        <label class="alan"><span>Masa süresi <small>oda kurulunca geri sayım bu süreden başlar</small></span><select class="girdi" data-k="tema.sure">
+          <option value="" ${t.sure ? '' : 'selected'}>Varsayılan (30 dakika)</option>
+          ${SURELER.map((d) => `<option value="${d}" ${+t.sure === d ? 'selected' : ''}>${d} dakika</option>`).join('')}</select></label>
+        <label class="alan"><span>Süre dolunca tekrar girme beklemesi <small>aynı telefon bu süre boyunca yeni oda kuramaz</small></span><select class="girdi" data-k="tema.bekle">
+          <option value="" ${t.bekle ? '' : 'selected'}>Yok (hemen tekrar girebilir)</option>
+          ${BEKLEMELER.map(([d, a]) => `<option value="${d}" ${+t.bekle === d ? 'selected' : ''}>${a}</option>`).join('')}</select></label>
+        <div class="kb" style="margin:6px 0 0"><b style="font-size:14px">Arka plan görseli</b><span class="bosluk"></span></div>
+        <div class="arka-alan">${t.arka ? `<div class="arka-on" style="background-image:url('${esc(arkaAdres(E.yeni ? E.slug : x.slug, t.arka))}')"></div>` : '<div class="arka-on bos">Standart<br>arka plan</div>'}
+          <div class="yigin" style="gap:8px"><div class="dugmeler">
+            <label class="dugme kucuk ana">🖼️ ${t.arka ? 'Değiştir' : 'Görsel yükle'}<input type="file" accept="image/*" data-act="arka-dosya" hidden></label>
+            ${t.arka ? '<button class="dugme kucuk" data-act="arka-sil">🗑 Kaldır</button>' : ''}</div>
+            <p class="not">Oyunun klasik arka planı yerine bu görsel görünür. Dik (telefon ekranı gibi) görsel en iyisidir; yazılar okunsun diye görsel biraz koyulaştırılır.</p></div></div>
+      </div></section>
+
       <section class="kart"><div class="kb"><h2>📋 Takip</h2></div><div class="yigin">
         <div class="durum-adim">${DURUMLAR.map(([k, i, a], n) => `<button data-act="durum" data-d="${k}" class="${n === di ? 'on' : n < di ? 'gecti' : ''}"><i>${i}</i>${a}</button>`).join('')}</div>
         ${eksikler(x).length ? `<div class="uyari">Eksikler: ${esc(eksikler(x).join(' · '))}</div>` : '<div class="uyari" style="background:#d7f5e3">Her şey tamam 👍</div>'}
@@ -358,6 +373,27 @@ function kirlet(temaMi = false) {
   if (!E) return; E.kirli = true; if (temaMi) E.temaDegisti = true;
   const k = $('#kcubuk'); if (k) k.hidden = false;
 }
+const BEKLEMELER = [[30, '30 dakika'], [60, '1 saat'], [90, '1,5 saat'], [120, '2 saat'], [180, '3 saat']];
+const SURELER = [10, 15, 20, 25, 30, 40, 45, 60, 90, 120];
+const arkaAdres = (slug, id) => `/api/arka/${encodeURIComponent(slug)}?v=${id}`;
+// Arka plan görseli: telefon ekranına göre küçültülür (en çok 1080×1920), webp'ye çevrilip yüklenir
+async function arkaYukle(dosya) {
+  const slug = E.yeni ? E.slug : E.x.slug;
+  if (!SLUG_RE.test(slug)) { bildir('Önce işletmenin adını yaz', true); return; }
+  bildir('Görsel yükleniyor…');
+  const url = URL.createObjectURL(dosya);
+  try {
+    const img = await resimYukle(url);
+    const k = Math.min(1, 1080 / img.naturalWidth, 1920 / img.naturalHeight);
+    const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    let veri = '';
+    for (const q of [0.8, 0.68, 0.55]) { veri = c.toDataURL('image/webp', q); if (!veri.startsWith('data:image/webp')) veri = c.toDataURL('image/jpeg', q); if (veri.length < 1_400_000) break; }
+    const d = await api('/arka/' + encodeURIComponent(slug), { method: 'PUT', body: { gorsel: veri } });
+    E.x.tema.arka = d.arka; kirlet(true); duzenleyici(E.yeni ? null : E.slug); kirlet(true);
+    bildir(`Görsel hazır (${Math.round(d.bayt / 1024)} KB). Oyunda görünmesi için Kaydet'e bas`);
+  } catch (e) { bildir(e.message || 'Görsel okunamadı', true); } finally { URL.revokeObjectURL(url); }
+}
 function setYol(o, yol, v) { const p = yol.split('.'); let a = o; for (let i = 0; i < p.length - 1; i++) a = a[p[i]] ??= {}; a[p.at(-1)] = v; }
 function logoOnizle() {
   const el = $('#logoOn'); if (!el || !E) return;
@@ -374,7 +410,8 @@ function telefonCiz() {
   const st = VARS.map(([k]) => `--th-${k}:${rgb2hex(v[k])}`).join(';') + `;--th-limon-rgb:${v.limon}`;
   const yer = [[8, 14], [80, 9], [86, 40], [6, 52], [84, 70], [12, 86], [52, 93], [90, 94]];
   const deco = (t.deco || []).length ? yer.map(([l, tp], i) => `<span class="emo" style="left:${l}%;top:${tp}%">${esc(t.deco[i % t.deco.length])}</span>`).join('') : '';
-  el.innerHTML = `<div class="telefon" style="${st}"><div class="desen"></div>${deco}
+  const arka = t.arka ? `;background:linear-gradient(rgb(0 0 0 / .30), rgb(0 0 0 / .52)), url('${arkaAdres(E.yeni ? E.slug : E.x.slug, t.arka)}') center/cover no-repeat, var(--th-gece)` : '';
+  el.innerHTML = `<div class="telefon" style="${st}${arka}">${t.arka ? '' : `<div class="desen"></div>${deco}`}
     <div class="ust"><div class="lg ${t.shape === 'wide' ? 'genis' : ''}" style="${t.logo ? `background-image:url('${t.logo}')` : ''}">${t.logo ? '' : esc(graf(E.x.ad || '?')[0] || '?')}</div>
       ${t.shape === 'wide' ? '' : `<div class="ad">${esc(E.x.ad || 'İşletme adı')}</div>`}<div class="slogan">${esc(t.tagline || 'Okut ve Oyna')} · NFC Dünyası altyapısıyla</div>
       <div class="lnk">${t.links?.review ? '<span style="background:var(--th-limon);color:var(--th-murekkep)">⭐ Bizi puanla</span>' : ''}${t.links?.instagram ? '<span style="background:var(--th-ortu);color:var(--th-murekkep)">📷 Bizi takip et</span>' : ''}</div></div>
@@ -403,6 +440,8 @@ document.addEventListener('input', (e) => {
   if (k === 'slug') { E.slugElle = true; const v = slugla(el.value.replace(/\s/g, '-')); E.slug = v; $('#qrLink').value = qrUrl(v || '…'); kirlet(); qrGecikmeli(); return; }
   if (k === 'deco') { E.x.tema.deco = graf(el.value).filter((s) => s.trim() && !/^[\s,;]$/.test(s)).slice(0, 8); kirlet(true); telefonCiz(); return; }
   if (k === 'tema.links.instagram') { let v = el.value.trim(); const m = /instagram\.com\/([A-Za-z0-9._]+)/i.exec(v); if (m) v = m[1]; E.x.tema.links.instagram = v.replace(/^@/, ''); kirlet(true); telefonCiz(); return; }
+  if (k === 'tema.bekle') { E.x.tema.bekle = el.value ? Number(el.value) : undefined; kirlet(true); return; }
+  if (k === 'tema.sure') { E.x.tema.sure = el.value ? Number(el.value) : undefined; kirlet(true); return; }
   if (k.startsWith('tema.')) { setYol(E.x, k, el.value); kirlet(true); telefonCiz(); qrGecikmeli(); return; }
   if (k === 'aktif') { E.x.aktif = el.checked; kirlet(); return; }
   if (k === 'odeme.ucretli') { E.x.odeme.periyot = el.checked ? 'aylik' : 'yok'; kirlet(); duzenleyici(E.yeni ? null : E.slug); return; }
@@ -412,6 +451,7 @@ document.addEventListener('input', (e) => {
 document.addEventListener('change', (e) => {
   const el = e.target;
   if (el.dataset.act === 'logo-dosya' && el.files?.[0]) { logoKirp(el.files[0]); el.value = ''; }
+  if (el.dataset.act === 'arka-dosya' && el.files?.[0]) { arkaYukle(el.files[0]); el.value = ''; }
 });
 
 async function kaydet() {
@@ -1123,6 +1163,7 @@ document.addEventListener('click', async (e) => {
   if (a === 'palet') { E.x.tema.vars = { ...PALETLER[+el.dataset.i][1] }; kirlet(true); duzenleyici(E.yeni ? null : E.slug); return; }
   if (a === 'emoji') { const d = E.x.tema.deco ||= []; if (d.length >= 8) d.shift(); d.push(el.dataset.e); kirlet(true); const i = $('[data-k="deco"]'); if (i) i.value = d.join(' '); telefonCiz(); return; }
   if (a === 'logo-yazi') return logoYazi();
+  if (a === 'arka-sil') { E.x.tema.arka = ''; kirlet(true); duzenleyici(E.yeni ? null : E.slug); kirlet(true); return; }
   if (a === 'logo-sil') { E.x.tema.logo = ''; E.x.tema.shape = undefined; kirlet(true); duzenleyici(E.yeni ? null : E.slug); return; }
   if (a === 'renk-oner') return renkOner();
   if (a === 'kopyala') { const v = $('#qrLink').value; try { await navigator.clipboard.writeText(v); bildir('Link kopyalandı'); } catch { $('#qrLink').select(); } return; }

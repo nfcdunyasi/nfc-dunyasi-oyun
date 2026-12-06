@@ -280,3 +280,7 @@ textarea.girdi { resize: vertical; min-height: 84px; line-height: 1.4; }
 .alt-kur summary { cursor: pointer; font-weight: 800; }
 .alt-kur ol { padding-left: 18px; font-size: 13.5px; }
 .alt-kur code { background: var(--beyaz); border: 1px solid var(--murekkep); border-radius: 6px; padding: 0 4px; }
+.arka-alan { display: flex; gap: 14px; align-items: center; }
+.arka-on { flex: 0 0 auto; width: 74px; height: 128px; border: 3px solid var(--murekkep); border-radius: 14px; background: #ddd center/cover no-repeat; box-shadow: 3px 3px 0 var(--murekkep); }
+.arka-on.bos { display: grid; place-items: center; text-align: center; font-size: 11.5px; font-weight: 800; color: var(--gri); background: repeating-linear-gradient(45deg, #f2f0f7 0 8px, #e7e3f0 8px 16px); }
+.arka-alan .dugmeler { display: flex; flex-wrap: wrap; gap: 8px; }

@@ -80,7 +80,8 @@ const serverNow = () => Date.now() + state.clockOffset;
 const isHost = () => !!state.room && state.room.hostId === state.me;
 const hostName = () => state.room?.players.find((p) => p.isHost)?.nickname ?? 'oda sahibi';
 const gameMeta = (id) => state.catalog.games.find((g) => g.id === id);
-const inviteUrl = () => `${location.origin}/oyun/?oda=${state.room.code}`;
+const temaParam = () => (THEMES[themeSlug] && SLUG_OK(themeSlug) ? `&t=${themeSlug}` : '');
+const inviteUrl = () => `${location.origin}/oyun/?oda=${state.room.code}${temaParam()}`;
 
 socket.on('connect', async () => {
   const saved = storage.get(SESSION_KEY);
@@ -135,8 +136,41 @@ socket.on('room:kicked', (payload) => {
   toast(payload?.message ?? 'Odadan çıkarıldın.');
 });
 
+// ---- Tekrar oynama beklemesi: süresi dolan telefon, işletmenin panelden seçtiği süre kadar yeni oda kuramaz / katılamaz ----
+// Hesap yok; telefona işaret bırakılır. Gizli sekme ya da tarayıcı verisini silen bunu aşabilir (bilinen sınır).
+const KILIT_KEY = 'nfcd:kilit';
+const kilitOku = () => { try { const k = JSON.parse(localStorage.getItem(KILIT_KEY) || '{}'); return k && typeof k === 'object' ? k : {}; } catch { return {}; } };
+function kilitKoy(slug, dk) {
+  if (!slug || !(dk > 0)) return;
+  const k = kilitOku(), now = Date.now();
+  for (const x of Object.keys(k)) if (k[x] <= now) delete k[x];
+  k[slug] = now + dk * 60e3;
+  try { localStorage.setItem(KILIT_KEY, JSON.stringify(k)); } catch { /* gizli sekme */ }
+}
+const kilitKalan = () => { const sl = themeSlug && THEMES[themeSlug]?.bekle > 0 ? themeSlug : null; return sl ? Math.max(0, (kilitOku()[sl] || 0) - Date.now()) : 0; };
+let kilitGoster = false;
+function renderKilit(ms) {
+  const dk = Math.ceil(ms / 60e3), sa = Math.floor(dk / 60), d2 = dk % 60;
+  const sure = sa ? `${sa} saat${d2 ? ` ${d2} dakika` : ''}` : `${dk} dakika`;
+  $('#app').innerHTML = `
+    <section class="pt-16 text-center">
+      ${brandHero()}
+      <div class="mt-8 rounded-3xl border-4 border-murekkep bg-limon p-6 text-murekkep shadow-sticker">
+        <p class="text-5xl" aria-hidden="true">⏳</p>
+        <h2 class="mt-3 text-2xl font-extrabold leading-tight">Masa süreniz doldu</h2>
+        <p class="mt-2 font-semibold">Yeni oyun için yaklaşık <b>${sure}</b> sonra tekrar bekleriz. Başkalarına da sıra gelsin!</p>
+      </div>
+      <p class="mt-6 text-sm text-ortu/60">Bir NFC Dünyası ürünüdür.</p>
+    </section>`;
+}
+setInterval(() => { // bekleme bitince ya da değişince ana sayfayı yenile
+  if (currentScreen !== 'home') return;
+  const k = kilitKalan(); if (k > 0 || kilitGoster) { if (k > 0) renderKilit(k); else renderHome(); kilitGoster = k > 0; }
+}, 20000);
+
 socket.on('session:ended', (payload) => {
   state.ended = payload;
+  kilitKoy(themeSlug, THEMES[themeSlug]?.bekle);
   storage.del(SESSION_KEY);
   closeSheet();
   vibrate([200, 100, 200]);
@@ -160,7 +194,7 @@ let currentScreen = null;
 
 // ---- İşletme teması: sadece QR ile gelenlere (ya da o QR'ın odasındakilere) uygulanır ----
 const SLUG_TAKMA = { 'eliz-cups-bowl': 'eliz' }; // QR'da görünen uzun ad -> tema kodu
-const qrSlug = ((x) => SLUG_TAKMA[x] || x)(String(new URLSearchParams(location.search).get('kaynak') ?? window.OYUN_KAYNAK ?? '').toLowerCase()); // OYUN_KAYNAK: sadece önizleme sayfası kullanır
+const qrSlug = ((x) => SLUG_TAKMA[x] || x)(String(params.get('kaynak') || params.get('t') || window.OYUN_KAYNAK || '').toLowerCase()); // t: davet linki/QR'ı, sadece tema (istatistiğe sayılmaz) // OYUN_KAYNAK: sadece önizleme sayfası kullanır
 // Tema yalnızca bu açılışta ?kaynak=<kod> varsa geçerli olur; kodsuz açılan sayfa her zaman standart görünümdür.
 const SLUG_OK = (x) => /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/.test(x);
 // Panelden eklenen temalar sonradan yüklenir; kod geçerliyse şimdiden saklanır, tema gelince uygulanır
@@ -174,6 +208,7 @@ function currentThemeSlug() {
   return THEMES[slug] ? slug : null;
 }
 function syncTheme() {
+  document.documentElement.classList.remove('tema-bekle'); // bkz. index.html: ilk açılışta tema gelene kadar gizli
   const slug = currentThemeSlug();
   if (slug === themeSlug) return;
   themeSlug = slug;
@@ -183,6 +218,16 @@ function syncTheme() {
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t ? `rgb(${t.vars.gece})` : '#6C47FF');
   document.title = t ? `${t.name} | Okut ve Oyna` : 'Okut ve Oyna | NFC Dünyası Masa Oyunları';
   applyDeco(slug);
+  arkaUygula(slug, t);
+  // sonraki açılışta sayfa çizilmeden önce aynı renkler uygulansın (index.html'deki erken betik okur)
+  try { if (t && slug) localStorage.setItem('oyun-renk:' + slug, JSON.stringify({ v: t.vars, a: arkaUrl(slug, t) })); } catch { /* dolu */ }
+}
+// İşletmenin panelden yüklediği arka plan görseli (yoksa standart hareketli arka plan)
+const arkaUrl = (slug, t) => (t?.arka && /^[a-f0-9]{6,40}$/.test(t.arka) ? `/api/arka/${slug}?v=${t.arka}` : '');
+function arkaUygula(slug, t) {
+  const url = arkaUrl(slug, t), root = document.documentElement;
+  root.toggleAttribute('data-arka', !!url);
+  if (url) root.style.setProperty('--arka', `url("${url}")`); else root.style.removeProperty('--arka');
 }
 
 // İşletme temalarında arka planı o işletmeye uygun emojilerle süsle (sadece görsel, tıklanmaz)
@@ -306,6 +351,9 @@ const audioButtons = () => `
 /* ======================= Ana sayfa ======================= */
 
 function renderHome() {
+  const kk = kilitKalan();
+  kilitGoster = kk > 0;
+  if (kk > 0) return renderKilit(kk);
   const nick = $('#nick')?.value ?? storage.get(NICK_KEY) ?? '';
   const code = $('#code')?.value ?? state.prefillCode;
   const joinFirst = !!state.prefillCode;
@@ -423,7 +471,7 @@ async function enterRoom(event, payload) {
   storage.set(NICK_KEY, payload.nickname);
   storage.set(SESSION_KEY, { code: res.code, token: res.token });
   state.me = res.playerId;
-  history.replaceState(null, '', `/oyun/?oda=${res.code}`);
+  history.replaceState(null, '', `/oyun/?oda=${res.code}${temaParam()}`);
   applyRoom(res.room);
   sendSeen();
 }
@@ -661,18 +709,20 @@ const handlers = {
   },
 
   create() {
+    if (kilitKalan() > 0) return renderKilit(kilitKalan());
     const nickname = readNick();
     if (!nickname) return;
-    enterRoom('room:create', { nickname, source: state.source });
+    enterRoom('room:create', { nickname, source: state.source || themeSlug || '' });
   },
 
   'create-bots'() {
     const nickname = readNick();
     if (!nickname) return;
-    enterRoom('room:create', { nickname, source: state.source, bots: true });
+    enterRoom('room:create', { nickname, source: state.source || themeSlug || '', bots: true });
   },
 
   join() {
+    if (kilitKalan() > 0) return renderKilit(kilitKalan());
     const nickname = readNick();
     if (!nickname) return;
     const code = ($('#code')?.value ?? '').trim().toUpperCase();
@@ -756,7 +806,7 @@ function resetToHome() {
   state.room = null;
   state.game = null;
   state.prefillCode = '';
-  history.replaceState(null, '', '/oyun/');
+  history.replaceState(null, '', temaParam() ? `/oyun/?${temaParam().slice(1)}` : '/oyun/');
   render();
 }
 
@@ -789,6 +839,25 @@ document.addEventListener('keydown', (e) => {
 document.addEventListener('input', (e) => {
   if (e.target.id === 'code') e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
 });
+
+// ---- Ekran düzeni korunsun: klavye kapanınca (iPhone) sayfa kaymış kalmasın, yana kaymasın, yakınlaşma olduysa geri dönsün ----
+function zoomSifirla() {
+  const vv = window.visualViewport;
+  if (!vv || vv.scale <= 1.01) return;
+  const m = document.querySelector('meta[name="viewport"]');
+  if (!m) return;
+  const c = m.content; // içeriği kısa süre değiştirip geri koymak tarayıcıyı ölçeği 1'e döndürmeye zorlar
+  m.content = c.replace('maximum-scale=1,', 'maximum-scale=1.01,');
+  requestAnimationFrame(() => { m.content = c; });
+}
+let zoomZaman = 0;
+window.visualViewport?.addEventListener('resize', () => { clearTimeout(zoomZaman); zoomZaman = setTimeout(zoomSifirla, 350); });
+document.addEventListener('focusout', () => setTimeout(() => {
+  if (document.activeElement?.matches?.('input, textarea, select')) return;
+  window.scrollTo(0, window.scrollY);
+  zoomSifirla();
+}, 150));
+window.addEventListener('scroll', () => { if (window.scrollX) window.scrollTo(0, window.scrollY); }, { passive: true });
 
 // Panelden eklenen yeni bir temayla gelindiyse ilk çizimi tema gelene kadar (en çok 1,8 sn) beklet
 if (temaBekle) Promise.race([ilkTema, new Promise((r) => setTimeout(r, 1800))]).then(() => { temaBekle = false; themeSlug = '\u0000'; render(); });
