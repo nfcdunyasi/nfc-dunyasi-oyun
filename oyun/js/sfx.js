@@ -224,6 +224,59 @@ const shaker = (t, vol = 0.03) => noise(scene.bus, t, 0.07, vol, { type: 'bandpa
 const kick = (t, vol = 0.22) => tone(scene.bus, 110, t, 0.22, 'sine', vol, 42, 0.003);
 const snap = (t, vol = 0.05) => noise(scene.bus, t, 0.08, vol, { type: 'bandpass', freq: 1800, q: 1.5 });
 
+/* ---- Yılbaşı müziği: "Jingle Bells" (J. L. Pierpont, 1857; telif süresi dolmuş) üzerine kendi düzenlememiz ---- */
+// Çan (müzik kutusu / çelesta): temel ses ve hızla sönen üst sesler
+function zil(t, m, dur = 0.9, vol = 0.09) {
+  const f = mtof(m);
+  [[1, 1], [2, 0.32], [3.99, 0.12], [5.43, 0.05]].forEach(([k, a], i) => {
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    const d = dur / (1 + i * 0.8);
+    o.type = 'sine';
+    o.frequency.value = f * k;
+    env(g, t, 0.003, vol * a, d);
+    o.connect(g).connect(scene.bus);
+    o.start(t);
+    o.stop(t + d + 0.05);
+  });
+}
+// Kızak çıngırağı: tiz hışırtı ve birkaç metalik tıngırtı
+function cingirak(t, vol = 0.04, uzun = false) {
+  noise(scene.bus, t, uzun ? 0.24 : 0.08, vol, { type: 'bandpass', freq: 7800, q: 0.8, attack: 0.003 });
+  for (let i = 0; i < 3; i++) tone(scene.bus, 4300 + Math.random() * 2500, t + i * 0.011 + Math.random() * 0.008, 0.05, 'sine', vol * 0.3, null, 0.002);
+}
+// Atın nal sesi (kıta bölümünde): iki tonlu tahta tıkırtısı
+function nal(t, ince, vol = 0.035) {
+  tone(scene.bus, ince ? 1180 : 880, t, 0.035, 'sine', vol, ince ? 1050 : 780, 0.002);
+  noise(scene.bus, t, 0.03, vol * 0.5, { type: 'bandpass', freq: ince ? 2600 : 1900, q: 3 });
+}
+// Telefon hoparlöründe de duyulsun diye bas, bir oktav üstündeki tınıyla birlikte çalar
+function kalinBas(t, m, dur, vol = 0.13) { bass(t, m, dur, vol); pluck(t, m + 12, vol * 0.4, Math.min(0.3, dur), 'triangle'); }
+const akorVur = (t, notes, vol = 0.045) => notes.forEach((m) => pluck(t, m, vol, 0.22, 'triangle'));
+
+const YB_AKOR = { C: [60, 64, 67], F: [60, 65, 69], Dm: [62, 65, 69], G: [59, 62, 67], G7: [59, 62, 65, 67], D7: [60, 62, 66, 69], Am: [60, 64, 69] };
+const YB_BAS = { C: [48, 43], F: [41, 48], Dm: [50, 45], G: [43, 50], G7: [43, 50], D7: [50, 45], Am: [45, 52] }; // [kök, beşli]
+const YB_UCLU = { 4: 4, 5: 3, 7: 3, 9: 4, 11: 4, 0: 3, 2: 3 }; // Do majörde bir üçlü aşağısı (yarım ses)
+// Ölçüler: [bölüm, akor, ezgi [[adım, nota, uzunluk]…]]. Bölüm: g giriş, n nakarat, N nakarat (eşlikli), a ara, k kıta
+const YB_GIRIS = [['g', 'C', []], ['g', 'G7', [[8, 67, 2], [10, 71, 2], [12, 74, 2], [14, 77, 2]]]];
+const YB_EZGI = (() => {
+  const eee = [[0, 76, 4], [4, 76, 4], [8, 76, 8]], egcd = [[0, 76, 4], [4, 79, 4], [8, 72, 6], [14, 74, 2]], e = [[0, 76, 16]];
+  const feeee = [[0, 77, 4], [4, 76, 4], [8, 76, 4], [12, 76, 2], [14, 76, 2]];
+  const gedc = [[0, 67, 4], [4, 76, 4], [8, 74, 4], [12, 72, 4]], afed = [[0, 69, 4], [4, 77, 4], [8, 76, 4], [12, 74, 4]];
+  const ggfd = [[0, 79, 4], [4, 79, 4], [8, 77, 4], [12, 74, 4]];
+  return [
+    ['n', 'C', eee], ['n', 'C', eee], ['n', 'C', egcd], ['n', 'C', e],
+    ['n', 'F', [[0, 77, 4], [4, 77, 4], [8, 77, 6], [14, 77, 2]]], ['n', 'C', feeee], ['n', 'D7', [[0, 76, 4], [4, 74, 4], [8, 74, 4], [12, 76, 4]]], ['n', 'G', [[0, 74, 8], [8, 79, 8]]],
+    ['N', 'C', eee], ['N', 'C', eee], ['N', 'C', egcd], ['N', 'C', e],
+    ['N', 'F', [[0, 77, 4], [4, 77, 4], [8, 77, 4], [12, 77, 4]]], ['N', 'C', feeee], ['N', 'G7', ggfd], ['N', 'C', [[0, 72, 16]]],
+    ['a', 'C', []], ['a', 'Am', []], ['a', 'F', []], ['a', 'G', []], ['a', 'C', []], ['a', 'Am', []], ['a', 'Dm', []], ['a', 'G7', []],
+    ['k', 'C', gedc], ['k', 'C', [[0, 67, 12], [12, 67, 2], [14, 67, 2]]], ['k', 'C', gedc], ['k', 'F', [[0, 69, 16]]],
+    ['k', 'Dm', afed], ['k', 'G', [[0, 71, 16]]], ['k', 'G7', ggfd], ['k', 'C', [[0, 76, 16]]],
+    ['k', 'C', gedc], ['k', 'C', [[0, 67, 16]]], ['k', 'C', gedc], ['k', 'F', [[0, 69, 12], [12, 69, 4]]],
+    ['k', 'Dm', afed], ['k', 'G', [[0, 79, 4], [4, 79, 4], [8, 79, 4], [12, 79, 4]]], ['k', 'G7', [[0, 81, 4], [4, 79, 4], [8, 77, 4], [12, 74, 4]]], ['k', 'C', [[0, 72, 8], [12, 72, 2], [14, 74, 2]]],
+  ];
+})();
+
 /* ============================ Fon müzikleri ============================ */
 
 // Akorlar MIDI nota numarasıyla (60 = Do). Her ölçü 16 adım; her ölçüde bir akor.
@@ -239,6 +292,44 @@ const THEMES = {
       if (s in arp) pluck(t, chord[arp[s]] + 12, 0.07, 0.5, 'sine');
       if (s % 4 === 2) hat(t, 0.025);
       if (s === 4 || s === 12) snap(t, 0.03);
+    },
+  },
+  // Yılbaşı modunda giriş ve lobi: çanlı, çıngıraklı Jingle Bells. Giriş 2 ölçü, sonra nakarat – ara – kıta döngüsü
+  yilbasi: {
+    bpm: 116,
+    chords: [[60, 64, 67]], // kullanılmaz: ölçüler YB_EZGI'den gelir
+    step(t, s, _c, spb, bar = 0) {
+      const [bol, ak, ezgi] = bar < YB_GIRIS.length ? YB_GIRIS[bar] : YB_EZGI[(bar - YB_GIRIS.length) % YB_EZGI.length];
+      const akor = YB_AKOR[ak], [kok, bes] = YB_BAS[ak], q = spb / 4;
+      for (const [a, m, u] of ezgi) {
+        if (a !== s) continue;
+        zil(t, m, Math.min(1.4, u * q + 0.35), bol === 'k' ? 0.085 : 0.1);
+        if (bol === 'N') zil(t, m - (YB_UCLU[m % 12] ?? 3), Math.min(1.2, u * q + 0.3), 0.04);
+      }
+      if (bol === 'g') {
+        if (s === 0) { pad(t, akor, spb * 4, 0.03, 900); kalinBas(t, kok, spb * 3, 0.1); }
+        if (s % 2 === 0) cingirak(t, 0.015 + s * 0.0015 + bar * 0.012);
+      } else if (bol === 'n' || bol === 'N') {
+        if (s === 0) pad(t, akor, spb * 4, 0.028, 1200);
+        if (s === 0) kalinBas(t, kok, spb * 1.8);
+        if (s === 8) kalinBas(t, bes, spb * 1.8, 0.11);
+        if (s === 4 || s === 12) { akorVur(t, akor, 0.045); snap(t, 0.022); }
+        if (s % 2 === 0) cingirak(t, s % 4 === 0 ? 0.042 : 0.028, bol === 'N' && s === 0);
+      } else if (bol === 'a') {
+        if (s === 0) { pad(t, akor, spb * 4, 0.04, 900); kalinBas(t, kok, spb * 3.5, 0.11); }
+        if (s % 2 === 0) {
+          const n = [akor[0] + 12, akor[1] + 12, akor[2] + 12, akor[0] + 24];
+          zil(t, n[[0, 1, 2, 3, 2, 1, 0, 1][s / 2]], 0.7, 0.045);
+        }
+        if (s % 4 === 0) cingirak(t, 0.022);
+      } else {
+        if (s === 0) pad(t, akor, spb * 4, 0.028, 800);
+        if (s === 0) kalinBas(t, kok, spb * 1.8, 0.12);
+        if (s === 8) kalinBas(t, bes, spb * 1.8, 0.1);
+        if (s === 4 || s === 12) akorVur(t, akor, 0.035);
+        if (s % 2 === 0) nal(t, s % 4 === 2);
+        if (s === 0) cingirak(t, 0.022);
+      }
     },
   },
   // Parti oyunları: hareketli, neşeli. Do – Sol – La m – Fa
@@ -427,7 +518,7 @@ function schedule() {
   if (scene.next < ctx.currentTime) scene.next = ctx.currentTime + 0.05; // sekme uyuduysa yetiş
   while (scene.next < ahead) {
     const chord = theme.chords[scene.bar % theme.chords.length];
-    try { theme.step(scene.next, scene.step, chord, spb); } catch (e) { console.warn('[müzik]', scene.name, e); }
+    try { theme.step(scene.next, scene.step, chord, spb, scene.bar); } catch (e) { console.warn('[müzik]', scene.name, e); }
     scene.next += spb / 4;
     scene.step += 1;
     if (scene.step === 16) { scene.step = 0; scene.bar += 1; }

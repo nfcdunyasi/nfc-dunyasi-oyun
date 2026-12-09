@@ -9,6 +9,8 @@
   var ACC = [[], ['glasses'], [], ['shades'], [], ['headphones'], [], ['shades'], ['headphones'], ['glasses'], [], ['glasses']];
   var AVN = ['Kırmızı', 'Mavi', 'Yeşil', 'Sarı', 'Mor', 'Turuncu', 'Pembe', 'Turkuaz', 'Fıstık', 'Beyaz', 'Kahve', 'Lacivert'];
   var INK = '#120e22';
+  // Yılbaşı modunda (html[data-yilbasi], bkz. yilbasi.js) kafadarlar Noel Baba şapkası takar
+  var SAPKA = '<g class="pb-sapka"><path d="M11 17C11 5 21-2 33-2c12 0 22 7 26 15l-7 4z" fill="#e3262f" stroke="' + INK + '" stroke-width="2.6" stroke-linejoin="round"/><path d="M16 14c1-6 6-11 12-12" fill="none" stroke="#ff7d7d" stroke-width="2.4" stroke-linecap="round" opacity=".85"/><rect x="7" y="13" width="50" height="9" rx="4.5" fill="#fff" stroke="' + INK + '" stroke-width="2.6"/><circle cx="58" cy="14" r="5" fill="#fff" stroke="' + INK + '" stroke-width="2.4"/></g>';
   function dark(hex, k) { var n = parseInt(hex.slice(1), 16), f = function (v) { return Math.round(v * k); }; return 'rgb(' + f(n >> 16) + ',' + f((n >> 8) & 255) + ',' + f(n & 255) + ')'; }
   function buddy(i, cls) {
     i = ((i % 12) + 12) % 12;
@@ -34,7 +36,7 @@
       '<path d="M8 74c0-15 10-22 24-22s24 7 24 22z" fill="' + shirt + '" stroke="' + INK + '" stroke-width="3"/>' +
       '<path d="M26 48h12v9q-6 4-12 0z" fill="' + dark(skin.length === 7 ? skin : '#e6b08a', 0.88) + '" stroke="' + INK + '" stroke-width="2.5"/>' +
       '<path d="M10.5 27C10.5 14 20 7 32 7s21.5 7 21.5 20c0 15-9 26-21.5 26S10.5 42 10.5 27z" fill="' + skin + '" stroke="' + INK + '" stroke-width="3"/>' + top + eyes +
-      '<circle cx="18" cy="39" r="3.2" fill="#ff8fa3" opacity=".45"/><circle cx="46" cy="39" r="3.2" fill="#ff8fa3" opacity=".45"/>' + mouth + face + bow + '</svg>';
+      '<circle cx="18" cy="39" r="3.2" fill="#ff8fa3" opacity=".45"/><circle cx="46" cy="39" r="3.2" fill="#ff8fa3" opacity=".45"/>' + mouth + face + bow + (document.documentElement.hasAttribute('data-yilbasi') ? SAPKA : '') + '</svg>';
   }
   // ---- avatar seçimi: seçim cihazda saklanır, odaya girerken sunucuya gider; lobide kendi rozetine dokununca değişir ----
   var AV_KEY = 'nfc-avatar', myAv = null;

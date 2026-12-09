@@ -175,6 +175,7 @@ async function yukle() {
   S.isletmeler = new Map((d.isletmeler || []).map((x) => [x.slug, x]));
   S.sorular = d.sorular || {};
   S.ayar = d.ayar || null;
+  S.sezon = d.sezon || { yilbasi: false };
 }
 async function basla() {
   $('#kok').innerHTML = '<div class="yukleniyor"><i></i></div>';
@@ -225,6 +226,7 @@ function ozetHtml() {
   const satir = (r, dugme = true) => `<div class="sat">${logoHtml(r.x)}<div><h4>${esc(r.x.ad)}</h4><p>${ayAdi(r.ay)} · vade ${r.vade.getDate()} ${AYLAR[r.vade.getMonth()]}</p></div>
     <div class="sag"><span class="tutar">${TL(r.kalan)}</span>${dugme ? `<button class="dugme kucuk yesil" data-act="ode" data-slug="${esc(r.x.slug)}" data-ay="${r.ay}">✓ Ödendi</button>` : ''}</div></div>`;
   return `<div class="baslik-satir"><h1>Merhaba 👋</h1></div>
+  ${yilbasiKart()}
   <div class="sayilar">
     <div class="sayi sari"><small>${AYLAR[new Date().getMonth()]} alınan</small><b>${TL(alinan)}</b><em>beklenen ${TL(beklenen)}</em></div>
     <div class="sayi ${gec.length ? 'kirmizi' : 'yesil'}"><small>Geciken ödeme</small><b>${gec.length}</b><em>${gec.length ? TL(gec.reduce((s, r) => s + r.kalan, 0)) + ' bekliyor' : 'her şey yolunda'}</em></div>
@@ -241,6 +243,28 @@ function ozetHtml() {
     <section class="kart"><div class="kb"><h2>🛠️ Hazırlanan işler</h2><span class="bosluk"></span><a class="dugme kucuk ana" href="#/yeni">+ Yeni işletme</a></div>
       ${hazirlanan.length ? `<div class="liste">${hazirlanan.map((x) => `<a class="sat" href="#/isletme/${encodeURIComponent(x.slug)}" style="text-decoration:none">${logoHtml(x)}<div><h4>${esc(x.ad)}</h4><p>${durumYazi(x)}${eksikler(x).length ? ' · ' + esc(eksikler(x).join(', ')) : ''}</p></div><span class="rozet">›</span></a>`).join('')}</div>` : '<div class="bos"><i>✨</i>Bekleyen iş yok. Yeni işletme eklemek için yukarıdaki düğmeye bas.</div>'}</section>
   </div>`;
+}
+// ---------------------------------------------------------------- yılbaşı modu
+// Açıkken bütün işletmelerin oyun sayfası (ana menü ve lobi) yılbaşı süsleri ve müziğiyle açılır (bkz. /oyun/js/yilbasi.js)
+function yilbasiKart() {
+  const acik = !!S.sezon?.yilbasi, d = new Date(), yil = d.getMonth() >= 9 ? d.getFullYear() + 1 : d.getFullYear();
+  const temali = hepsi().filter((x) => x.aktif !== false && (x.tema || THEMES[x.slug]));
+  const onizle = (slug, ad) => `<a class="cip" href="/oyun/?${slug ? `t=${encodeURIComponent(slug)}&` : ''}yilbasi=1" target="_blank" rel="noopener">${esc(ad)}</a>`;
+  return `<section class="kart yb-kart ${acik ? 'acik' : ''}" id="ybKart" style="margin-bottom:16px">
+    <div class="kb" style="margin-bottom:8px"><h2>🎄 Yılbaşı modu</h2><span class="bosluk"></span>
+      <label class="anahtar"><input type="checkbox" data-act="yilbasi" ${acik ? 'checked' : ''}><span>${acik ? 'Açık' : 'Kapalı'}</span></label></div>
+    <p class="not" style="margin:0">Açıkken bütün işletmelerin ana menüsü ve lobisi kendi renklerinde yılbaşı süsleriyle (kar, ışıklar, Noel Baba şapkası, “Mutlu Yıllar ${yil}”) ve yılbaşı müziğiyle açılır. Oyunların içi değişmez. Açıp kapatınca 1 dakika içinde telefonlara yansır.</p>
+    <p class="not" style="margin:12px 0 6px;color:var(--murekkep)">Önizle (yeni sekmede, ayarı değiştirmez):</p>
+    <div class="filtre" style="margin:0 -2px;padding-bottom:4px">${onizle('', 'Standart')}${temali.map((x) => onizle(x.slug, x.ad || temaOf(x).name)).join('')}</div>
+  </section>`;
+}
+async function yilbasiAyarla(acik, el) {
+  el.disabled = true;
+  try {
+    S.sezon = await api('/sezon', { method: 'PUT', body: { yilbasi: acik } });
+    bildir(acik ? 'Yılbaşı modu açıldı 🎄 1 dakika içinde bütün masalarda görünür' : 'Yılbaşı modu kapandı, 1 dakika içinde normal görünüme döner');
+  } catch (e) { bildir(e.message, true); }
+  const k = $('#ybKart'); if (k) k.outerHTML = yilbasiKart();
 }
 const durumYazi = (x) => { const d = DURUMLAR.find((z) => z[0] === x.durum) || DURUMLAR[0]; return `${d[1]} ${d[2]}`; };
 
@@ -452,6 +476,7 @@ document.addEventListener('change', (e) => {
   const el = e.target;
   if (el.dataset.act === 'logo-dosya' && el.files?.[0]) { logoKirp(el.files[0]); el.value = ''; }
   if (el.dataset.act === 'arka-dosya' && el.files?.[0]) { arkaYukle(el.files[0]); el.value = ''; }
+  if (el.dataset.act === 'yilbasi') yilbasiAyarla(el.checked, el);
 });
 
 async function kaydet() {

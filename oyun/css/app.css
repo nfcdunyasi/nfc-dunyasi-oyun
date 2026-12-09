@@ -167,3 +167,56 @@ html[data-arka] body::before { content: ""; position: fixed; inset: 0; z-index: 
 /* ===== Ekran bozulmasın: yatayda yazı büyümesi, iki kez dokununca yakınlaşma, kenardan çekince sayfa kayması ===== */
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; overscroll-behavior: none; }
 body { overscroll-behavior: none; touch-action: manipulation; }
+
+/* ================= Yılbaşı modu (yönetici panelinden açılır; bkz. js/yilbasi.js) ================= */
+/* kar yağışı: arka plan ile içerik arasında */
+#yb-yagis { position: fixed; inset: 0; z-index: 0; width: 100%; height: 100%; pointer-events: none; }
+/* standart görünüm gece mavisine kayar; işletme temaları kendi renginde kalır */
+html[data-yilbasi]:not([style*="--c-gece"]) { --c-bg2: 66 50 196; --c-bg3: 22 26 88; }
+html[data-yilbasi] #bgfx .rays { background: repeating-conic-gradient(rgb(255 240 200 / .1) 0 9deg, transparent 9deg 18deg); }
+/* süzülen şekiller yerine işletmenin yiyecekleri ve yılbaşı süsleri, kar gibi yukarıdan aşağı */
+html[data-yilbasi] #bgfx i { background: none !important; border: 0 !important; clip-path: none !important; border-radius: 0; font-style: normal; font-size: calc(var(--w) * 1.15); line-height: 1; width: auto; height: auto; opacity: .5; top: -70px; bottom: auto; animation-name: yb-dus; }
+@keyframes yb-dus { from { transform: translateY(0) rotate(0); } to { transform: translateY(calc(100vh + 140px)) rotate(320deg); } }
+
+/* ışık zinciri: içeriğin arkasında, sayfanın üst kenarında */
+.yb-isik { position: absolute; top: 0; left: -16px; right: -16px; z-index: -1; pointer-events: none; }
+.yb-isik svg { display: block; width: 100%; height: auto; overflow: visible; }
+body.has-timer .yb-isik { top: calc(4.5rem + env(safe-area-inset-top, 0px) - 30px); } /* lobide masa süresi şeridinin altından sarkar */
+.yb-tel { stroke: rgb(var(--c-murekkep, 18 14 34)); stroke-width: 2.6; stroke-linecap: round; }
+.yb-isik .yb-c { stroke: rgb(var(--c-murekkep, 18 14 34)); stroke-width: 1.6; stroke-linejoin: round; }
+.yb-isik rect.yb-c { fill: rgb(var(--c-murekkep, 18 14 34)); }
+.yb-isil { animation: yb-yan 2.4s ease-in-out infinite; animation-delay: inherit; } /* parıltı: renkli yumuşak daire (bulanıklaştırma süzgeci yok, zayıf telefonu yormaz) */
+.yb-amp { transform-box: fill-box; transform-origin: 50% 0; animation: yb-sallan 3.2s ease-in-out infinite; }
+@keyframes yb-yan { 0%, 100% { opacity: .9; } 50% { opacity: .15; } }
+@keyframes yb-sallan { 0%, 100% { transform: rotate(-5deg); } 50% { transform: rotate(5deg); } }
+
+/* logolarda Noel Baba şapkası */
+.yb-logo { position: relative; display: block; margin: 0 auto; }
+.yb-logo > img { width: 100% !important; }
+.yb-yuvarlak { width: 180px; }
+.yb-genis { width: min(340px, 90%); }
+.yb-standart { width: min(250px, 76%); animation: bob 3.2s ease-in-out infinite; }
+.yb-standart > img { animation: none !important; }
+.yb-kucuk { display: inline-block; flex: none; width: 56px; margin: 0; }
+.yb-sapka { position: absolute; z-index: 2; pointer-events: none; overflow: visible; filter: drop-shadow(2px 3px 0 rgb(var(--c-murekkep, 18 14 34) / .85)); }
+.yb-sapka .yb-c { stroke: rgb(var(--c-murekkep, 18 14 34)); stroke-width: 5; stroke-linejoin: round; }
+.yb-yuvarlak .yb-sapka { width: 108px; left: -34px; top: -52px; transform: rotate(-24deg); }
+.yb-genis .yb-sapka { width: 64px; left: -8px; top: -44px; transform: rotate(-18deg); } /* geniş logoda yazının üstüne değil, köşesinin üstüne oturur */
+.yb-standart .yb-sapka { width: 34%; left: 30%; top: -24%; transform: rotate(-14deg); }
+.yb-kucuk .yb-sapka { width: 38px; left: -13px; top: -18px; transform: rotate(-24deg); filter: drop-shadow(1px 1.5px 0 rgb(var(--c-murekkep, 18 14 34) / .85)); }
+.yb-kucuk .yb-sapka .yb-c { stroke-width: 7; }
+
+/* kurdele: Mutlu Yıllar */
+.yb-kurdele { display: inline-flex; align-items: center; gap: 8px; margin: 18px auto 0; padding: 5px 16px 6px; border-radius: 999px; background: var(--yb-vurgu, #e3262f); color: #fff; border: 3px solid rgb(var(--c-murekkep, 18 14 34)); box-shadow: 3px 3px 0 rgb(var(--c-murekkep, 18 14 34)); font-family: 'Fredoka', 'Bricolage Grotesque', ui-rounded, system-ui, sans-serif; font-weight: 700; font-size: 15px; letter-spacing: .08em; text-transform: uppercase; rotate: -2deg; }
+.yb-kurdele span { font-size: 13px; opacity: .9; }
+
+/* kartların üstünde kar */
+.yb-kar { position: absolute; left: 12px; top: -14px; width: calc(100% - 24px); height: 28px; z-index: 5; pointer-events: none; overflow: visible; }
+.yb-kar path { fill: #fff; stroke: rgb(var(--c-murekkep, 18 14 34)); stroke-width: 2.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+
+/* masa süresi şeridi ve süre bitti ekranı: kırmızı beyaz şeker çubuğu */
+html[data-yilbasi] #timer-bar .gingham, html[data-yilbasi] #overlay .gingham { background-color: #fff; background-image: repeating-linear-gradient(-45deg, #e3262f 0 8px, #fff 8px 16px); background-size: auto; }
+
+@media (prefers-reduced-motion: reduce) {
+  .yb-amp, .yb-isil, .yb-standart, html[data-yilbasi] #bgfx i { animation: none; }
+}

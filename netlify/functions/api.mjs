@@ -220,6 +220,10 @@ export default async (req, context) => {
       const uzun = 'public, max-age=31536000, immutable'; // adres görsel değişince değişir (?v=)
       return new Response(g.data, { status: 200, headers: { 'content-type': tip, 'cache-control': uzun, 'netlify-cdn-cache-control': uzun } });
     }
+    if (m === 'GET' && yol[0] === 'sezon') {
+      const x = (await st.get('sezon', { type: 'json' })) || {};
+      return json({ yilbasi: !!x.yilbasi }, 200, { 'cache-control': 'public, max-age=0, must-revalidate', 'netlify-cdn-cache-control': 'public, s-maxage=30, stale-while-revalidate=60' });
+    }
     if (m === 'GET' && yol[0] === 'sorular') {
       const s = (await st.get('sorular', { type: 'json' })) || {};
       return json({ banks: s });
@@ -261,7 +265,7 @@ export default async (req, context) => {
 
     if (m === 'GET' && yol[0] === 'yonetim') {
       await cajunGoc(st);
-      return json({ isletmeler: await hepsi(st), sorular: (await st.get('sorular', { type: 'json' })) || {}, ayar: await ayarAl(st) });
+      return json({ isletmeler: await hepsi(st), sorular: (await st.get('sorular', { type: 'json' })) || {}, ayar: await ayarAl(st), sezon: { yilbasi: !!(await st.get('sezon', { type: 'json' }))?.yilbasi } });
     }
     if (m === 'GET' && yol[0] === 'altyapi') return json(await altyapi(st, url.searchParams.get('yenile') === '1'));
     if (m === 'GET' && yol[0] === 'istat') {
@@ -272,6 +276,12 @@ export default async (req, context) => {
       const vals = await Promise.all(keys.map((k) => st.get(k, { type: 'json' })));
       const gunler = {}; keys.forEach((k, i) => { if (vals[i]) gunler[k.slice(6)] = vals[i]; });
       return json({ gunler, son: (await st.get('istat-son', { type: 'json' })) || null });
+    }
+    if (m === 'PUT' && yol[0] === 'sezon') {
+      const b = await req.json().catch(() => ({}));
+      const x = { yilbasi: b.yilbasi === true, t: Date.now() };
+      await st.setJSON('sezon', x);
+      return json({ yilbasi: x.yilbasi });
     }
     if (m === 'PUT' && yol[0] === 'ayar') {
       const b = await req.json().catch(() => ({}));

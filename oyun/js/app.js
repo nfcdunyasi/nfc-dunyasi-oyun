@@ -3,6 +3,7 @@ import { $, esc, toast, vibrate, fmtTime } from './ui.js?v=2026-12-05-d';
 import { gameRenderers } from './games/index.js?v=2026-12-05-d';
 import { THEMES, THEME_VARS } from './themes.js?v=2026-12-05-d';
 import { yonOyun, YATAY, YON_IKON } from './yon.js?v=2026-12-05-d';
+import * as yb from './yilbasi.js?v=2026-12-09-a';
 
 const SESSION_KEY = 'nfcd:session';
 const NICK_KEY = 'nfcd:nick';
@@ -255,7 +256,7 @@ function applyDeco(slug) {
   }
   if (!list) { el?.remove(); return; }
   if (!el) { el = document.createElement('div'); el.id = 'deco'; el.setAttribute('aria-hidden', 'true'); document.body.prepend(el); }
-  el.style.backgroundImage = decoUrl(list);
+  el.style.backgroundImage = decoUrl(yb.acik() ? yb.karisik(list) : list);
 }
 
 // ---- Yönetici panelinden gelen temalar (/api/tema/<kod>): yerleşik temayı günceller ya da yeni tema ekler ----
@@ -311,18 +312,22 @@ document.addEventListener('click', (e) => {
 
 function brandHero() {
   const t = THEMES[themeSlug];
-  if (!t) return `<img src="${OKUT}" alt="Okut ve Oyna" width="640" height="366" class="hero-logo" style="width:min(250px,76%);height:auto;margin:0 auto">\n      <p class="mt-3 text-sm font-semibold text-ortu/50">NFC Dünyası</p>`;
-  if (t.shape === 'wide') return `<img src="${t.logo}" alt="${esc(t.name)}" style="width:min(340px,90%);height:auto;margin:0 auto;filter:drop-shadow(3px 3px 0 rgb(var(--c-murekkep)))">\n      <p class="mt-3 text-sm font-semibold text-ortu/80">${esc(t.tagline)} · NFC Dünyası altyapısıyla</p>${brandLinks()}`;
-  return `<img src="${t.logo}" alt="${esc(t.name)}" width="320" height="320" style="width:180px;height:180px;margin:0 auto;border-radius:9999px;border:4px solid rgb(var(--c-ortu));box-shadow:4px 4px 0 rgb(var(--c-murekkep))">
+  if (!t) return `${yb.logo(`<img src="${OKUT}" alt="Okut ve Oyna" width="640" height="366" class="hero-logo" style="width:min(250px,76%);height:auto;margin:0 auto">`, 'standart')}\n      <p class="mt-3 text-sm font-semibold text-ortu/50">NFC Dünyası</p>`;
+  if (t.shape === 'wide') return `${yb.logo(`<img src="${t.logo}" alt="${esc(t.name)}" style="width:min(340px,90%);height:auto;margin:0 auto;filter:drop-shadow(3px 3px 0 rgb(var(--c-murekkep)))">`, 'genis')}\n      <p class="mt-3 text-sm font-semibold text-ortu/80">${esc(t.tagline)} · NFC Dünyası altyapısıyla</p>${brandLinks()}`;
+  return `${yb.logo(`<img src="${t.logo}" alt="${esc(t.name)}" width="320" height="320" style="width:180px;height:180px;margin:0 auto;border-radius:9999px;border:4px solid rgb(var(--c-ortu));box-shadow:4px 4px 0 rgb(var(--c-murekkep))">`, 'yuvarlak')}
       <p class="mt-4 text-4xl font-extrabold tracking-wide">${esc(t.name)}</p><p class="mt-1 text-sm font-semibold text-ortu/70">${esc(t.tagline)} · NFC Dünyası altyapısıyla</p>${brandLinks()}`;
 }
 
 function render() {
   if (temaBekle) return;
   syncTheme();
+  yb.ucusanlar(decoOf(themeSlug)); // yılbaşında arka planda süzülenler: işletmenin yiyecekleri + yılbaşı süsleri
   const next = !state.room ? 'home' : state.room.gameId ? `game:${state.room.gameId}` : 'lobby';
 
-  if (next === 'home' || next === 'lobby') sfx.setScene('lobby');
+  const anaMenu = next === 'home' || next === 'lobby';
+  // yılbaşı modunda ana menü ve lobi müziği yılbaşı müziği olur (tarayıcıda eski sfx.js kalmışsa standart müzik çalar)
+  if (anaMenu) sfx.setScene(yb.acik() && sfx.SCENE_NAMES.includes('yilbasi') ? 'yilbasi' : 'lobby');
+  yb.karYagsin(yb.acik() && anaMenu);
 
   if (next !== currentScreen) {
     if (currentScreen?.startsWith('game:')) gameRenderers[currentScreen.slice(5)]?.destroy?.();
@@ -375,18 +380,21 @@ function renderHome() {
   const dividerCreate = '<p class="text-center text-sm font-semibold text-ortu/50">ya da yeni oda kur</p>';
   const games = state.catalog.games.filter((g) => g.ready);
 
+  const tY = yb.acik() ? THEMES[themeSlug] : null;
   $('#app').innerHTML = `
+    ${yb.acik() ? yb.isiklar(THEMES[themeSlug]?.vars) : ''}
     <div class="flex justify-end gap-2 pt-3">${audioButtons()}</div>
     <section class="pt-2 text-center">
       ${brandHero()}
-      <h1 class="hero-title mt-5 font-extrabold">Masaya otur,<br><b>oyun başlasın!</b></h1><h1 hidden>oyun başlasın.</h1>
-      <p class="mx-auto mt-3 max-w-xs text-ortu/70">Uygulama yok, üyelik yok. Takma adını yaz, arkadaşlarınla aynı odaya gir.</p>
+      ${yb.acik() ? yb.kurdele(THEMES[themeSlug]?.vars) : ''}
+      <h1 class="hero-title ${yb.acik() ? 'mt-4' : 'mt-5'} font-extrabold">${yb.acik() ? yb.baslik() : 'Masaya otur,<br><b>oyun başlasın!</b>'}</h1><h1 hidden>oyun başlasın.</h1>
+      <p class="mx-auto mt-3 max-w-xs text-ortu/70">${tY ? `<b class="text-ortu">${esc(tY.name)}</b> ailesi olarak yeni yılınızı kutlarız! Takma adını yaz, masadakilerle aynı odaya gir.` : 'Uygulama yok, üyelik yok. Takma adını yaz, arkadaşlarınla aynı odaya gir.'}</p>
       <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:18px">
         ${[`🎮 ${games.length} oyun`, '👥 2-12 kişi', '📱 Telefondan oyna'].map((t) => `<span class="chip-fun rounded-full text-sm" style="padding:6px 14px">${t}</span>`).join('')}
       </div>
     </section>
 
-    ${window.__pb?window.__pb.buddies():""}<section class="gingham rounded-[30px] border-4 border-murekkep p-3 shadow-sticker" style="position:relative;z-index:3">
+    ${window.__pb?window.__pb.buddies():""}<section class="gingham rounded-[30px] border-4 border-murekkep p-3 shadow-sticker" style="position:relative;z-index:3">${yb.acik() ? yb.karBirikintisi() : ''}
       <div class="space-y-4 rounded-[20px] border-4 border-murekkep bg-gece p-4">
         <label class="block">
           <span class="mb-2 block font-semibold text-ortu/80">Takma adın</span>
@@ -484,15 +492,16 @@ function renderLobby() {
   const games = state.catalog.games.filter((g) => state.category === 'hepsi' || g.category === state.category);
 
   $('#app').innerHTML = `
+    ${yb.acik() ? yb.isiklar(THEMES[themeSlug]?.vars) : ''}
     <section class="pt-3">
       <div class="flex items-center gap-2">
-        ${THEMES[themeSlug] ? (THEMES[themeSlug].shape === 'wide' ? `<img src="${THEMES[themeSlug].logo}" alt="" style="height:52px;width:auto;filter:drop-shadow(2px 2px 0 rgb(var(--c-murekkep)))">` : `<img src="${THEMES[themeSlug].logo}" alt="" width="320" height="320" style="width:56px;height:56px;border-radius:9999px;border:3px solid rgb(var(--c-ortu));box-shadow:2px 2px 0 rgb(var(--c-murekkep))">`) : `<img src="${ICON}" alt="" width="241" height="256" class="w-7">`}
+        ${THEMES[themeSlug] ? (THEMES[themeSlug].shape === 'wide' ? `<img src="${THEMES[themeSlug].logo}" alt="" style="height:52px;width:auto;filter:drop-shadow(2px 2px 0 rgb(var(--c-murekkep)))">` : yb.logo(`<img src="${THEMES[themeSlug].logo}" alt="" width="320" height="320" style="width:56px;height:56px;border-radius:9999px;border:3px solid rgb(var(--c-ortu));box-shadow:2px 2px 0 rgb(var(--c-murekkep))">`, 'kucuk')) : `<img src="${ICON}" alt="" width="241" height="256" class="w-7">`}
         <span class="${THEMES[themeSlug] ? 'text-xl ' : ''}font-extrabold">${THEMES[themeSlug] ? esc(THEMES[themeSlug].name) : 'NFC Dünyası'}</span>
         ${THEMES[themeSlug] ? '' : '<span class="font-semibold text-ortu/50">Oyun</span>'}
         <div class="ml-auto flex gap-2">${audioButtons()}</div>
       </div>
       ${brandLinks()}
-      <div class="mt-3 flex items-center gap-3 rounded-3xl border-4 border-murekkep bg-limon p-4 text-murekkep shadow-sticker">
+      <div class="relative mt-3 flex items-center gap-3 rounded-3xl border-4 border-murekkep bg-limon p-4 text-murekkep shadow-sticker">${yb.acik() ? yb.karBirikintisi() : ''}
         <div class="flex-1">
           <p class="text-sm font-semibold">Oda kodu</p>
           <p class="text-5xl font-extrabold tracking-[0.16em]">${esc(r.code)}</p>
@@ -677,7 +686,7 @@ function renderOverlay() {
       <div class="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-6 py-10 text-center">
         <p class="pop-in text-7xl" aria-hidden="true">🍽️</p>
         <h1 id="end-title" class="mt-5 text-4xl font-extrabold leading-tight">Süreniz doldu, afiyet olsun!</h1>
-        <p class="mt-4 text-lg text-ortu/75">Masayı sıradaki misafirlere bırakma vakti. Yine bekleriz!</p>
+        <p class="mt-4 text-lg text-ortu/75">Masayı sıradaki misafirlere bırakma vakti. Yine bekleriz!</p>${yb.acik() ? `<p class="mt-3 text-xl font-extrabold">Mutlu yıllar ${yb.yil}! 🎄</p>` : ''}
         <button data-act="home" class="btn mt-8 w-full rounded-2xl border-4 border-murekkep bg-limon px-6 py-4 text-xl font-extrabold text-murekkep shadow-sticker">Ana sayfaya dön</button>
 
         ${THEMES[themeSlug] ? `<div class="mt-10"><p class="text-lg font-extrabold">Bizi sevdiyseniz bize destek olun 💛</p>${brandLinks()}<p class="mt-6 text-sm text-ortu/60">Bir NFC Dünyası ürünüdür.</p></div>` : `<a href="${esc(brand)}" class="mt-10 flex items-center gap-4 rounded-3xl border-4 border-murekkep bg-morarti p-4 text-left">
@@ -862,3 +871,5 @@ window.addEventListener('scroll', () => { if (window.scrollX) window.scrollTo(0,
 // Panelden eklenen yeni bir temayla gelindiyse ilk çizimi tema gelene kadar (en çok 1,8 sn) beklet
 if (temaBekle) Promise.race([ilkTema, new Promise((r) => setTimeout(r, 1800))]).then(() => { temaBekle = false; themeSlug = '\u0000'; render(); });
 else render();
+// Yılbaşı modu panelden açılıp kapanınca bu açılışta da geçerli olsun (süsler, müzik)
+yb.baslat(() => { themeSlug = '\u0000'; if (currentScreen === 'home') currentScreen = null; render(); });
