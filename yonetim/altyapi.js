@@ -3,12 +3,12 @@
 
 export const RENDER_PLANLAR = [
   { ad: 'free', etiket: 'Free (ücretsiz)', usd: 0, ramMb: 512, cpu: 0.1 },
-  { ad: 'starter', etiket: 'Starter', usd: 7, ramMb: 512, cpu: 0.5 },
-  { ad: 'standard', etiket: 'Standard', usd: 25, ramMb: 2048, cpu: 1 },
-  { ad: 'pro', etiket: 'Pro', usd: 85, ramMb: 4096, cpu: 2 },
-  { ad: 'pro_plus', etiket: 'Pro Plus', usd: 175, ramMb: 8192, cpu: 4 },
-  { ad: 'pro_max', etiket: 'Pro Max', usd: 225, ramMb: 16384, cpu: 4 },
-  { ad: 'pro_ultra', etiket: 'Pro Ultra', usd: 450, ramMb: 32768, cpu: 8 },
+  { ad: 'starter', yeni: '0.5c-512mb', etiket: 'Starter', usd: 7, ramMb: 512, cpu: 0.5 },
+  { ad: 'standard', yeni: '1c-2g', etiket: 'Standard', usd: 25, ramMb: 2048, cpu: 1 },
+  { ad: 'pro', yeni: '2c-4g', etiket: 'Pro', usd: 85, ramMb: 4096, cpu: 2 },
+  { ad: 'pro_plus', yeni: '4c-8g', etiket: 'Pro Plus', usd: 175, ramMb: 8192, cpu: 4 },
+  { ad: 'pro_max', yeni: '4c-16g', etiket: 'Pro Max', usd: 225, ramMb: 16384, cpu: 4 },
+  { ad: 'pro_ultra', yeni: '8c-32g', etiket: 'Pro Ultra', usd: 450, ramMb: 32768, cpu: 8 },
 ];
 export const NETLIFY_PLANLAR = [
   { ad: 'Free', usd: 0, kredi: 300 },
@@ -30,7 +30,7 @@ export function altyapiYorum(d, m = {}, yayinda = 0, simdi = new Date()) {
   if (R.anahtarYok) { r.seviye = 'hata'; r.baslik = 'Render anahtarı girilmemiş'; r.maddeler.push('Netlify ortam değişkenlerine RENDER_API_KEY eklenince burada canlı veri görünür.'); }
   else if (!R.ok) { r.seviye = 'hata'; r.baslik = 'Render’a ulaşılamadı'; r.maddeler.push(R.hata || 'Bilinmeyen hata'); }
   else {
-    const i = RENDER_PLANLAR.findIndex((p) => p.ad === R.plan), p = RENDER_PLANLAR[i] || { ad: R.plan, etiket: R.plan, usd: 0, ramMb: 0 };
+    const i = RENDER_PLANLAR.findIndex((p) => p.ad === R.plan || p.yeni === R.plan), p = RENDER_PLANLAR[i] || { ad: R.plan, etiket: R.plan, usd: 0, ramMb: 0 };
     r.plan = p; r.planUsd = p.usd;
     // veri trafiği (çalışma alanı kotası)
     const gecen = Math.max(1, simdi.getDate() - 1 + simdi.getHours() / 24), ayGun = gunSayisi(simdi);

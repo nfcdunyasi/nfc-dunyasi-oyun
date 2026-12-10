@@ -204,7 +204,7 @@ let themeSlug = null;
 function currentThemeSlug() {
   let saved = ''; try { saved = sessionStorage.getItem('oyun-tema') ?? ''; } catch { /* yok say */ }
   if (saved && !THEMES[saved] && SLUG_OK(saved)) uzakTema(saved);
-  const slug = THEMES[saved] ? saved : String(state.room?.source ?? '').toLowerCase();
+  const slug = THEMES[saved] ? saved : ((x) => SLUG_TAKMA[x] || x)(String(state.room?.source ?? '').toLowerCase());
   if (!THEMES[slug] && SLUG_OK(slug)) uzakTema(slug);
   return THEMES[slug] ? slug : null;
 }

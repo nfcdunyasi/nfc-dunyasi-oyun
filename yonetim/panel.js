@@ -3,7 +3,7 @@
 // Veriler Netlify fonksiyonunda (/api) saklanır; yerleşik temalar /oyun/js/themes.js içinden okunur.
 import { THEMES } from '/oyun/js/themes.js?v=2026-12-05-d';
 import { qrMatris } from '/yonetim/qr.js?v=2026-11-24-b';
-import { altyapiYorum, RENDER_PLANLAR, tl as tlTam } from '/yonetim/altyapi.js?v=2026-12-05-e';
+import { altyapiYorum, RENDER_PLANLAR, tl as tlTam } from '/yonetim/altyapi.js?v=2026-12-10-a';
 
 const SITE = 'https://nfcdunyasi.com';
 const SUNUCU = String(window.OYUN_SUNUCU || '').replace(/\/+$/, '');
@@ -917,7 +917,7 @@ function cubuk(oran, etiket) {
   return `<div class="cubuk-s"><span>${esc(etiket)}</span><b>%${Math.round(oran * 100)}</b></div><div class="cubuk"><i style="width:${w}%;background:${renk}"></i></div>`;
 }
 function altyapiHtml(d) {
-  const m = { kur: 50, dahilGb: 5, gbUsd: 0.15, ...(S.ayar?.maliyet || {}) };
+  const m = { ...MALIYET0, ...(S.ayar?.maliyet || {}) };
   const yayinda = hepsi().filter((x) => x.durum === 'yayinda' && x.aktif !== false).length;
   const y = altyapiYorum(d, m, yayinda), r = y.render, n = y.netlify, kur = y.kur;
   const rozet = (s) => `<span class="rozet ${SEV[s]?.[0] || 'gri'}">${SEV[s]?.[1] || s}</span>`;
@@ -951,7 +951,7 @@ function altyapiHtml(d) {
 }
 async function altyapiUygula(planAd) {
   const p = RENDER_PLANLAR.find((x) => x.ad === planAd); if (!p) return;
-  const m = { kur: 50, dahilGb: 5, gbUsd: 0.15, ...(S.ayar?.maliyet || {}), aylikUsd: p.usd, plan: p.etiket + (p.usd ? '' : ' (ücretsiz)') };
+  const m = { ...MALIYET0, ...(S.ayar?.maliyet || {}), aylikUsd: p.usd, plan: p.etiket + (p.usd ? '' : ' (ücretsiz)') };
   try { S.ayar = await api('/ayar', { method: 'PUT', body: { maliyet: m } }); bildir('Maliyet hesabı güncellendi ✓'); altyapiKart(); }
   catch (e) { bildir(e.message, true); }
 }
@@ -982,7 +982,7 @@ async function sunucuDurum() {
       const idk = i.son ? Math.round((Date.now() - i.son) / 60000) : null;
       el.innerHTML += '<br>' + (!i.anahtar ? '⚠️ İstatistik anahtarı sunucuda tanımlı değil, sayılar panele gelmiyor.' : i.hata ? `⚠️ İstatistik gönderilemedi: ${esc(i.hata)}` : idk == null ? '📊 İstatistik: sunucu açıldığından beri henüz gönderilecek sayı birikmedi.' : `📊 İstatistik en son ${idk < 1 ? 'az önce' : idk + ' dakika önce'} gönderildi.`);
     } catch { /* eski sürüm sunucu */ }
-  } catch { el.textContent = 'Sunucu şu an uykuda olabilir (ücretsiz planda kullanılmayınca uyur, ilk oyunda uyanır). Sorun değil.'; }
+  } catch { el.textContent = 'Sunucuya şu an ulaşılamadı. Birkaç dakika sonra tekrar dene; sürerse Render’dan kontrol et.'; }
 }
 
 // ---------------------------------------------------------------- istatistik
@@ -994,7 +994,7 @@ const trGun = (t = Date.now()) => new Date(t + 3 * 3600e3).toISOString().slice(0
 const gunEkle = (g, n) => { const d = new Date(g + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const gunKisa = (g) => { const [, m, d] = g.split('-'); return `${+d} ${AYLAR[+m - 1].slice(0, 3)}`; };
 const DONEMLER = [['bugun', 'Bugün'], ['dun', 'Dün'], ['7', '7 gün'], ['30', '30 gün'], ['buay', 'Bu ay'], ['gecenay', 'Geçen ay'], ['90', '90 gün']];
-const MALIYET0 = { aylikUsd: 0, dahilGb: 5, gbUsd: 0.15, kur: 50, plan: 'Free (ücretsiz)' };
+const MALIYET0 = { aylikUsd: 7, dahilGb: 5, gbUsd: 0.15, kur: 51.1, plan: 'Starter' };
 const sayiYaz = (n, k = 0) => new Intl.NumberFormat('tr-TR', { maximumFractionDigits: k }).format(Number(n) || 0);
 const TL2 = (n) => { n = Number(n) || 0; return new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY', maximumFractionDigits: n > 0 && n < 100 ? 2 : 0 }).format(n); };
 const sureYaz = (ms) => { const dk = (ms || 0) / 60000; return dk < 60 ? `${sayiYaz(dk)} dk` : `${sayiYaz(dk / 60, dk < 600 ? 1 : 0)} sa`; };
@@ -1104,7 +1104,7 @@ function istGenelHtml(T, son) {
   <div class="izgara iki">
     <section class="kart"><div class="kb"><h2>🖥️ Sunucu</h2></div>
       <div class="ist-mini"><span><b>${sureYaz(T.sunucu.rms)}</b>açık kaldı</span><span><b>${sayiYaz(T.sunucu.tepe)}</b>en çok aynı anda oyuncu</span><span><b>${sayiYaz(T.sunucu.tepeOda)}</b>en çok aynı anda oda</span><span><b>${veriYaz(t.bayt)}</b>toplam veri</span></div>
-      <p class="not">Render ücretsiz planı ayda 750 saat açık kalma hakkı verir; tek sunucu olduğu için bu sınıra takılmaz. Kullanılmayınca 15 dakikada uyur, ilk oyuncuyla yarım dakikada uyanır.</p></section>
+      <p class="not">Ücretli planda (Starter) sunucu uyumaz. Ücretsiz plana dönülürse 15 dakika boş kalınca uyur ve ayda 750 saat sınırı vardır.</p></section>
     ${maliyetFormHtml(m)}
   </div>
   </div>`;
@@ -1119,7 +1119,7 @@ function maliyetFormHtml(m) {
       <label class="alan"><span>Dolar kuru <small>₺</small></span><input class="girdi" name="kur" type="number" step="0.01" min="1" inputmode="decimal" value="${m.kur}"></label></div>
       <button class="dugme ana" type="submit">Kaydet</button>
     </form>
-    <p class="not">Şu an sunucu Render’ın ücretsiz planında, bu yüzden gerçek maliyet 0 ₺. Ücretli plana geçilirse (Starter: 7 $/ay) aylık ücreti buraya yaz; sabit ücret oynama süresine, fazla veri ücreti de her işletmenin kullandığı veriye göre paylaştırılır. Kuru ara ara güncelle. Site (Netlify) ücretsiz planda, maliyete eklenmez.</p></section>`;
+    <p class="not">Render Starter 7 $/ay; paket değişirse aylık ücreti buradan güncelle (ücretsiz planda 0 yaz). Sabit ücret oynama süresine, fazla veri ücreti de her işletmenin kullandığı veriye göre paylaştırılır. Kuru ara ara güncelle. Site (Netlify) ücretsiz planda, maliyete eklenmez.</p></section>`;
 }
 function istDetayHtml(k, T, son) {
   const x = T.K.get(k) || bosToplam(), mc = maliyetOf(x, T), isl = bul(k), O = IST.oyunlar || {};

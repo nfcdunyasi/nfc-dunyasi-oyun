@@ -103,10 +103,10 @@ function istKat(hedef, y) { // y'yi hedefe ekle (temizleyerek)
   if (Array.isArray(y.saat)) for (let i = 0; i < 24; i++) if (y.saat[i]) x.saat[i] = (x.saat[i] || 0) + n0(y.saat[i]);
   return x;
 }
-const MALIYET_VARSAYILAN = { aylikUsd: 0, dahilGb: 5, gbUsd: 0.15, kur: 50, plan: 'Free (ücretsiz)' };
+const MALIYET_VARSAYILAN = { aylikUsd: 7, dahilGb: 5, gbUsd: 0.15, kur: 51.1, plan: 'Starter' };
 function temizAyar(a) {
   const m = a?.maliyet || {};
-  return { maliyet: { aylikUsd: sayi(m.aylikUsd, 0, 10000, 0), dahilGb: sayi(m.dahilGb, 0, 100000, 5), gbUsd: sayi(m.gbUsd, 0, 100, 0.15), kur: sayi(m.kur, 1, 100000, 50), plan: str(m.plan, 40) || 'Free (ücretsiz)' } };
+  return { maliyet: { aylikUsd: sayi(m.aylikUsd, 0, 10000, 0), dahilGb: sayi(m.dahilGb, 0, 100000, 5), gbUsd: sayi(m.gbUsd, 0, 100, 0.15), kur: sayi(m.kur, 1, 100000, 51.1), plan: str(m.plan, 40) || 'Free (ücretsiz)' } };
 }
 async function ayarAl(st) { const a = await st.get('ayar', { type: 'json' }); return a ? temizAyar(a) : { maliyet: { ...MALIYET_VARSAYILAN } }; }
 
