@@ -20,6 +20,8 @@
 
 # Sekme simgesi: tarayıcılar ve arama motorları /favicon.ico adresini kendiliğinden ister
 /favicon.ico      /images/favicon.png   200
+/apple-touch-icon.png              /images/apple-touch-icon.png   200
+/apple-touch-icon-precomposed.png  /images/apple-touch-icon.png   200
 
 # Eski sitenin hâlâ ziyaret edilen mağaza adresleri ana sayfaya gider
 /magaza           /   301
