@@ -221,10 +221,12 @@ def run(browser):
     page.evaluate('now+=100')
     page.wait_for_function("games['kurye-yarisi']._dbg().G.me.air")
     camera_test = Path(__file__).with_name('camera.js').read_text()
+    lean_test = Path(__file__).with_name('lean.js').read_text()
     for reduced in [False, True]:
         page.emulate_media(reduced_motion='reduce' if reduced else 'no-preference')
         assert page.evaluate(camera_test, reduced) == 8
-    print('OK camera, 8 viewports, both motion preferences')
+        assert page.evaluate(lean_test, reduced)
+    print('OK camera, 8 viewports, lane changes and rivals at both motion preferences')
     race_hud(page)
     close_game(page, 'kurye-yarisi')
     assert not errors, errors

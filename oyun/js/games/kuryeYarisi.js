@@ -5327,6 +5327,7 @@ class Game {
     this.simT = 0;
     this.inp = { l: 0, r: 0, j: 0 };
     this.ghosts = new Map();
+    this.bikePoses = new WeakMap();
     this.parts = [];
     this.knock = new Map();
     this.time = 0;
@@ -5829,8 +5830,9 @@ class Game {
     const H = 1 / 120;
     let n = 0;
     while (this.simT + H <= el && n < 150) {
-      const prevTurbo = r.turbo;
+      const prevTurbo = r.turbo, prevX = r.x;
       KY.step(r, this.track, H, this.inp);
+      this.stepBikePose(r, prevX, H);
       // Mevcut turboyu uzatmayan hız pedi, sayacı yeniden doldurmasın.
       if (r.turbo > prevTurbo) this.turboSpanMs = Math.round(r.turbo * 1000);
       this.simT += H;
@@ -6106,6 +6108,38 @@ class Game {
     return [na, nb];
   }
 
+  // Yalnızca çizim için. Yeni yarışçı nesnesi önceki yarışın yatışını devralmaz.
+  bikePose(rider) {
+    let p = this.bikePoses.get(rider);
+    if (!p) {
+      p = { turn: 0, bank: 0, yaw: 0, roll: 0, steer: 0 };
+      this.bikePoses.set(rider, p);
+    }
+    return p;
+  }
+
+  stepBikePose(rider, prevX, dt) {
+    if (dt <= 0) return;
+    const p = this.bikePose(rider);
+    const mine = rider === this.me;
+    const speed = mine ? rider.v : rider.vEst;
+    const idle = this.view?.phase !== 'race' || (mine ? rider.done || this.spin > 0 : rider.f != null || rider.spin > 0);
+    // -Z yönünde ilerlerken sağa dönüş negatif açı. Hedef değil, gerçek yan hareket ölçülür.
+    const lateral = clamp((prevX - rider.x) * 0.15 / (KY.LANE_W * dt), -1, 1);
+    const ground = rider.y > 0 || rider.air ? 0.24 : 1;
+    const weight = 0.72 + 0.28 * clamp(speed / KY.VMAX, 0, 1);
+    const target = idle ? 0 : lateral * weight * ground;
+
+    // Önce yön değişir, gövde onu izler. İki kademeli sönümün zamana bağlı tam çözümü.
+    const t = 24 * dt, decay = Math.exp(-t), error = p.turn - target;
+    p.bank = target + (p.bank - target + error * t) * decay;
+    p.turn = target + error * decay;
+    const motion = this.motionPref?.matches ? 0.25 : 1;
+    p.yaw = 0.14 * p.turn * motion;
+    p.roll = 0.32 * p.bank * motion;
+    p.steer = 0.09 * (p.turn - p.bank) * motion;
+  }
+
   /* ---------- rakipler ---------- */
   stepGhosts(dt) {
     const now = performance.now();
@@ -6115,7 +6149,9 @@ class Game {
       if (g.f != null) tgt = Math.max(g.sd, KY.LEN) + 14;
       else tgt = Math.min(KY.LEN - 0.3, g.sd + g.vEst * Math.min((now - g.st) / 1000, 0.45));
       g.d = Math.abs(tgt - g.d) > 25 ? tgt : damp(g.d, tgt, g.f != null ? 1.4 : 9, dt);
+      const prevX = g.x;
       g.x = damp(g.x, KY.laneX(g.l) + g.off, 11, dt);
+      this.stepBikePose(g, prevX, dt);
       if (g.vy || g.y > 0) { g.vy -= KY.GRAV * dt; g.y += g.vy * dt; if (g.y <= 0) { g.y = 0; g.vy = 0; } }
       g.spin = Math.max(0, g.spin - dt * 1.1);
       if (me && !me.done && g.f == null && this.started) {
@@ -6240,8 +6276,10 @@ class Game {
       tx = -0.4; ty = 1.6; tz = -(KY.LEN - 22);
     }
     if (mode === 'chase' && !entering && c.blend >= 1) {
-      c.x = damp(c.x, ex, 10, dt); c.y = damp(c.y - c.lift, ey, 6, dt); c.z = ez;
-      c.tx = damp(c.tx, tx, 13, dt); c.ty = damp(c.ty - c.lift, ty, 8, dt); c.tz = tz;
+      // Uzun telefonlarda peş peşe iki geçişte kask ve kutuyu kadrajda tut.
+      const follow = 1 + 0.4 * clamp((0.62 - asp) * 6, 0, 1);
+      c.x = damp(c.x, ex, 10 * follow, dt); c.y = damp(c.y - c.lift, ey, 6, dt); c.z = ez;
+      c.tx = damp(c.tx, tx, 13 * follow, dt); c.ty = damp(c.ty - c.lift, ty, 8, dt); c.tz = tz;
     } else {
       c.blend = Math.min(1, c.blend + dt / 1.3);
       const b = c.blend * c.blend * (3 - 2 * c.blend);
@@ -6423,27 +6461,27 @@ class Game {
       if (g.d < (fwd ? Math.max(dMin, camD + 4.2) : dMin) || g.d > dMax) return;
       // kameramla benim aramda, aynı hizadaki hayalet görüşümü kapatmasın
       if (fwd && r && !r.done && c.mode === 'chase' && g.d < r.d + 1.6 && Math.abs(g.x - r.x) < 1.7) return;
-      const yaw = g.spin > 0 ? (1 - g.spin) * Math.PI * 2 : 0;
-      const roll = clamp((g.x - KY.laneX(g.l) - g.off) * 0.3, -0.35, 0.35);
-      scoots.push({ x: g.x, y: g.y, d: g.d, yaw, pitch: clamp(g.vy * 0.03, -0.25, 0.3), roll, ci: g.c, tb: g.tb, me: false, alpha: g.on ? 1 : 0.5 });
+      const pose = this.bikePose(g);
+      const yaw = pose.yaw + (g.spin > 0 ? (1 - g.spin) * Math.PI * 2 : 0);
+      scoots.push({ x: g.x, y: g.y, d: g.d, yaw, pitch: clamp(g.vy * 0.03, -0.25, 0.3), pose, ci: g.c, tb: g.tb, me: false, alpha: g.on ? 1 : 0.5 });
     });
     if (r) {
-      const yaw = this.spin > 0 ? (1 - this.spin) * Math.PI * 2 : Math.sin(this.time * 32) * 0.22 * this.wob;
-      const roll = clamp((r.x - KY.laneX(r.lane)) * 0.32, -0.38, 0.38);
-      scoots.push({ x: r.x, y: r.y, d: r.d, yaw, pitch: clamp(r.vy * 0.032, -0.28, 0.32), roll, ci: this.myServer?.c ?? 0, tb: r.turbo > 0, me: true, alpha: 1 });
+      const pose = this.bikePose(r);
+      const yaw = pose.yaw + (this.spin > 0 ? (1 - this.spin) * Math.PI * 2 : Math.sin(this.time * 32) * 0.22 * this.wob);
+      scoots.push({ x: r.x, y: r.y, d: r.d, yaw, pitch: clamp(r.vy * 0.032, -0.28, 0.32), pose, ci: this.myServer?.c ?? 0, tb: r.turbo > 0, me: true, alpha: 1 });
     }
     const sm = this.smats || (this.smats = []);
     // başlangıçta beklerken sürücüler sol ayağını yere koyar, motor hafifçe sola yatar
     const stopped = this.view?.phase === 'ready';
     scoots.forEach((s, i) => {
       const mm = sm[i] || (sm[i] = new Float32Array(16));
-      M.set(mm, s.x, s.y, -s.d, s.yaw, s.pitch, s.roll + (stopped ? 0.09 : 0));
+      M.set(mm, s.x, s.y, -s.d, s.yaw, s.pitch, stopped ? 0.09 : s.pose.roll);
       s.m = mm;
       const far = !s.me && Math.abs(s.d - camD) > 20;
       put(mm, this.res.scooter(s.ci, far, stopped));
       // tekerlekler gidilen yola göre döner (r = 0.27 m)
       const wa = -((s.d / 0.27) % (Math.PI * 2));
-      M.set(mt.b, 0, 0.27, -0.7, 0, wa); M.mul(mt.c, mm, mt.b); put(mt.c, this.res.wheel(true, far));
+      M.set(mt.b, 0, 0.27, -0.7, s.pose.steer, wa); M.mul(mt.c, mm, mt.b); put(mt.c, this.res.wheel(true, far));
       M.set(mt.b, 0, 0.27, 0.6, 0, wa); M.mul(mt.c, mm, mt.b); put(mt.c, this.res.wheel(false, far));
       if (s.tb) {
         M.set(mt.b, 0.218, 0.414, 0.93, 0, 0, 0, 0.8 + Math.random() * 0.6);
@@ -6511,7 +6549,7 @@ class Game {
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.enable(gl.POLYGON_OFFSET_FILL);
     gl.polygonOffset(-1, -4);
-    scoots.forEach((s) => { M.set(m, s.x, 0.02, -s.d, 0, 0, 0, 0.5, 1, 1.05 - Math.min(0.45, s.y * 0.15)); drawMesh(X, this.res.shadow, m, ONE3, clamp(0.75 - s.y * 0.25, 0.2, 0.75)); });
+    scoots.forEach((s) => { M.set(m, s.x, 0.02, -s.d, s.yaw, 0, 0, 0.5, 1, 1.05 - Math.min(0.45, s.y * 0.15)); drawMesh(X, this.res.shadow, m, ONE3, clamp(0.75 - s.y * 0.25, 0.2, 0.75)); });
     obsVis.forEach((o) => { if (o.k === 'car' || o.k === 'van' || o.k === 'bus') { M.set(m, o.x, 0.02, -o.z, 0, 0, 0, 1.2, 1, o.l * 1.12); drawMesh(X, this.res.shadow, m, ONE3, 0.6); } });
     foodsVis.forEach((it) => { M.set(m, it.x, 0.02, -it.z, 0, 0, 0, 0.36, 1, 0.36); drawMesh(X, this.res.shadow, m, ONE3, 0.45); });
     gl.disable(gl.POLYGON_OFFSET_FILL);
@@ -6577,7 +6615,14 @@ class Game {
     g.font = '20px system-ui';
     this.track.items.forEach((it) => { if (r && r.got.has(it.id)) return; const y = Y(it.z); if (y < -30 || y > h + 30) return; g.fillText(FOOD_EMOJI[this.food[it.id % this.food.length]], X2(it.x), y); });
     this.ghosts.forEach((q) => { const y = Y(q.d); if (y < -30 || y > h + 30) return; g.fillStyle = pcol(q.c); g.beginPath(); g.arc(X2(q.x), y, 11, 0, 7); g.fill(); });
-    if (r) { g.font = '34px system-ui'; g.fillText('🛵', X2(r.x), py - r.y * 8); }
+    if (r) {
+      g.save();
+      g.translate(X2(r.x), py - r.y * 8);
+      g.rotate(-this.bikePose(r).roll);
+      g.font = '34px system-ui';
+      g.fillText('🛵', 0, 0);
+      g.restore();
+    }
   }
 
   /* ---------- HUD ---------- */
