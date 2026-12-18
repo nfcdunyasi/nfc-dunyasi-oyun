@@ -228,11 +228,14 @@ def run(browser):
     camera_test = Path(__file__).with_name('camera.js').read_text()
     lean_test = Path(__file__).with_name('lean.js').read_text()
     motorcycle_test = Path(__file__).with_name('motorcycle.js').read_text()
+    pedestrians_test = Path(__file__).with_name('pedestrians.js').read_text()
     for reduced in [False, True]:
         page.emulate_media(reduced_motion='reduce' if reduced else 'no-preference')
         assert page.evaluate(camera_test, reduced) == 8
         assert page.evaluate(lean_test, reduced)
         assert page.evaluate(motorcycle_test)
+        assert page.evaluate(pedestrians_test, reduced)
+    print('OK sidewalks, tree clearance, walking, waving, umbrellas and reduced motion')
     assert page.evaluate(Path(__file__).with_name('rider.js').read_text()) == 12
     print('OK camera, 8 viewports, motorcycles, lights and lane changes at both motion preferences')
     print('OK helmet, jacket, 12 rider colors, both turns and straight')

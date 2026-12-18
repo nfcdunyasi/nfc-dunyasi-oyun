@@ -5608,23 +5608,25 @@ class Game {
     else {
       const layout = makeLayout(seed, KY.LEN);
       this.world = {
-        track: KY.track(seed), len: KY.LEN, cross: layout.cross, fronts: this.frontList(layout),
+        track: KY.track(seed), len: KY.LEN, L: layout, cross: layout.cross,
+        rain: isRainy(tod,seed), fronts: this.frontList(layout),
         tod: TOD[((tod % 3) + 3) % 3], prebuild: () => 0, dispose() {},
       };
     }
     this.track = this.world.track;
+    this.peds = this.sidewalkRoutes(this.world.L, seed || 1);
   }
 
   newRace(v) {
     this.seed = v.seed;
     this.tod = v.tod || 0;
     this.makeWorld(v.seed, this.tod);
-    this.rainOn = !!this.world?.rain;
+    // 2B şemsiyeleri gösterirken görünmeyen 3B yağmur damlalarını hesaplama.
+    this.rainOn = !!this.X && !!this.world?.rain;
     this.drops = null;
     this.ltT = 7 + Math.random() * 6;
     this.ltK = 0;
     try { this.snd.amb(this.rainOn ? 'city+rain' : 'city', this.rainOn ? 0.85 : 0.7); } catch { /* yok say */ }
-    this.peds = makePeds(v.seed || 1);
     const mine0 = v.racers?.find((x) => x.id === this.ctx.me);
     this.me = v.racing ? KY.runner(mine0?.l ?? 1, Math.min(0, mine0?.d ?? 0)) : null;
     this.simT = 0;
@@ -6908,6 +6910,200 @@ class Game {
     this.drawSections(this.fronts, world, dMin, dMax);
   }
 
+  // Her yürüyüş parkuru bir kaldırım diliminde kalır. Kamera ilerlediğinde
+  // kişileri taşımak yerine yalnızca görüş alanına girenleri çiz.
+  sidewalkRoutes(layout, seed) {
+    const actors = makePeds(seed), span = 2*PED_WIN/actors.length;
+    const routes = [], random = KY.rng((seed ^ 0x1f275a) >>> 0);
+    const avoid = [0,1].map(s => [
+      ...layout.cross.map(d => [d, 8.1]),
+      ...layout.props.filter(p => p.s === s).map(p => [p.d, 2.8]),
+      ...layout.bills.filter(b => b.s === s).map(b => [b.d, 2]),
+      ...[5,250,500,750,KY.LEN].map(d => [d, 1.2]),
+    ]);
+    for (let base = -PED_WIN; base < KY.LEN+100; base += PED_WIN) {
+      for (const q of actors) {
+        const cell = base + Math.floor(q.d0/span)*span;
+        if (cell < -50 || cell > KY.LEN+75) continue;
+        let a = cell+.75, b = cell+span-.75;
+        for (const [d, pad] of avoid[q.s]) {
+          if (d+pad <= a || d-pad >= b) continue;
+          if (d < (a+b)/2) a = d+pad;
+          else b = d-pad;
+        }
+        if (b-a < 1.2) continue;
+        const trees = layout.trees.filter(t => t.s === q.s && t.d > a-2 && t.d < b+2);
+        const stand = q.stand || b-a < 3;
+        const offset = (random() + (q.dir < 0 ? 1 : 0))*(b-a);
+        const t = (q.t + Math.floor(random()*PED_TYPES.length)) % PED_TYPES.length;
+        routes.push({ s:q.s, a, b, t, trees, offset, stand, v:stand ? 0 : q.v, ph:q.ph,
+          pants:hexRGB(PED_TYPES[t].pants), pose:{} });
+      }
+    }
+    return routes.sort((u,v) => u.a-v.a);
+  }
+
+  pedestrianPose(q, focus) {
+    const pose = q.pose, side = fx(q.s), span = q.b-q.a;
+    const calm = this.motionPref?.matches;
+    const t = calm ? 0 : this.time;
+    const travel = q.offset + t*q.v, u = travel % (2*span);
+    const along = span - Math.abs(span-u);
+    const edge = Math.min(along, span-along);
+    const turn = clamp(edge/.52, 0, 1);
+    const dir = (u < span ? 1 : -1) * turn*turn*(3-2*turn);
+    // Dönüşten önce yavaşla, ağaca yaklaşırken iç taraftan geç.
+    const ease = edge < .52 ? (.52-edge)**2 / 1.04 : 0;
+    pose.d = q.a + along + (along < span/2 ? ease : -ease);
+    let x = q.stand ? 5.05 : 5.31;
+    for (const tree of q.trees) {
+      const k = clamp((Math.abs(tree.d-pose.d)-.45)/1.5, 0, 1);
+      x = Math.min(x, 4.76 + .55*k*k*(3-2*k));
+    }
+    pose.x = side*x;
+    const near = clamp((15-Math.abs(focus-pose.d))/10, 0, 1);
+    pose.yaw = -side*Math.PI*.5*(1 + (q.stand ? 0 : dir));
+    if (q.stand && !calm) pose.yaw -= side*near*clamp((focus-pose.d)*.09,-.42,.42);
+    pose.rain = this.world.rain && q.t%3 !== 2;
+    pose.wave = !calm && !pose.rain && q.stand && (q.t & 1) ? near : 0;
+    pose.step = (travel/1.24 + q.ph) % 1;
+    pose.strength = calm || q.stand ? 0 : Math.abs(dir);
+    const stance = (.5 - (pose.step*2 % 1)) * .62*pose.strength;
+    pose.hip = .14 + .066 + Math.sqrt(.792**2 - stance**2);
+    return pose;
+  }
+
+  // Yakın planda kalça, diz ve ayak bileği bağımsız. Bacak parçaları
+  // bütün yayalar arasında paylaşılır, pantolon rengi çizilirken uygulanır.
+  walkingKit() {
+    if (!this.walkKit) {
+      const thigh = new MB(), shin = new MB(), shoe = new MB();
+      const fabric = C('#ffffff', -.1);
+      limb(thigh, [0,.01,0], [0,-.436,0], [.077,.073,.062], fabric, 7, null, 1);
+      limb(shin, [0,.022,0], [0,-.405,0], [.061,.057,.045], fabric, 7, null, 1);
+      shoe.superS(0,-.022,.037,.052,.045,.119,.68,.62,C('#222734'),8,5);
+      shoe.superS(0,-.055,.037,.054,.011,.121,.62,.55,C('#dae1dc'),8,2);
+      this.walkKit = { thigh:thigh.build(this.X), shin:shin.build(this.X), shoe:shoe.build(this.X) };
+    }
+    return this.walkKit;
+  }
+
+  putStep(put, m, kit, pants, p, x, z, side) {
+    // Yarım çevrimde basan ayak 62 cm geriye gider, serbest ayak yerden kalkar.
+    const phase = (p.step + (side < 0 ? .5 : 0)) % 1;
+    const swing = Math.max(0, phase*2-1);
+    const forward = .62*p.strength*(phase < .5 ? .5-2*phase : swing*swing*(3-2*swing)-.5);
+    const ankle = .14 + .066 + .108*Math.sin(swing*Math.PI)*p.strength;
+    const down = p.hip - ankle, r = Math.hypot(down, forward);
+    const pitch = Math.atan2(forward, down), a = .415, b = .395;
+    const upper = -pitch - Math.acos(clamp((r*r+a*a-b*b)/(2*a*r), -1, 1));
+    const lower = -pitch + Math.acos(clamp((r*r+b*b-a*a)/(2*b*r), -1, 1));
+    const sin = Math.sin(p.yaw), cos = Math.cos(p.yaw);
+    M.set(m, x,p.hip,z,p.yaw,upper);
+    put(m,kit.thigh,pants);
+    const knee = -a*Math.sin(upper);
+    M.set(m, x+sin*knee,p.hip-a*Math.cos(upper),z+cos*knee,p.yaw,lower);
+    put(m,kit.shin,pants);
+    M.set(m, x+sin*forward,ankle,z+cos*forward,p.yaw);
+    put(m,kit.shoe);
+  }
+
+  putPedestrians(put, camD, dMin, dMax) {
+    if (!this.peds) return;
+    const m = this.mats.b, t = this.motionPref?.matches ? 0 : this.time;
+    for (const q of this.peds) {
+      if (q.a > dMax) break;
+      if (q.b < dMin || q.a > camD+130 || q.b < camD-130) continue;
+      const p = this.pedestrianPose(q, this.me?.d ?? camD);
+      const dist = Math.abs(camD-p.d);
+      if (p.d < dMin || p.d > dMax || dist > 128 || !this.world.chunks.has(Math.floor(p.d/CH))) continue;
+      const P = this.res.ped(q.t), cast = dist < 55;
+      const kit = dist < 30 && p.strength > 0 ? this.walkingKit() : null;
+      const x = p.x, z = -p.d;
+      const cy = Math.cos(p.yaw), sy = Math.sin(p.yaw);
+      const stride = Math.cos(p.step*2*Math.PI)*p.strength;
+      // Gövde kalçadan yatar. Omuzlar ve şemsiyeyi kavrayan el aynı dönüşü izler.
+      const roll = .028*stride, cr = Math.cos(roll), sr = Math.sin(roll);
+      M.set(m,x+cy*.86*sr,p.hip-.86*cr,z-sy*.86*sr,p.yaw,0,roll);
+      put(m,P.body,ONE3,1,1,cast);
+      for (const k of [-1,1]) {
+        const hx = x+cy*.095*k, hz = z-sy*.095*k;
+        if (kit) this.putStep(put,m,kit,q.pants,p,hx,hz,k);
+        else {
+          M.set(m,hx,p.hip,hz,p.yaw,-stride*.36*k);
+          put(m,P.leg,ONE3,1,1,cast);
+        }
+        const wave = k === 1 ? p.wave : 0;
+        const arm = p.rain && k === -1 ? -1.33 : .31*stride*k - wave*(2.5+.21*Math.sin(t*6+q.ph));
+        const tilt = k*(.08+wave*(.28+.23*Math.sin(t*5+q.ph)));
+        const shoulder = k*.226*cr-.5*sr;
+        const ax = x+cy*shoulder, ay = p.hip+.5*cr+k*.226*sr, az = z-sy*shoulder;
+        M.set(m,ax,ay,az,p.yaw,arm,tilt);
+        put(m,P.arm,ONE3,1,1,cast);
+        if (p.rain && k === -1) {
+          const sway = .04*Math.sin(t+q.ph), grip = .046+.74*Math.sin(sway);
+          M.set(m,ax-cy*grip+sy*.47,ay+.63,az+sy*grip+cy*.47,p.yaw,-.13,sway);
+          put(m,this.res.umb(q.t+(q.ph*10|0)),ONE3,1,1,cast);
+        }
+      }
+    }
+  }
+
+  // Dalların üstüne oturan katlı yapraklar. Tek geometri, ağaca göre renk
+  // ve dönüş. Kökler mevcut taç içinde kalır, gövde rüzgârla yer değiştirmez.
+  addFoliage(mb) {
+    const random = KY.rng(13731);
+    const root = C('#274f2f',-.12), shadow = C('#377735',-.12), light = C('#8aba4b',-.12);
+    const up = [0,1,0];
+    for (const [n, radius, y] of [[10,1.07,-.02],[8,.94,.39],[5,.54,.82]]) {
+      for (let i = 0; i < n; i++) {
+        const angle = (i+random()*.58)*2*Math.PI/n;
+        const c = Math.cos(angle), s = Math.sin(angle);
+        const r = radius*(.93+random()*.15), h = y+random()*.19;
+        const size = .35+random()*.1;
+        const green = mixc(shadow,light,.24+random()*.35+y*.24);
+        mb.sphereS(c*r,h,s*r,size,size*.73,size,null,6,4, (nx,ny,nz) =>
+          mixc(root,green,.53 + .38*ny + .08*(nx*c+nz*s)));
+        const point = (out, rise, across) => [c*out-s*across,h+rise,s*out+c*across];
+        const base = point(r*.82,.06,0), normal = [c*.8,.6,s*.8];
+        for (let j = -1; j <= 1; j++) {
+          const offset = j*.22, w = .11+random()*.05;
+          const tip = point(r+.34+random()*.1,.01+random()*.18,offset);
+          const l = point(r+.17,.23,offset-w), m = point(r+.22,.30,offset);
+          const right = point(r+.17,.23,offset+w);
+          mb.triN(base,l,m, up,normal,up, root,shadow,green);
+          mb.triN(base,m,right, up,up,normal, root,green,shadow);
+          mb.triN(l,tip,m, normal,normal,up, shadow,green,green);
+          mb.triN(m,tip,right, up,normal,normal, green,green,shadow);
+        }
+      }
+    }
+  }
+
+  treeWind(tree) {
+    if (this.motionPref?.matches) return 0;
+    const phase = this.time*1.55 + tree.d*.39;
+    return (.68*Math.sin(phase) + .32*Math.sin(phase*2.4+tree.t)) * (this.world.rain ? 1.35 : 1);
+  }
+
+  putFoliage(put, camD, dMin, dMax) {
+    const m = this.mats.b;
+    for (const tree of this.world.L.trees) {
+      const d = tree.d, dist = Math.abs(d-camD);
+      if (d < dMin || d > dMax || dist >= 62 || !this.world.chunks.has(Math.floor(d/CH))) continue;
+      if (!this.foliage) {
+        const mb = new MB();
+        this.addFoliage(mb);
+        this.foliage = mb.build(this.X);
+        this.leafTints = TREE_COLS.map(c => hexRGB(c).map((v,i) => v / [.28,.55,.24][i]));
+      }
+      const gust = this.treeWind(tree);
+      const scale = tree.h * clamp((62-dist)/19, 0, 1);
+      M.set(m, fx(tree.s)*5.45, 2.45*tree.h+.35, -d, tree.t+gust*.055, gust*.047, gust*.078, scale);
+      put(m,this.foliage,this.leafTints[tree.t%this.leafTints.length],1,1,false);
+    }
+  }
+
   draw(sNow) {
     const X = this.X;
     const Wd = this.world;
@@ -6990,38 +7186,8 @@ class Game {
       put(m, this.res.food[kind]);
       foodsVis.push(it);
     }
-    // yayalar: kameranın çevresindeki pencerede kaldırımda yürür (pencere uçlarında, sisin ve kameranın arkasında yer değiştirir)
-    if (this.peds) {
-      const W0 = camD - 22, mm = mt.b, t = this.time;
-      this.peds.forEach((q) => {
-        let d = q.d0 + q.dir * q.v * t;
-        d = W0 + ((((d - W0) % PED_WIN) + PED_WIN) % PED_WIN);
-        if (d > dMax || d < dMin) return;
-        const P = this.res.ped(q.t);
-        const yaw = q.stand ? (q.s ? -Math.PI / 2 : Math.PI / 2) + Math.sin(t * 0.4 + q.ph) * 0.3 : (q.dir > 0 ? Math.PI : 0);
-        const ph = q.stand ? 0 : (d / 0.62) + q.ph;
-        const sw = q.stand ? 0 : Math.sin(ph) * 0.5;
-        const bob = q.stand ? Math.sin(t * 1.6 + q.ph) * 0.008 : Math.abs(Math.cos(ph)) * 0.035;
-        const x = q.x, z = -d, y = 0.14 + bob;
-        const cy = Math.cos(yaw), sy = Math.sin(yaw);
-        M.set(m, x, y, z, yaw);
-        put(m, P.body);
-        for (const k of [-1, 1]) {
-          M.set(mm, x + cy * 0.095 * k, y + 0.86, z - sy * 0.095 * k, yaw, sw * k, 0);
-          put(mm, P.leg);
-          // duranlar yarışı izler: biri el sallar
-          const wave = q.stand && k === 1 && (q.t & 1);
-          const ax = wave ? -2.5 - 0.25 * Math.sin(t * 7 + q.ph) : -sw * k * 0.75;
-          M.set(mm, x + cy * 0.25 * k, y + 1.36, z - sy * 0.25 * k, yaw, ax, k * (wave ? 0.35 + 0.25 * Math.sin(t * 7 + q.ph) : 0.08));
-          put(mm, P.arm);
-        }
-        // yağmurda çoğu yayanın şemsiyesi var (biraz yana ve öne eğik, yürürken hafif sallanır)
-        if (Wd.rain && q.t % 3 !== 2) {
-          M.set(mm, x - cy * 0.05, y + 2.02, z + sy * 0.05, yaw, 0.1 + Math.sin(t * 1.3 + q.ph) * 0.05, 0.12 * Math.sin(q.ph));
-          put(mm, this.res.umb(q.t + (q.ph * 10 | 0)));
-        }
-      });
-    }
+    this.putFoliage(put, camD, dMin, dMax);
+    this.putPedestrians(put, camD, dMin, dMax);
     // motorlar
     const scoots = [];
     this.ghosts.forEach((g) => {
@@ -7364,6 +7530,87 @@ class Game {
     }
   }
 
+  // Tepeden görünen taçları bir kez hazırla. Her karede sadece gölge
+  // ve rüzgârın etkilediği taç çizilir.
+  makeCrowns() {
+    const cv = document.createElement('canvas');
+    cv.width = 64*TREE_COLS.length;
+    cv.height = 64;
+    const g = cv.getContext('2d'), random = KY.rng(419);
+    TREE_COLS.forEach((green,i) => {
+      const dot = (x,y,r,color) => {
+        g.fillStyle = color; g.beginPath(); g.arc(i*64+32+x,32+y,r,0,2*Math.PI); g.fill();
+      };
+      dot(0,0,24,'#264f3c');
+      for (let j = 0; j < 9; j++) {
+        const a = j*.698, x = 17*Math.cos(a), y = 17*Math.sin(a);
+        const r = 10+random()*3;
+        dot(x,y,r,'#234a38');
+        dot(x-1,y-2,r-1,green);
+        dot(x-3,y-5,4,'#b7e95873');
+      }
+      dot(-2,-3,18,green);
+      dot(-5,-7,13,'#a8d83987');
+      dot(-11,-11,5,'#e2f69499');
+      dot(1,-14,3,'#e2f69499');
+    });
+    return cv;
+  }
+
+  drawSidewalk2d(w, h, rw, originY, ppm) {
+    const g = this.g2, margin = (w-rw)/2;
+    if (margin < 10) return;
+    const disk = (x,y,a,b,c) => {
+      g.fillStyle = c; g.beginPath(); g.ellipse(x,y,a,b,0,0,Math.PI*2); g.fill();
+    };
+    const from = (originY-h-22)/ppm, to = (originY+22)/ppm;
+    const curb = s => w/2 + fx(s)*rw/2;
+    const strip = Math.min(rw*.145,margin*.56);
+    const t = this.motionPref?.matches ? 0 : this.time;
+    g.save();
+    g.beginPath(); g.rect(0,0,margin,h); g.rect(w-margin,0,margin,h); g.clip();
+    for (const q of this.peds) {
+      if (q.a > to) break;
+      if (q.b < from) continue;
+      const p = this.pedestrianPose(q,this.me?.d ?? 0);
+      const x = curb(q.s) + fx(q.s)*strip*(Math.abs(p.x)-3.8)/1.51;
+      const y = originY-p.d*ppm, skin = PED_TYPES[q.t];
+      const step = 2.8*Math.cos(p.step*2*Math.PI)*p.strength;
+      disk(x+1,y+2,5,5,'#17213352');
+      g.save(); g.translate(x,y); g.rotate(-p.yaw);
+      for (const k of [-1,1]) {
+        const wave = k > 0 ? p.wave*(2.8+Math.sin(6*t+q.ph)) : 0;
+        disk(k*1.6,k*step+1,1.3,2.2,'#212335');
+        disk(k*3.8,wave-k*step,1.4,1.8,skin.skin);
+      }
+      disk(0,0,4.8,3,skin.shirt);
+      disk(0,1.8,2.6,2.3,skin.skin);
+      disk(0,0,2.8,2.6,skin.hat || skin.hair);
+      if (p.rain) {
+        const color = ['#d8402a','#2f6fb3','#2a2a30','#e8b03a','#3f8a4a','#7b4ab8'];
+        disk(0,1,6.8,6.8,color[(q.t+(q.ph*10|0))%6]);
+        for (let i = 0; i < 4; i++) {
+          g.fillStyle = '#ffffff40'; g.beginPath(); g.moveTo(0,1);
+          g.arc(0,1,6.8,i*Math.PI/2,i*Math.PI/2+Math.PI/4); g.fill();
+        }
+        disk(0,1,1,1,'#faf2de');
+      }
+      g.restore();
+    }
+    for (const tree of this.world.L.trees) {
+      if (tree.d < from || tree.d > to) continue;
+      const sheet = this.crowns || (this.crowns = this.makeCrowns());
+      const x = curb(tree.s) + fx(tree.s)*strip, y = originY-tree.d*ppm;
+      const r = Math.min(strip*.8,margin*.39,14*tree.h);
+      const gust = this.treeWind(tree);
+      disk(x+1,y+3,r*.96,r*.95,'#102b2759');
+      g.save(); g.translate(x+gust*r*.07,y); g.rotate(gust*.12);
+      g.drawImage(sheet,tree.t%TREE_COLS.length*64,0,64,64,-r,-r,2*r,2*r);
+      g.restore();
+    }
+    g.restore();
+  }
+
   draw2d() {
     const g = this.g2;
     const cv = this.el.cv;
@@ -7383,6 +7630,7 @@ class Game {
     const X2 = (x) => x0 + rw / 2 + (x / KY.LANE_W) * lw;
     this.drawStreet2d(w, h, rw, py + base * ppm, ppm);
     this.drawFronts2d(w, h, rw, py + base * ppm, ppm);
+    this.drawSidewalk2d(w, h, rw, py + base * ppm, ppm);
     g.textAlign = 'center'; g.textBaseline = 'middle';
     const EM = { cone: '🔶', barrier: '🚧', car: '🚗', van: '🚐', bus: '🚌', puddle: '💧', ramp: '⛰️', pad: '⚡' };
     g.font = '26px system-ui';
@@ -7603,6 +7851,7 @@ class Game {
 
   restore() {
     try {
+      this.walkKit = this.foliage = null;
       this.bikeKit = this.bag = this.street = this.fronts = this.frontTexture = null;
       this.X = makeGL(this.el.cv);
       this.res = new Res(this.X, this.brand).kurye();
@@ -7624,6 +7873,8 @@ class Game {
     window.removeEventListener('keydown', this.onKey);
     try {
       if (this.X && !this.X.gl.isContextLost()) {
+        if (this.foliage) freeMesh(this.X, this.foliage);
+        if (this.walkKit) Object.values(this.walkKit).forEach(m => freeMesh(this.X, m));
         if (this.street) freeMesh(this.X, this.street.mesh);
         if (this.fronts) freeMesh(this.X, this.fronts.mesh);
         if (this.frontTexture) this.X.gl.deleteTexture(this.frontTexture);
