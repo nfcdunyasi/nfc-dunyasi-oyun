@@ -50,6 +50,64 @@ def close_game(page, game):
     page.evaluate("document.querySelector('main').replaceChildren()")
 
 
+def control_layouts(page):
+    """Exercise the three hand settings with both normal and active turbo."""
+    for hand in ['r', 'l', '2']:
+        page.evaluate("now = 10000; openGame('kurye-yarisi', {phase:'ready', racing:true})")
+        page.tap(f'#ky [data-hand="{hand}"]')
+        page.evaluate("now = 20100; openGame('kurye-yarisi', {phase:'race', racing:true})")
+        page.wait_for_selector('#ky .ctl:not(.off)')
+        for width, height in [(320,568), (360,740), (390,844), (430,600), (568,320), (844,390), (932,530)]:
+            page.set_viewport_size({'width': width, 'height': height})
+            for hot in [False, True]:
+                assert page.evaluate("""hot => {
+                    const game = games['kurye-yarisi']._dbg().G;
+                    game.me.turbo = hot ? 1.2 : 0;
+                    game.hud(now);
+                    const controls = [...document.querySelectorAll('#ky .cb')].map(e => e.getBoundingClientRect());
+                    const meter = game.el.meter.getBoundingClientRect();
+                    const separate = (a,b) => a.right + 8 <= b.left || a.left >= b.right + 8 ||
+                        a.bottom + 8 <= b.top || a.top >= b.bottom + 8;
+                    return controls.length === 3 && meter.width > 0 && controls.every((a,i) =>
+                        a.width >= 48 && a.height >= 48 && a.left >= 0 && a.right <= innerWidth &&
+                        a.bottom <= innerHeight && a.top >= 0 && separate(a,meter) &&
+                        controls.every((b,j) => i === j || separate(a,b)));
+                }""", hot), (hand, width, height, hot)
+        page.set_viewport_size({'width': 360, 'height': 740})
+    page.evaluate("games['kurye-yarisi']._dbg().G.me.turbo = 0")
+
+
+def gestures(page):
+    # A long swipe used to enqueue a second lane change after another physics tick.
+    page.mouse.move(60, 300)
+    page.mouse.down()
+    for x in [95, 135, 175, 215]:
+        page.mouse.move(x, 300)
+        page.evaluate("now += 50; games['kurye-yarisi']._dbg().G.sim(now)")
+    page.mouse.up()
+    assert page.evaluate("games['kurye-yarisi']._dbg().G.me.lane") == 1
+    page.touchscreen.tap(60, 420)
+    page.evaluate("now += 100; games['kurye-yarisi']._dbg().G.sim(now)")
+    assert page.evaluate("games['kurye-yarisi']._dbg().G.me.lane") == 0
+
+    # Deliver two finger gestures, including one cancelled and one coalesced by the browser.
+    assert page.evaluate("""() => {
+        const g = games['kurye-yarisi']._dbg().G;
+        const send = (type, id, x, y) => g.el.cv.dispatchEvent(new PointerEvent(type,
+            {pointerId:id, pointerType:'touch', bubbles:true, clientX:x, clientY:y}));
+        send('pointerdown', 1, 295, 300);
+        send('pointercancel', 1, 295, 300);
+        send('pointerup', 1, 295, 300);
+        if (g.inp.r) return false;
+        send('pointerdown', 2, 45, 310);
+        send('pointerdown', 3, 270, 350);
+        send('pointerup', 2, 125, 310);
+        send('pointermove', 3, 270, 280);
+        send('pointerup', 3, 270, 240);
+        return g.inp.r === 1 && g.inp.j === 1 && g.inp.l === 0;
+    }""")
+
+
 def run(browser):
     page = browser.new_page(viewport={'width': 360, 'height': 740}, has_touch=True, reduced_motion='reduce')
     errors = []
@@ -61,7 +119,8 @@ def run(browser):
     page.evaluate("openGame('kurye-yarisi', {phase:'ready', racing:true})")
     page.wait_for_selector('#ky .card')
     assert page.evaluate("!!games['kurye-yarisi']._dbg().G.X") == GL
-    page.wait_for_function("!!document.querySelector('#ky.ky-courier link')?.sheet")
+    page.wait_for_function("""['ready', 'controls'].every(key =>
+        document.querySelector(`#ky.ky-courier link[href$="${key}.css"]`)?.sheet)""")
     if not GL:
         for width, height in [(320,568), (390,844), (568,320), (844,390), (360,740)]:
             page.set_viewport_size({'width': width, 'height': height})
@@ -78,18 +137,30 @@ def run(browser):
         assert page.locator('#ky .ky-recap').count() == 1
         assert not page.locator('#ky [data-game-action="go"]').count()
         page.evaluate("openGame('kurye-yarisi', {phase:'ready', racing:true})")
+        control_layouts(page)
+        page.evaluate("now=10000; openGame('kurye-yarisi', {phase:'ready', racing:true})")
     for hand in ['2', 'r', 'l']:
         page.tap(f'#ky [data-hand="{hand}"]')
         assert page.locator(f'#ky.hand-{hand} [aria-pressed="true"][data-hand="{hand}"]').count() == 1
     assert page.locator('#ky [data-cd]').inner_text() == '10'
     page.evaluate('now=17000')
     page.wait_for_selector('#ky .ky-ready', state='detached')
+    page.tap('#ky .cb.r')
+    page.mouse.move(300, 340)
+    page.mouse.down()
     page.evaluate("now=20100; openGame('kurye-yarisi', {phase:'race', racing:true})")
-    page.touchscreen.tap(50, 500)
+    page.mouse.up()
+    assert page.evaluate("games['kurye-yarisi']._dbg().G.inp.r") == 0
+    page.tap('#ky .cb.l')
     page.evaluate('now=20300')
     page.wait_for_function("games['kurye-yarisi']._dbg().G.me.lane === 0")
-    page.keyboard.press('ArrowUp')
-    page.evaluate('now=20400')
+    if not GL:
+        gestures(page)
+        page.evaluate('now += 50; games["kurye-yarisi"]._dbg().G.sim(now)')
+        assert page.evaluate("games['kurye-yarisi']._dbg().G.me.lane") == 1
+    else:
+        page.keyboard.press('ArrowUp')
+    page.evaluate('now+=100')
     page.wait_for_function("games['kurye-yarisi']._dbg().G.me.air")
     close_game(page, 'kurye-yarisi')
     assert not errors, errors

@@ -5376,6 +5376,9 @@ class Game {
     w.id = 'ky';
     this.hand = handLoad();
     w.classList.add('ky-courier', 'hand-' + this.hand);
+    const arrow = (angle) => `<svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32" fill="currentColor">
+      <path transform="rotate(${angle} 16 16)" d="M14 3a3 3 0 0 1 4 0l11 11a3 3 0 0 1-4 4l-6-6v15a3 3 0 0 1-6 0V12l-6 6a3 3 0 0 1-4-4Z"/>
+    </svg>`;
     w.innerHTML = `
       <canvas aria-label="Kurye Yarışı 3D sahnesi"></canvas>
       <div class="lbls"></div><div class="fx"></div><div class="vig"></div>
@@ -5392,18 +5395,20 @@ class Game {
       </div>
       <div class="note"></div><div class="toastk"></div><div class="tip"></div>
       <div class="meter" style="display:none"><span class="ic">${FOOD_EMOJI[this.food[0]]}</span><div class="seg">${'<i></i>'.repeat(KY.NEED)}</div><span class="tb">TURBO</span></div>
-      <div class="ctl off">
-        <button class="cb l" aria-label="Sola">◀</button>
-        <button class="cb j" aria-label="Zıpla"><span>⤒</span>ZIPLA</button>
-        <button class="cb r" aria-label="Sağa">▶</button>
+      <div class="ctl off" role="group" aria-label="Sürüş kontrolleri" inert>
+        <button type="button" class="cb l" aria-label="Sola">${arrow(-90)}</button>
+        <button type="button" class="cb j" aria-label="Zıpla">${arrow(0)} ZIPLA</button>
+        <button type="button" class="cb r" aria-label="Sağa">${arrow(90)}</button>
       </div>
       <div class="msg"></div>
       <div class="panel"></div>`;
     // Diğer oyunlar da #ky kullanır. Bu stil sadece yarış açılırken yüklenir ve oyunla kaldırılır.
-    const style = document.createElement('link');
-    style.rel = 'stylesheet';
-    style.href = new URL('./kuryeYarisi/ready.css', import.meta.url).href;
-    w.appendChild(style);
+    for (const sheet of ['ready', 'controls']) {
+      const style = document.createElement('link');
+      style.rel = 'stylesheet';
+      style.href = new URL(`./kuryeYarisi/${sheet}.css`, import.meta.url).href;
+      w.appendChild(style);
+    }
     document.body.appendChild(w);
     const q = (s) => w.querySelector(s);
     this.el = {
@@ -5430,21 +5435,27 @@ class Game {
   /* ---------- giriş ---------- */
   bindInput() {
     const w = this.el.wrap;
+    const buttons = { l: this.el.bl, j: this.el.bj, r: this.el.br };
+    const flashes = {};
     const press = (k) => {
       if (!this.canCtl()) return;
       this.inp[k] = 1;
       if (k === 'j') vibrate(8);
+      buttons[k].classList.add('on');
+      clearTimeout(flashes[k]);
+      flashes[k] = setTimeout(() => buttons[k].classList.remove('on'), 120);
     };
     this.press = press;
-    const btn = (el, k) => {
-      el.addEventListener('pointerdown', (e) => {
-        e.preventDefault(); e.stopPropagation();
+    for (const [k, button] of Object.entries(buttons)) {
+      button.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
         press(k);
-        el.classList.add('on');
-        setTimeout(() => el.classList.remove('on'), 120);
       });
-    };
-    btn(this.el.bl, 'l'); btn(this.el.bj, 'j'); btn(this.el.br, 'r');
+      // Klavye ve erişilebilirlik araçları pointerdown olmadan click gönderebilir.
+      button.addEventListener('click', (e) => { if (e.detail === 0) press(k); });
+    }
     // hazır kartındaki "Düğmeler" seçimi: sağ el / sol el (köşede üçgen) ya da iki el (yanlara yayılmış)
     this.onHand = (e) => {
       const b = e.target.closest('[data-hand]');
@@ -5464,39 +5475,49 @@ class Game {
       }
     };
     this.el.panel.addEventListener('click', this.onHand);
-    const pts = new Map();
+    // Her parmak kendi hareketini başlatır. Uzun bir kaydırma da tek komuttur.
+    this.touches = new Map();
     this.onDown = (e) => {
-      if (e.target.closest('.panel.on .card, button, a')) return;
-      pts.set(e.pointerId, { x: e.clientX, y: e.clientY, ax: e.clientX, ay: e.clientY, t: performance.now(), moved: false });
+      if (e.button !== 0 || !this.canCtl() || e.target.closest('.panel.on .card, button, a')) return;
+      this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY, t: performance.now(), moved: false });
+      if (e.pointerType === 'mouse') w.setPointerCapture(e.pointerId);
+    };
+    const swipe = (e, p) => {
+      const dx = e.clientX - p.x, dy = e.clientY - p.y;
+      const x = Math.abs(dx), y = Math.abs(dy);
+      if (x > 12 || y > 12) p.moved = true;
+      if (x > 26 && x > y * 1.15) press(dx < 0 ? 'l' : 'r');
+      else if (dy < -26 && y > x * 1.15) press('j');
+      else return;
+      this.touches.delete(e.pointerId);
     };
     this.onMove = (e) => {
-      const p = pts.get(e.pointerId);
-      if (!p) return;
-      const dx = e.clientX - p.ax, dy = e.clientY - p.ay;
-      const th = 26;
-      if (Math.abs(dx) > th && Math.abs(dx) > Math.abs(dy) * 1.15) { press(dx < 0 ? 'l' : 'r'); p.ax = e.clientX; p.ay = e.clientY; p.moved = true; }
-      else if (dy < -th && Math.abs(dy) > Math.abs(dx) * 1.15) { press('j'); p.ax = e.clientX; p.ay = e.clientY; p.moved = true; }
-      else if (Math.abs(e.clientX - p.x) > 12 || Math.abs(e.clientY - p.y) > 12) p.moved = true;
+      const p = this.touches.get(e.pointerId);
+      if (p) swipe(e, p);
     };
     this.onUp = (e) => {
-      const p = pts.get(e.pointerId);
-      pts.delete(e.pointerId);
-      if (!p || p.moved || performance.now() - p.t > 320) return;
-      const W = w.clientWidth || 1;
-      const fx2 = e.clientX / W;
-      press(fx2 < 0.36 ? 'l' : fx2 > 0.64 ? 'r' : 'j');
+      const p = this.touches.get(e.pointerId);
+      if (!p) return;
+      this.touches.delete(e.pointerId);
+      // Hızlı harekette tarayıcı son konumu sadece pointerup ile iletebilir.
+      swipe(e, p);
+      if (p.moved || performance.now() - p.t > 320) return;
+      const fx = e.clientX / (w.clientWidth || 1);
+      press(fx < 0.36 ? 'l' : fx > 0.64 ? 'r' : 'j');
     };
-    this.onCancel = (e) => pts.delete(e.pointerId);
+    this.onCancel = (e) => this.touches.delete(e.pointerId);
     w.addEventListener('pointerdown', this.onDown);
     w.addEventListener('pointermove', this.onMove);
     w.addEventListener('pointerup', this.onUp);
     w.addEventListener('pointercancel', this.onCancel);
+    w.addEventListener('lostpointercapture', this.onCancel);
     this.onTouch = (e) => { if (!e.target.closest('.card')) e.preventDefault(); };
     w.addEventListener('touchmove', this.onTouch, { passive: false });
     const KEYS = { ArrowLeft: 'l', a: 'l', A: 'l', ArrowRight: 'r', d: 'r', D: 'r', ArrowUp: 'j', w: 'j', W: 'j', ' ': 'j' };
     this.onKey = (e) => {
       const k = KEYS[e.key];
-      if (!k || e.target?.tagName === 'INPUT' || e.target?.tagName === 'TEXTAREA') return;
+      if (!k || !this.canCtl() || e.target?.closest?.('input, textarea, [contenteditable]')) return;
+      if (e.key === ' ' && e.target?.closest?.('button')) return;
       if (e.repeat) { e.preventDefault(); return; }
       e.preventDefault();
       press(k);
@@ -5581,6 +5602,7 @@ class Game {
     const mine0 = v.racers?.find((x) => x.id === this.ctx.me);
     this.me = v.racing ? KY.runner(mine0?.l ?? 1, Math.min(0, mine0?.d ?? 0)) : null;
     this.simT = 0;
+    this.touches.clear();
     this.inp.l = 0; this.inp.r = 0; this.inp.j = 0;
     this.ghosts.forEach((g) => g.lbl?.remove());
     this.ghosts.clear();
@@ -6530,8 +6552,9 @@ class Game {
     }
     if (v.phase === 'ready' && (v.startAt - sNow <= 3300) !== (this.panelKey === 'count')) this.panel();
     // kontroller
-    const ctlOn = !!r && !r.done && racing && el > -3.2;
-    this.el.ctl.classList.toggle('off', !ctlOn);
+    const hideControls = !r || r.done || !racing || el <= -3.2;
+    this.el.ctl.classList.toggle('off', hideControls);
+    if (this.el.ctl.inert !== hideControls) this.el.ctl.inert = hideControls;
     this.el.meter.style.display = r && racing && !r.done && !this.panelLow ? '' : 'none';
     // not
     let note = '';

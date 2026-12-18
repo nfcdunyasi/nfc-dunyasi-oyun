@@ -1,0 +1,98 @@
+/* Bu kurallar yalnızca Kurye'nin sürüş ekranına aittir. */
+#ky.ky-courier {
+  --ky-key: clamp(56px, 18vw, 76px);
+  --ky-gap: 10px;
+  --ky-left: calc(14px + env(safe-area-inset-left, 0px));
+  --ky-right: calc(14px + env(safe-area-inset-right, 0px));
+  --ky-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+}
+#ky.ky-courier .ctl {
+  padding: 0 var(--ky-right) var(--ky-bottom) var(--ky-left);
+  gap: var(--ky-gap);
+}
+#ky.ky-courier .ctl.off .cb { pointer-events: none; }
+#ky.ky-courier .ctl .cb {
+  width: var(--ky-key);
+  height: var(--ky-key);
+  border-radius: 30%;
+  border: 2px solid rgba(255, 255, 255, .9);
+  background: linear-gradient(#302d49e6, #151125ed);
+  box-shadow: 0 4px 0 #100d20, inset 0 2px 0 #ffffff21;
+  touch-action: none;
+  transition: transform 80ms ease, box-shadow 80ms ease;
+}
+#ky.ky-courier .cb svg { pointer-events: none; }
+#ky.ky-courier .ctl .cb.j {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 3px;
+  width: clamp(88px, 25vw, 110px);
+  border-radius: 20px;
+  background: linear-gradient(#ffe47c, #ffca2a);
+  color: #171327;
+  border-color: #171327;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: .04em;
+}
+#ky.ky-courier .cb.j svg { width: 24px; height: 24px; }
+#ky.ky-courier:is(.hand-r, .hand-l) .cb.j {
+  width: auto;
+  height: clamp(50px, 8vh, 62px);
+  flex-direction: row;
+  gap: 6px;
+  border-radius: 18px;
+}
+#ky.ky-courier .ctl .cb.glow {
+  border-color: #fff;
+  box-shadow: 0 0 0 4px #ffd644, 0 0 20px #ffcf2faa;
+}
+#ky.ky-courier .ctl .cb:is(.on, :active) {
+  animation: none;
+  transform: translateY(3px) scale(.96);
+  background: #86edff;
+  border-color: #151125;
+  color: #151125;
+  box-shadow: 0 1px 0 #100d20;
+}
+
+/* Tek elde sayaç ile düğmeler ekranın karşı köşelerini paylaşır. */
+#ky.ky-courier:is(.hand-r, .hand-l) .meter {
+  max-width: calc(100% - var(--ky-left) - var(--ky-right) - 2 * var(--ky-key) - 2 * var(--ky-gap));
+  bottom: var(--ky-bottom);
+}
+#ky.ky-courier:is(.hand-r, .hand-l) .seg { min-width: 0; }
+@media (max-width: 410px) {
+  #ky.ky-courier:is(.hand-r, .hand-l) .meter.hot .tb {
+    position: absolute;
+    bottom: calc(100% + 4px);
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 2px 8px;
+    border-radius: 8px;
+    background: #151125;
+  }
+}
+/* Yatayda yönler sol başparmakta, zıplama sağda. */
+@media (orientation: landscape), (min-width: 600px) {
+  #ky.ky-courier.hand-2 .ctl { justify-content: flex-start; }
+  #ky.ky-courier.hand-2 .cb.l { order: 1; }
+  #ky.ky-courier.hand-2 .cb.r { order: 2; }
+  #ky.ky-courier.hand-2 .cb.j { order: 3; margin-left: auto; }
+}
+@media (orientation: landscape) and (max-height: 520px) {
+  #ky.ky-courier { --ky-key: clamp(54px, 18vh, 72px); }
+}
+@media (orientation: portrait) and (max-width: 599px),
+       (orientation: landscape) and (max-width: 560px) {
+  #ky.ky-courier.hand-2 .meter {
+    bottom: calc(var(--ky-bottom) + var(--ky-key) + 12px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #ky.ky-courier .ctl, #ky.ky-courier .ctl .cb { transition: none; }
+  #ky.ky-courier .ctl .cb.glow { animation: none; }
+  #ky.ky-courier .ctl .cb:is(.on, :active) { transform: none; }
+}
