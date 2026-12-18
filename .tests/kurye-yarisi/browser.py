@@ -245,6 +245,8 @@ def run(browser):
     print('OK roads, junctions, scrolling, start and finish,', triangles, 'triangles')
     assert page.evaluate(Path(__file__).with_name('fronts.js').read_text())
     print('OK storefronts, split shops, 32 pictograms, tree clearance and 2D canopies')
+    assert page.evaluate(Path(__file__).with_name('districts.js').read_text())
+    print('OK coast and bazaar, route integrity, gate clearance, boat motion and rendering state')
     race_hud(page)
     close_game(page, 'kurye-yarisi')
     assert not errors, errors

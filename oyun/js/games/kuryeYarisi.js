@@ -5599,14 +5599,76 @@ class Game {
     this.makeWorld(1, 0);
   }
 
+  // Yalnız Kurye'nin görsel yerleşimini kopyala. Yarış verileri, parkurun
+  // rastgele sayı dizisi ve diğer oyunların kullandığı şehir aynı kalır.
+  districtLayout(layout) {
+    const coastLots = layout.side[0].filter(b => b.d+b.w > 34 && b.d < 209);
+    const last = coastLots[coastLots.length-1];
+    const coast = { a:coastLots[0].d, b:last.d+last.w, pier:layout.cross[0] };
+    const market = { a:266, b:440 };
+    const inMarket = d => d >= market.a && d < market.b;
+    const open = d => layout.cross.every(c => Math.abs(c-d) > 10);
+    const gates = [44,272].map((d,i) => {
+      // Çarşı başlangıcı ikinci kavşağa denk gelirse kemeri açık alana al.
+      const clear = x => open(x) && layout.lamps.every(l => Math.abs(l.d-x)>=1.5) &&
+        layout.props.every(p => Math.abs(p.d-x)>=2.8) && layout.bills.every(p => Math.abs(p.d-x)>=3);
+      for (let r=0; ; r+=2) {
+        if (d-r >= (i ? 262 : 40) && clear(d-r)) return {d:d-r, i};
+        if (clear(d+r)) return {d:d+r, i};
+      }
+    });
+    const trees = layout.trees.filter(t =>
+      !(t.s === 0 && t.d > coast.a && t.d < coast.b && t.d%62 > 9) &&
+      !gates.some(g => Math.abs(t.d-g.d)<2.5));
+    const props = layout.props.filter(p => p.s || p.d < coast.a || p.d > coast.b);
+    const side = layout.side.map((row,s) => row.filter(b => s || !coastLots.includes(b)).map(b => {
+      const mid = b.d+b.w/2;
+      if (s && mid >= coast.a && mid <= coast.b) {
+        return {...b, fl:2+b.seed%2, col:[2,8,12,4][b.seed%4], shop:[23,16,4,15,17][b.seed%5]};
+      }
+      if (inMarket(mid)) {
+        return {...b, fl:2+b.seed%3, col:[9,7,11,1,4][b.seed%5], shop:[8,14,13,11,26,17,7,1][b.seed%8]};
+      }
+      return b;
+    }));
+    const stalls = [];
+    side.forEach((row,s) => {
+      let prev = -Infinity;
+      for (const b of row) {
+        if (b.w < 7.4 || !inMarket(b.d+b.w/2)) continue;
+        const d = b.d+1.45;
+        if (!inMarket(d) || d-prev < 12 || !open(d) || Math.abs(gates[1].d-d)<2) continue;
+        if (trees.some(t => t.s===s && Math.abs(t.d-d)<3) ||
+            props.some(p => p.s===s && Math.abs(p.d-d)<4) ||
+            layout.bills.some(p => p.s===s && Math.abs(p.d-d)<3)) continue;
+        stalls.push({s,d,color:b.seed%4});
+        prev = d;
+      }
+    });
+    const festoons = [];
+    for (let d = market.a+11; d < market.b; d += 14) {
+      if (open(d) && Math.abs(gates[1].d-d)>8) festoons.push(d);
+    }
+    const boats = [55,76,111,139,170,193,202].filter(d => Math.abs(d-coast.pier)>14)
+      .map((d,i) => ({ d, x:-(11+(i*7)%12), angle:.4 + (i%3)*.48 }));
+    const buoys = [];
+    for (let d=28.8; d<coast.b-.5; d+=14.4) {
+      if (d>coast.a+.5 && open(d)) buoys.push(d);
+    }
+    return {...layout,side,trees,props,coast,market,stalls,boats,buoys,gates,festoons};
+  }
+
   makeWorld(seed, tod) {
+    this.releaseDistricts();
     if (this.street && !this.lost) freeMesh(this.X, this.street.mesh);
     if (this.fronts && !this.lost) freeMesh(this.X, this.fronts.mesh);
     this.street = this.fronts = null;
     if (this.world?.dispose) this.world.dispose();
-    if (this.X && !this.lost) this.world = new World(this.X, this.res, seed, tod);
-    else {
-      const layout = makeLayout(seed, KY.LEN);
+    if (this.X && !this.lost) {
+      this.world = new World(this.X, this.res, seed, tod);
+      this.world.L = this.districtLayout(this.world.L);
+    } else {
+      const layout = this.districtLayout(makeLayout(seed, KY.LEN));
       this.world = {
         track: KY.track(seed), len: KY.LEN, L: layout, cross: layout.cross,
         rain: isRainy(tod,seed), fronts: this.frontList(layout),
@@ -6910,10 +6972,300 @@ class Game {
     this.drawSections(this.fronts, world, dMin, dMax);
   }
 
+  buildSea(mb) {
+    // Yakın kıyıda açık turkuaz, derinde lacivert. Işığı kıran dalga
+    // normalleri yalnızca bu yüzey çizilirken etkin.
+    const up = [0,1,0], random = KY.rng(1403);
+    const water = [[6.7,'#127778'],[16,'#0b698b'],[44,'#0e517e'],[225,'#174271']];
+    for (let i=1; i<water.length; i++) {
+      const [a,c] = water[i-1], [b,k] = water[i];
+      const light = C(c,-.56), deep = C(k,-.56);
+      mb.quadN([-a,-.46,150],[-b,-.46,150],[-b,-.46,-430],[-a,-.46,-430],
+        up,up,up,up,light,deep,deep,light);
+    }
+    for (let i=0; i<360; i++) {
+      const x = -7 - 60*random()**2, z = -15-random()*238;
+      const r = .22 + random()*.95, w = .03+random()*.12;
+      const c = C(i%3 ? '#6cc6cb' : '#b8edec',-.6);
+      mb.quad([x-r,-.425,z],[x,-.425,z-w],[x+r,-.425,z+.07],[x+.2,-.425,z+w],c,[x,-1,z]);
+    }
+  }
+
+  buildSailboat(mb) {
+    const navy = C('#143c5a'), white = C('#fffbde'), red = C('#ed4e31');
+    // Başta sivrilen gövde, su hattı ve güverteyi izleyen kırmızı kuşak.
+    const rim = [[-.86,2.68],[-1,.45],[-.87,-1.42],[0,-3.32],[.87,-1.42],[1,.45],[.86,2.68]];
+    const hull = ([x,z],h) => [x*(.81+h*.34),h,z*(.92+h*.14)];
+    const center = [0,0,0];
+    for (let i=0; i<rim.length; i++) {
+      const a=rim[i], b=rim[(i+1)%rim.length];
+      for (const [lo,hi,c] of [[-.36,.31,navy],[.31,.46,red],[.46,.57,white]]) {
+        mb.quad(hull(a,lo),hull(b,lo),hull(b,hi),hull(a,hi),c,center);
+      }
+      mb.tri(hull(a,.57),hull(b,.57),[0,.57,0],white,center);
+    }
+    mb.frustum(-.81,.81,-1.2,1.4,.55, -.62,.62,-.7,1.2,1.13,white);
+    mb.box(-.64,.82,.85,.64,1.05,1.27,navy);
+    mb.cyl(0,.5,0,.069,8,.039,6,navy);
+    // İki yelkenin bombesi ve alt kuşakları.
+    for (const side of [-1,1]) {
+      const sail = (u,v) => [.08+.52*Math.sin(u*Math.PI)*(1-v), 1.36+v*(side<0?5.4:6.35), side*(.09+2.83*u*(1-v))];
+      for (let i=0; i<5; i++) {
+        const a=i/5, b=(i+1)/5;
+        for (const [low,high,col] of [[0,.09,red],[.09,.17,white],[.17,.23,C('#1a96aa')],[.23,1,white]]) {
+          mb.quad(sail(a,low),sail(b,low),sail(b,high),sail(a,high),col,[-1,3,0]);
+        }
+      }
+    }
+    mb.tri([0,8,0],[0,7.45,0],[0,7.81,1.2],red,[-1,8,0]);
+  }
+
+  buildLighthouse(mb) {
+    const red = C('#dc392d'), chalk = C('#fff2d6'), iron = C('#183e54',-.24);
+    mb.push().T(-11.8,0,-96);
+    mb.cyl(0,-.56,0,4,.46,3.1,12,C('#586478'));
+    mb.cyl(0,.46,0,3.2,.73,3.2,12,chalk);
+    mb.box(2.4,.02,-.86,5.14,.26,.86,C('#b58b62'));
+    for (let i=0; i<5; i++) {
+      const y=.73+i*1.95, r=2.08-i*.165;
+      mb.cyl(0,y,0,r,y+1.95,r-.165,16,i%2 ? red : chalk);
+      mb.box(-.26,y+.46,r-.17,.26,y+1.35,r-.025,iron);
+    }
+    mb.cyl(0,10.48,0,1.25,10.85,1.87,16,iron);
+    mb.cyl(0,10.85,0,1.87,11.05,1.87,16,red);
+    mb.cyl(0,11.05,0,1.06,12.79,1.06,12,C('#ffdb79',.56));
+    for (let i=0; i<8; i++) {
+      const a=i*Math.PI/4;
+      mb.cyl(1.09*Math.sin(a),11.03,1.09*Math.cos(a),.066,12.85,.066,5,iron);
+    }
+    mb.cyl(0,12.79,0,1.52,13.92,.19,16,red);
+    mb.cyl(0,13.92,0,.08,14.84,.04,6,iron);
+    mb.pop();
+  }
+
+  buildQuay(mb, a, b) {
+    if (b <= a) return;
+    const blue = C('#166886',-.25), cap = C('#fff4da'), stone = C('#899cac');
+    mb.box(-6.89,-.56,-b,-6.5,.27,-a,stone,'b');
+    for (const y of [.55,.98]) mb.box(-6.75,y,-b,-6.67,y+.065,-a,blue);
+    for (let d = Math.ceil(a/2.4)*2.4; d<b; d+=2.4) {
+      mb.box(-6.78,.27,-d-.06,-6.64,1.09,-d+.06,blue,'b');
+      mb.box(-6.8,1.09,-d-.08,-6.62,1.2,-d+.08,cap,'b');
+    }
+  }
+
+  buildBuoy(mb) {
+    // Can simidinin dört açık renkli bandı.
+    const red = C('#ff4e20'), cap = C('#fff4da');
+    for (let i=0; i<16; i++) {
+      mb.push().T(0,0,0,0,0,i*Math.PI/8);
+      mb.box(-.069,.22,-.052,.069,.35,.052,i%4 ? red : cap,'lr');
+      mb.pop();
+    }
+  }
+
+  buildStall(mb, variant) {
+    const wood = C('#7e4226'), trim = C('#d49146'), cream = C('#ffe9c2');
+    const fabric = C(['#ac2857','#057b7a','#cc402b','#523996'][variant]);
+    mb.box(-.34,.14,-1.08,.34,.85,1.08,wood,'b');
+    mb.box(-.39,.85,-1.12,.37,.91,1.12,trim,'b');
+    for (const y of [.26,.5,.74]) mb.box(.34,y,-1.07,.37,y+.06,1.07,trim,'l');
+    for (const z of [-1.05,1.05]) mb.box(.18,.14,z-.04,.26,2.23,z+.04,trim,'b');
+    // Üç ayrı kasada farklı renkte meyveler.
+    const fruit = ['#f13d23','#fa9620','#93bc32','#74365d','#f7c635'];
+    for (let i=0; i<3; i++) {
+      const z = (i-1)*.71, color = C(fruit[(variant+i)%fruit.length],-.11);
+      mb.box(-.3,.91,z-.33,.32,1.05,z+.33,trim,'b');
+      for (let k=0; k<5; k++) {
+        const x = k===4 ? .02 : (k%2 ? .16 : -.11);
+        const y = k===4 ? 1.28 : 1.1, dz = k===4 ? 0 : (k<2 ? -.15 : .15);
+        mb.sphereS(x,y,z+dz,.151,.15,.151,color,6,3);
+        if (k===4) {
+          mb.tri([x,y+.14,z],[x+.04,y+.22,z+.13],[x+.10,y+.16,z+.08],C('#65963e'),[0,1,z]);
+        }
+      }
+    }
+    for (let i=0; i<9; i++) {
+      const a = -1.125+i*.25, b=a+.25, col = i%2 ? cream : fabric;
+      mb.quad([-.38,2.43,a],[-.38,2.43,b],[.5,2.22,b],[.5,2.22,a],col,[0,1,a]);
+      mb.quad([.5,2.22,a],[.5,2.22,b],[.5,2.09,b],[.5,2.09,a],col,[0,2,a]);
+      mb.tri([.5,2.09,a],[.5,2.09,b],[.5,1.998,a+.125],col,[0,2,a]);
+    }
+  }
+
+  buildFestoon(mb, d, index) {
+    const palette = ['#f55139','#ffbd32','#218d98','#ec4073','#5642ad'].map(c => C(c));
+    const y = x => 6.35+.039*x*x;
+    const wire = C('#362236'), brass = C('#a2672d',-.3);
+    for (let i=0; i<17; i++) {
+      const a = (i-8.5)*.8, b = a+.8, x = a+.4;
+      mb.quad([a,y(a),-d],[b,y(b),-d],[b,y(b)+.036,-d],[a,y(a)+.036,-d],wire,[0,5,-d-1]);
+      if (i%4 === 0) {
+        // Pirinç askılı cam fener.
+        const h = y(x);
+        mb.cyl(x,h-.3,-d,.023,h+.02,.023,4,brass);
+        mb.lathe(x,h-.99,-d,[[.04,0],[.16,.12],[.23,.38],[.16,.58],[.04,.7]],6,
+          j => j===0 || j===3 ? brass : C('#ffb934',.54));
+      } else {
+        const color = palette[(index+i)%palette.length];
+        mb.tri([a+.06,y(a+.06),-d],[b-.06,y(b-.06),-d],[x+.08,y(x)-.84,-d+.10],color,[0,5,-d-1]);
+      }
+    }
+  }
+
+  districtSigns() {
+    const cv = document.createElement('canvas');
+    cv.width = 512; cv.height = 256;
+    const g = cv.getContext('2d');
+    for (const i of [0,1]) {
+      g.save(); g.translate(0,128*i);
+      g.fillStyle = i ? '#692039' : '#06355b'; g.fillRect(0,0,512,128);
+      g.fillStyle = i ? '#973044' : '#036c86'; g.fillRect(12,12,488,104);
+      g.strokeStyle = i ? '#ffcc65' : '#91e5e7'; g.lineWidth = 5;
+      g.strokeRect(10,10,492,108);
+      g.fillStyle = '#fff8df'; g.font = '900 78px '+FONT;
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(i ? 'ÇARŞI' : 'SAHİL',256,65,280);
+      for (const x of [62,450]) {
+        g.save(); g.translate(x,64);
+        if (i) {
+          g.rotate(Math.PI/4); g.strokeRect(-18,-18,36,36); g.fillRect(-9,-9,18,18);
+        } else {
+          g.fill(new Path2D('M-2 -30 L-2 4 L-24 4Z M4 -20 L22 4 H4Z M-29 9 H29 L19 20 H-17Z'));
+          g.stroke(new Path2D('M-29 27 Q-16 20 0 27 Q16 34 29 27'));
+        }
+        g.restore();
+      }
+      g.restore();
+    }
+    return cv;
+  }
+
+  buildGate(mb, tb, {d,i}) {
+    const trim = C(i ? '#e6a039' : '#62c5c7',-.21);
+    const iron = C(i ? '#631f36' : '#163651',-.24);
+    for (const side of [-1,1]) {
+      const x=4.23*side;
+      mb.cyl(x,.14,-d,.105,7,.105,8,iron);
+      for (const y of [.3,1.15,5.2,6.79]) mb.cyl(x,y,-d,.143,y+.12,.143,8,trim);
+      mb.sphereS(x,7.02,-d,.17,.19,.17,C('#ffdc8d',.6),8,4);
+      mb.quad([x,5.2,-d],[x,5.6,-d],[x*.68,6.54,-d],[x*.61,6.54,-d],trim,[0,6,-d-1]);
+    }
+    mb.box(-4.38,6.46,-d-.11,4.38,6.68,-d+.11,iron);
+    mb.box(-2.85,5.24,-d-.14,2.85,6.69,-d+.14,iron);
+    for (const face of [-1,1]) {
+      const z = -d+face*.155, x = face*2.8;
+      tb.tquad([-x,5.27,z],[x,5.27,z],[x,6.66,z],[-x,6.66,z],
+        .004,i*.5+.008,.996,i*.5+.492,[0,6,-d]);
+    }
+  }
+
+  buildDistricts(mb, tb, world) {
+    const L = world.L, {a,b,pier} = L.coast;
+    const offsets = [];
+    for (let i=world.first; i<=world.last; i++) {
+      const start=i*CH, end=start+CH, here=d => d>=start && d<end;
+      offsets.push(mb.d.length / STRIDE.lit);
+      this.buildQuay(mb,Math.max(a,start),Math.min(pier-9.2,end));
+      this.buildQuay(mb,Math.max(pier+9.2,start),Math.min(b,end));
+      if (here(pier)) {
+        // İlk yan yol deniz üzerinde bir iskeleye bağlanır. Yol açık kalır.
+        mb.box(-46,-.56,-pier-9.2,-6.72,-.025,-pier+9.2,C('#627886'),'bt');
+        for (const sign of [-1,1]) {
+          const z=-pier+sign*8.8;
+          mb.box(-46,.14,z-.12,-6.9,.38,z+.12,C('#e6d4ac'),'b');
+        }
+      }
+      if (here(96)) this.buildLighthouse(mb);
+      for (const gate of L.gates) if (here(gate.d)) this.buildGate(mb,tb,gate);
+      L.festoons.forEach((d,j) => { if (here(d)) this.buildFestoon(mb,d,j); });
+    }
+    offsets.push(mb.d.length / STRIDE.lit);
+    return offsets;
+  }
+
+  prepareDistricts() {
+    if (this.districts) return;
+    const solid = new MB(), signs = new MB('tex'), sea = new MB(), boat = new MB();
+    const offsets = this.buildDistricts(solid,signs,this.world);
+    this.buildSea(sea);
+    this.buildSailboat(boat);
+    const night = this.world.tod.night;
+    this.districts = { offsets, mesh:solid.build(this.X), signs:signs.build(this.X),
+      tint:[1,1-.27*night,1-.24*night],
+      sea:sea.build(this.X), boat:boat.build(this.X), stalls:[], buoy:null };
+  }
+
+  releaseDistricts() {
+    const D = this.districts;
+    if (D && !this.lost) {
+      for (const m of [D.mesh,D.signs,D.sea,D.boat,D.buoy,...D.stalls]) freeMesh(this.X,m);
+    }
+    this.districts = null;
+  }
+
+  putDistrictProps(put,camD,dMin,dMax) {
+    const m = this.mats.b, time = this.motionPref?.matches ? 0 : this.time;
+    const {L,chunks} = this.world, D = this.districts;
+    if (dMin > L.market.b) return;
+    const visible = d => d >= dMin && d <= dMax && chunks.has(Math.floor(d/CH));
+    // Tekrarlanan parçaları ilk göründüklerinde bir kez yükle.
+    for (const d of L.buoys) {
+      if (!visible(d) || Math.abs(d-camD)>70) continue;
+      if (!D.buoy) {
+        const mb = new MB();
+        this.buildBuoy(mb);
+        D.buoy = mb.build(this.X);
+      }
+      M.set(m,-6.56,.72,-d,Math.PI/2);
+      put(m,D.buoy,ONE3,1,1,false);
+    }
+    for (const {s,d,color} of L.stalls) {
+      if (!visible(d) || Math.abs(d-camD)>95) continue;
+      if (!D.stalls[color]) {
+        const mb = new MB();
+        this.buildStall(mb,color);
+        D.stalls[color] = mb.build(this.X);
+      }
+      M.set(m,fx(s)*6.22,0,-d,s ? Math.PI : 0);
+      put(m,D.stalls[color],ONE3,1,1,Math.abs(d-camD)<48);
+    }
+    for (const {x,d,angle} of L.boats) {
+      if (!visible(d)) continue;
+      const wave = .85*time + d;
+      M.set(m,x,-.46+.064*Math.sin(wave*2),-d,angle,.035*Math.sin(wave),.085*Math.cos(wave));
+      put(m,this.districts.boat,ONE3,1,1,false);
+    }
+  }
+
+  drawDistricts(world,dMin,dMax) {
+    const D = this.districts;
+    if (dMax >= world.L.coast.a && dMin <= world.L.coast.b) {
+      const gl = this.X.gl, wave = this.X.lit.u.uWave;
+      gl.uniform4f(wave,this.motionPref?.matches ? 0 : this.time,.115,1.2,1);
+      drawMesh(this.X,D.sea,IDENT,D.tint);
+      gl.uniform4f(wave,0,0,0,0);
+    }
+    if (dMin < world.L.market.b) this.drawSections(D,world,dMin,dMax);
+  }
+
+  drawDistrictSigns(world,dMin,dMax) {
+    const gl = this.X.gl, signs = this.districts.signs;
+    for (const {i,d} of world.L.gates) {
+      if (d < dMin || d > dMax || !world.chunks.has(Math.floor(d/CH))) continue;
+      if (!this.districtTexture) this.districtTexture = makeTexture(this.X,this.districtSigns());
+      gl.bindTexture(gl.TEXTURE_2D,this.districtTexture);
+      gl.uniform1f(this.X.tex.u.uSelf,.4+.55*world.tod.night);
+      signs.o = 12*i; signs.n = 12;
+      drawMesh(this.X,signs,IDENT);
+    }
+  }
+
   // Her yürüyüş parkuru bir kaldırım diliminde kalır. Kamera ilerlediğinde
   // kişileri taşımak yerine yalnızca görüş alanına girenleri çiz.
   sidewalkRoutes(layout, seed) {
     const actors = makePeds(seed), span = 2*PED_WIN/actors.length;
+    const stands = layout.stalls || [];
     const routes = [], random = KY.rng((seed ^ 0x1f275a) >>> 0);
     const avoid = [0,1].map(s => [
       ...layout.cross.map(d => [d, 8.1]),
@@ -6933,10 +7285,11 @@ class Game {
         }
         if (b-a < 1.2) continue;
         const trees = layout.trees.filter(t => t.s === q.s && t.d > a-2 && t.d < b+2);
+        const stalls = stands.filter(t => t.s === q.s && t.d > a-4 && t.d < b+4);
         const stand = q.stand || b-a < 3;
         const offset = (random() + (q.dir < 0 ? 1 : 0))*(b-a);
         const t = (q.t + Math.floor(random()*PED_TYPES.length)) % PED_TYPES.length;
-        routes.push({ s:q.s, a, b, t, trees, offset, stand, v:stand ? 0 : q.v, ph:q.ph,
+        routes.push({ s:q.s, a, b, t, trees, stalls, offset, stand, v:stand ? 0 : q.v, ph:q.ph,
           pants:hexRGB(PED_TYPES[t].pants), pose:{} });
       }
     }
@@ -6959,6 +7312,10 @@ class Game {
     for (const tree of q.trees) {
       const k = clamp((Math.abs(tree.d-pose.d)-.45)/1.5, 0, 1);
       x = Math.min(x, 4.76 + .55*k*k*(3-2*k));
+    }
+    for (const stall of q.stalls) {
+      const k = clamp((Math.abs(stall.d-pose.d)-2.2)/1.5, 0, 1);
+      x = Math.min(x, 4.86 + .45*k*k*(3-2*k));
     }
     pose.x = side*x;
     const near = clamp((15-Math.abs(focus-pose.d))/10, 0, 1);
@@ -7186,6 +7543,8 @@ class Game {
       put(m, this.res.food[kind]);
       foodsVis.push(it);
     }
+    this.prepareDistricts();
+    this.putDistrictProps(put,camD,dMin,dMax);
     this.putFoliage(put, camD, dMin, dMax);
     this.putPedestrians(put, camD, dMin, dMax);
     // motorlar
@@ -7251,8 +7610,11 @@ class Game {
 
     // ---- opak ----
     useProg(X, X.lit, F, tod);
-    gl.uniform2f(X.lit.u.uFogR, 140, 560);
-    M.set(mt.sky, c.x, 0, c.z);
+    // Kıyıdan bakıldığında karşı yakadaki yüksek binaları pus içinde tut.
+    const coast = Wd.L.coast;
+    const bay = clamp((coast.b+65-camD)/55,0,1);
+    gl.uniform2f(X.lit.u.uFogR, 140-55*bay, 560-168*bay);
+    M.set(mt.sky, c.x, -38*bay, c.z);
     drawMesh(X, Wd.sky, mt.sky);
     gl.uniform2f(X.lit.u.uFogR, tod.fogR[0], tod.fogR[1]);
     aoOn(X, 0.05, 1.5, 0.32);
@@ -7264,6 +7626,7 @@ class Game {
       if (ch) drawMesh(X, ch.lit, IDENT);
     }
     detailOn(X, 0);
+    this.drawDistricts(Wd,dMin,dMax);
     for (let k = 0; k < dn; k++) { const e = DL[k]; drawMesh(X, e.mesh, e.m, e.tint, e.al, e.gw); }
     // ---- dokulu ----
     useProg(X, X.tex, F, tod);
@@ -7276,6 +7639,7 @@ class Game {
       if (ch?.tex) drawMesh(X, ch.tex, IDENT);
     }
     this.drawFronts(Wd, dMin, dMax);
+    this.drawDistrictSigns(Wd,dMin,dMax);
     const bag = this.bagSkin();
     gl.bindTexture(gl.TEXTURE_2D, bag.texture);
     gl.uniform1f(X.tex.u.uSelf, 0.25 + tod.night * 0.5);
@@ -7611,6 +7975,92 @@ class Game {
     g.restore();
   }
 
+  drawDistricts2d(w,h,rw,originY,ppm) {
+    const g = this.g2, L = this.world.L, margin = (w-rw)/2;
+    const from = (originY-h)/ppm, to = originY/ppm, Y = d => originY-d*ppm;
+    if (margin < 12 || from > L.market.b || to < L.coast.a) return;
+    const rect = (x,y,width,height,c) => { g.fillStyle=c; g.fillRect(x,y,width,height); };
+    const disc = (x,y,r,c) => { g.fillStyle=c; g.beginPath(); g.arc(x,y,r,0,2*Math.PI); g.fill(); };
+    const coast = L.coast, t = this.motionPref?.matches ? 0 : this.time;
+    const wall = Math.min(rw/4,margin*.69), water = margin-wall;
+    g.save();
+    g.beginPath(); g.rect(0,0,margin,h); g.rect(w-margin,0,margin,h); g.clip();
+    if (from < coast.b) {
+      const sea = g.createLinearGradient(0,0,water,0);
+      sea.addColorStop(0,'#105783'); sea.addColorStop(1,'#1ab1b6');
+      // İskele ve yan sokak üzerindeki yol çizgilerini açık bırak.
+      for (const [a,b] of [[coast.a,coast.pier-7.2],[coast.pier+7.2,coast.b]]) {
+        if (b < from || a > to) continue;
+        rect(0,Y(b),water,(b-a)*ppm,sea);
+        for (let j=Math.ceil(Math.max(a,from)*2); j<Math.min(b,to)*2; j++) {
+          const x = (j*37)%water;
+          rect(x,Y(j/2),Math.min(5+3*Math.sin(j+t),water-x),1,'#cefaff75');
+        }
+        rect(water-2,Y(b),3,(b-a)*ppm,'#125066');
+        rect(water,Y(b),1,(b-a)*ppm,'#ffedd0');
+        for (let d=Math.ceil(a/2.4)*2.4; d<b-.4; d+=2.4) {
+          rect(water-3,Y(d)-3,5,3,'#ffedce');
+        }
+      }
+      if (water > 30) {
+        g.save(); g.beginPath(); g.rect(0,0,water,h); g.clip();
+        for (const {d,x,angle} of L.boats) {
+          const y = Y(d);
+          if (y < -36 || y > h+36) continue;
+          g.save(); g.translate(water+(x+6.7)*ppm,y);
+          g.rotate(angle+.04*Math.cos(t+d));
+          g.fillStyle = '#133c60';
+          g.fill(new Path2D('M-8 24 Q-14 -8 0 -28 Q14 -8 8 24Z'));
+          g.fillStyle = '#fff3dc';
+          g.fill(new Path2D('M-7 20 Q-11 -7 0 -25 Q11 -7 7 20Z'));
+          rect(-5,5,10,6,'#177991'); rect(-6,14,12,3,'#d64630');
+          g.restore();
+        }
+        const y=Y(96), x=water-5.1*ppm;
+        rect(x,y-6,water-x,12,'#ae7b4d');
+        disc(x,y,29,'#627785'); disc(x,y,22,'#fff4df');
+        disc(x,y,17,'#bc2a26'); disc(x,y,9,'#f55839'); disc(x,y,4,'#ffdc87');
+        g.restore();
+      }
+    }
+    for (const {s,d,color} of L.stalls) {
+      if (d < from-2 || d > to+2) continue;
+      const side = fx(s), edge = w/2+side*rw/2;
+      g.save(); g.translate(edge+side*wall,Y(d)); g.scale(side,1);
+      const fabric = ['#ac2857','#057b7a','#cc402b','#523996'][color];
+      rect(-4,-11,14,22,'#683822');
+      for (let i=0; i<7; i++) rect(1,-10.5+i*3,9,3,i%2 ? '#ffecbb' : fabric);
+      for (let i=0; i<3; i++) disc(-2,(i-1)*6,2.6,['#ffdd4b','#8ed447','#ed442a'][i]);
+      g.restore();
+    }
+    for (const d of L.festoons) {
+      if (d < from-2 || d > to+2) continue;
+      for (const side of [-1,1]) {
+        g.save(); g.translate(w/2+side*(rw/2+wall),Y(d)); g.scale(side,1);
+        rect(-wall*.65,-1,wall*.65,1.5,'#392637');
+        for (let i=0; i<5; i++) {
+          const x = -wall*.13*i;
+          if (i%2) disc(x,2,2.5,'#ffb820');
+          else {
+            g.fillStyle = ['#d72934','#067982','#cc3572'][i/2];
+            g.beginPath(); g.moveTo(x-2,0); g.lineTo(x+2,0); g.lineTo(x,6); g.fill();
+          }
+        }
+        g.restore();
+      }
+    }
+    for (const {d,i} of L.gates) {
+      if (d < from-5 || d > to+5) continue;
+      const sheet = this.districtArt || (this.districtArt = this.districtSigns());
+      const center = margin < 94 ? margin*.5 : Math.max(38,wall*.45);
+      g.save(); g.translate(center,Y(d));
+      if (margin < 94) g.rotate(-Math.PI/2);
+      g.drawImage(sheet,0,i*128,512,128,-36,-9,72,18);
+      g.restore();
+    }
+    g.restore();
+  }
+
   draw2d() {
     const g = this.g2;
     const cv = this.el.cv;
@@ -7630,6 +8080,7 @@ class Game {
     const X2 = (x) => x0 + rw / 2 + (x / KY.LANE_W) * lw;
     this.drawStreet2d(w, h, rw, py + base * ppm, ppm);
     this.drawFronts2d(w, h, rw, py + base * ppm, ppm);
+    this.drawDistricts2d(w, h, rw, py + base * ppm, ppm);
     this.drawSidewalk2d(w, h, rw, py + base * ppm, ppm);
     g.textAlign = 'center'; g.textBaseline = 'middle';
     const EM = { cone: '🔶', barrier: '🚧', car: '🚗', van: '🚐', bus: '🚌', puddle: '💧', ramp: '⛰️', pad: '⚡' };
@@ -7851,6 +8302,7 @@ class Game {
 
   restore() {
     try {
+      this.districts = this.districtTexture = null;
       this.walkKit = this.foliage = null;
       this.bikeKit = this.bag = this.street = this.fronts = this.frontTexture = null;
       this.X = makeGL(this.el.cv);
@@ -7860,6 +8312,7 @@ class Game {
       const tod = this.tod || 0;
       const keepTrack = this.track;
       this.world = new World(this.X, this.res, seed, tod);
+      this.world.L = this.districtLayout(this.world.L);
       if (keepTrack && keepTrack.seed === seed) this.track = keepTrack;
     } catch (e) { console.warn('[kurye] geri yükleme', e); }
   }
@@ -7873,6 +8326,8 @@ class Game {
     window.removeEventListener('keydown', this.onKey);
     try {
       if (this.X && !this.X.gl.isContextLost()) {
+        this.releaseDistricts();
+        if (this.districtTexture) this.X.gl.deleteTexture(this.districtTexture);
         if (this.foliage) freeMesh(this.X, this.foliage);
         if (this.walkKit) Object.values(this.walkKit).forEach(m => freeMesh(this.X, m));
         if (this.street) freeMesh(this.X, this.street.mesh);
