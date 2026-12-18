@@ -7439,7 +7439,7 @@ class Game {
     this.buildSailboat(boat);
     const night = this.world.tod.night;
     this.districts = { offsets, mesh:solid.build(this.X), signs:signs.build(this.X),
-      tint:[1,1-.27*night,1-.24*night],
+      tint:night===0 ? [1,1.06,1.1] : [1,1-.27*night,1-.24*night],
       sea:sea.build(this.X), boat:boat.build(this.X), stalls:[], buoy:null };
   }
 
@@ -7717,6 +7717,44 @@ class Game {
     }
   }
 
+  // Kurye'ye özgü gündüz ışığı. Güneş diski, gölge haritası ve 2B
+  // izdüşümler tek yön kullanır. Ortak saat ve hava verileri değişmez.
+  daylight(base, open, roof) {
+    if (base.night !== 0) return base;
+    if (!this.day || this.day.base !== base) {
+      const sun = [-.43,.82,.38];
+      this.day = {
+        ...base, base, sunD:sun, sunVis:sun, top:'#2876d7', hor:'#c9edff',
+        fog:'#c6e4f8', fogR:[54,190], sunC:[0,0,0], sky:[0,0,0], gnd:[0,0,0],
+        lampC:[0,0,0], grade:{th:.88, white:.13, sat:1.09, vig:.38},
+      };
+    }
+    const day = this.day;
+    // Açık suda parlak yüzeyleri koru. Tünelde tavan ve duvarlardan
+    // yansıyan soğuk ışık ile farın sıcak ışığını ayrı ayrı karıştır.
+    const key = (1-.09*open)*(1-.42*roof);
+    const fill = 1-.015*open;
+    day.sunC[0]=.71*key; day.sunC[1]=.61*key; day.sunC[2]=.45*key;
+    day.sky[0]=.64*fill-.06*roof; day.sky[1]=.73*fill-.07*roof; day.sky[2]=.84*fill-.05*roof;
+    day.gnd[0]=.54-.09*roof; day.gnd[1]=.49-.04*roof; day.gnd[2]=.44+.08*roof;
+    day.lampC[0]=.76*roof; day.lampC[1]=.66*roof; day.lampC[2]=.47*roof;
+    day.glowS=.62-.15*open;
+    day.grade.bloom=.23-.05*open+.09*roof;
+    day.grade.con=.105-.035*roof;
+    return day;
+  }
+
+  daylightZones(L,d,day=true) {
+    const {coast,bridge,tunnel}=L;
+    const ease = v => {
+      const t=clamp(v,0,1);
+      return day ? t*t*(3-2*t) : t;
+    };
+    const water=Math.max((coast.b+65-d)/55,Math.min(d-bridge.a+35,bridge.b+35-d)/35);
+    const cover=Math.min(d-tunnel.a+7,tunnel.b-d+3)/7;
+    return {open:ease(water),roof:ease(cover)};
+  }
+
   draw(sNow) {
     const X = this.X;
     const Wd = this.world;
@@ -7730,9 +7768,10 @@ class Game {
     const spd = r && !r.done ? r.v : 0;
     const fov = this.cameraMatrix(asp);
     const shift = this.lens || 0;
-    const tunnel=Wd.L.tunnel;
-    const roof=clamp(Math.min(-c.z-tunnel.a+7,tunnel.b+c.z+3)/7,0,1);
-    if (roof>0) tod={...tod,lampC:tod.lampC.map(v=>v+.62*roof)};
+    const camD=-c.z, day=tod.night===0;
+    const {open,roof}=this.daylightZones(Wd.L,camD,day);
+    if (day) tod=this.daylight(tod,open,roof);
+    else if (roof>0) tod={...tod,lampC:tod.lampC.map(v=>v+.62*roof)};
     const lampOn = tod.lampC[0] > 0;
     let lx = 0, ly = -50, lz = 0;
     if (lampOn) {
@@ -7748,7 +7787,6 @@ class Game {
       F.top = K.top.map((v) => v + lk * 0.45); F.hor = K.hor.map((v) => v + lk * 0.58);
       tod = Object.assign({}, tod, { sky: tod.sky.map((v) => v + lk * 0.62), gnd: tod.gnd.map((v) => v + lk * 0.2), sunC: tod.sunC.map((v) => v + lk * 0.65) });
     }
-    const camD = -c.z;
     const fwd = -c.tz >= camD;
     const far = tod.fogR[1] + 10;
     const dMin = fwd ? camD - 25 : camD - far, dMax = fwd ? camD + far : camD + 25;
@@ -7802,12 +7840,14 @@ class Game {
       put(m, this.res.food[kind]);
       foodsVis.push(it);
     }
+    const sceneryStart=dn;
     this.prepareDistricts();
     this.putLandmarks(put,dMin,dMax);
     this.putDistrictProps(put,camD,dMin,dMax);
     this.putFoliage(put, camD, dMin, dMax);
     this.putPedestrians(put, camD, dMin, dMax);
     // motorlar
+    const bikeStart=dn;
     const scoots = [];
     this.ghosts.forEach((g) => {
       if (g.d < (fwd ? Math.max(dMin, camD + 4.2) : dMin) || g.d > dMax) return;
@@ -7871,9 +7911,7 @@ class Game {
     // ---- opak ----
     useProg(X, X.lit, F, tod);
     // Kıyıdan bakıldığında karşı yakadaki yüksek binaları pus içinde tut.
-    const coast = Wd.L.coast;
-    const span=Wd.L.bridge;
-    const bay = clamp(Math.max((coast.b+65-camD)/55, Math.min(camD-span.a+35,span.b+35-camD)/35),0,1);
+    const bay = open;
     gl.uniform2f(X.lit.u.uFogR, 140-55*bay, 560-168*bay);
     M.set(mt.sky, c.x, -38*bay, c.z);
     drawMesh(X, Wd.sky, mt.sky);
@@ -7888,7 +7926,23 @@ class Game {
     }
     detailOn(X, 0);
     this.drawDistricts(Wd,dMin,dMax);
-    for (let k = 0; k < dn; k++) { const e = DL[k]; drawMesh(X, e.mesh, e.m, e.tint, e.al, e.gw); }
+    // Gölgede de koniler, paketler ve kask seçilsin. Kenar ışığını
+    // yalnız yarış nesnelerine uygula ve bitince çizim durumunu geri al.
+    const u=X.lit.u;
+    if (day) gl.uniform3f(u.uGnd,.74,.69,.62);
+    for (let k=0; k<dn; k++) {
+      if (day && k===sceneryStart) gl.uniform3fv(u.uGnd,tod.gnd);
+      if (day && k===bikeStart) {
+        gl.uniform3f(u.uGnd,.72,.68,.62);
+        gl.uniform4f(u.uRim,.72,.87,1,.17+.045*open-.05*roof);
+      }
+      const e=DL[k];
+      drawMesh(X,e.mesh,e.m,e.tint,e.al,e.gw);
+    }
+    if (day) {
+      gl.uniform3fv(u.uGnd,tod.gnd);
+      gl.uniform4f(u.uRim,0,0,0,0);
+    }
     // ---- dokulu ----
     useProg(X, X.tex, F, tod);
     gl.activeTexture(gl.TEXTURE0);
@@ -7940,7 +7994,7 @@ class Game {
       });
     }
     if (r && lampOn && c.mode === 'chase') {
-      M.set(m, r.x, 0.03, -(r.d + 6.2), 0, 0, 0, 2.3, 1, 5.2); drawMesh(X, this.res.glow, m, HEAD_GLOW, 0.42 * tod.night);
+      M.set(m, r.x, 0.03, -(r.d + 6.2), 0, 0, 0, 2.3, 1, 5.2); drawMesh(X, this.res.glow, m, HEAD_GLOW, day ? .19*roof : .42*tod.night);
     }
     const [na, nb] = this.fillParts(mt.V);
     gl.uniform3fv(X.un.u.uTint, ONE3);      // son ışık çiziminin rengi parçacıkları boyamasın
@@ -7950,7 +8004,7 @@ class Game {
     if (Wd.rain && this.drops) { const nr = this.fillRain(mt.V, spd); if (nr) drawDynamic(X, X.dyn2, this.pR, nr, false); }
     gl.depthMask(true);
     gl.disable(gl.BLEND);
-    postFX(X, W, H, Object.assign(tod.night > 0.6 ? { bloom: 0.9, th: 0.6, white: 0.25, sat: 1.1, con: 0.12, vig: 0.7 } : tod.night > 0.2 ? { bloom: 0.62, th: 0.72, white: 0.3, sat: 1.1, con: 0.14, vig: 0.6 } : { bloom: 0.4, th: 0.84, white: 0.22, sat: 1.08, con: 0.14, vig: 0.5 }, { rad: [0.5, 0.42, this.radK] }));
+    postFX(X, W, H, Object.assign(tod.night > 0.6 ? { bloom: 0.9, th: 0.6, white: 0.25, sat: 1.1, con: 0.12, vig: 0.7 } : tod.night > 0.2 ? { bloom: 0.62, th: 0.72, white: 0.3, sat: 1.1, con: 0.14, vig: 0.6 } : {...tod.grade}, { rad: [0.5, 0.42, this.radK] }));
   }
 
   // WebGL olmayan cihazlarda da ön teker yukarı bakar, renk sürücüyü belirtir.
@@ -8386,6 +8440,75 @@ class Game {
     g.restore();
   }
 
+  drawDaylight2d(w,h,rw,originY,ppm) {
+    const {tod,L}=this.world;
+    if (tod.night!==0) return;
+    const g=this.g2, [sx,sy,sz]=this.daylight(tod,0,0).sunD;
+    const from=(originY-h)/ppm, to=originY/ppm;
+    const left=(w-rw)/2, wall=left-rw/4;
+    const Y=d=>originY-d*ppm;
+    const dx=-sx/sy*rw/7.6, dy=-sz/sy*ppm;
+    g.save();
+    g.beginPath(); g.rect(wall,0,rw*1.5,h); g.clip();
+    const light=g.createLinearGradient(left,0,left+rw,0);
+    light.addColorStop(0,'#ffde9220'); light.addColorStop(1,'#ffe6af08');
+    g.fillStyle=light; g.fillRect(wall,0,rw*1.5,h);
+
+    // Güneş solda. Aynı dolgu içindeki gölgeler üst üste kararmasın.
+    g.beginPath();
+    const cast=(x,y,width,height)=>{
+      g.moveTo(x,y); g.lineTo(x+dx*height,y+dy*height);
+      g.lineTo(x+dx*height,y+dy*height+width); g.lineTo(x,y+width); g.closePath();
+    };
+    for (const b of L.side[0]) {
+      if (b.d>to) break;
+      if (b.d+b.w<from-11) continue;
+      const height=3.1*b.fl+.9+(b.shop>=0 ? 1.2 : 0);
+      cast(wall,Y(b.d+b.w),(b.w+.14)*ppm,height);
+    }
+    const {bridge,tunnel}=L;
+    for (const d of [bridge.a+7,bridge.b-7]) {
+      if (d>to+1 || d<from-11) continue;
+      cast(wall,Y(d+1),2*ppm,19.6);
+      for (const y of [9,16.4]) g.rect(wall+dx*y,Y(d+.45)+y*dy,rw*1.5,.9*ppm);
+    }
+    g.fillStyle='#06183554'; g.fill();
+    if (from<tunnel.b && to>tunnel.a) {
+      const y=Y(tunnel.b), length=(tunnel.b-tunnel.a)*ppm;
+      const shade=g.createLinearGradient(0,y,0,y+length);
+      const edge=Math.min(.4,6*ppm/length);
+      shade.addColorStop(0,'#05143000'); shade.addColorStop(edge,'#05143088');
+      shade.addColorStop(1-edge,'#05143088'); shade.addColorStop(1,'#05143000');
+      g.fillStyle=shade; g.fillRect(left,y,rw,length);
+      g.beginPath(); g.rect(left,y,rw,length); g.clip();
+      // Tavan ışıklarını şeritler boyunca yumuşat, düşük hareket
+      // tercihinde aralıklı aydınlatmayı kaldır.
+      if (!this.motionPref?.matches) {
+        const count=Math.ceil((tunnel.b-tunnel.a)/7);
+        for (let i=0; i<count; i++) {
+          const cy=y+(i+.5)*length/count;
+          if (cy < -40 || cy>h+40) continue;
+          const glow=g.createLinearGradient(0,cy-33,0,cy+33);
+          glow.addColorStop(0,'#ffedbd00'); glow.addColorStop(.5,'#ffedbd0f');
+          glow.addColorStop(1,'#ffedbd00');
+          g.fillStyle=glow; g.fillRect(left,cy-33,rw,66);
+        }
+      }
+      if (this.me) {
+        const {x,d}=this.me;
+        const {roof}=this.daylightZones(L,d);
+        if (roof>0) {
+          g.translate(w/2+x*rw/(3*KY.LANE_W),Y(d+6.5));
+          g.scale(rw*.17,6*ppm);
+          const beam=g.createRadialGradient(0,0,0,0,0,1);
+          beam.addColorStop(0,'#fff1bc55'); beam.addColorStop(1,'#fff1bc00');
+          g.globalAlpha=roof; g.fillStyle=beam; g.fillRect(-1,-1,2,2);
+        }
+      }
+    }
+    g.restore();
+  }
+
   draw2d() {
     const g = this.g2;
     const cv = this.el.cv;
@@ -8404,6 +8527,7 @@ class Game {
     const Y = (d) => py - (d - base) * ppm;
     const X2 = (x) => x0 + rw / 2 + (x / KY.LANE_W) * lw;
     this.drawStreet2d(w, h, rw, py + base * ppm, ppm);
+    this.drawDaylight2d(w,h,rw,py+base*ppm,ppm);
     this.drawFronts2d(w, h, rw, py + base * ppm, ppm);
     this.drawDistricts2d(w, h, rw, py + base * ppm, ppm);
     this.drawLandmarks2d(w,h,rw,py+base*ppm,ppm);

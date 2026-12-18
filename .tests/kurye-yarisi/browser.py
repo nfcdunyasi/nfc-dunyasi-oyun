@@ -249,6 +249,8 @@ def run(browser):
     assert page.evaluate(Path(__file__).with_name('landmarks.js').read_text())
     print('OK tunnel, bridge, clock square, rain exclusion and road clearance')
     print('OK coast and bazaar, route integrity, gate clearance, boat motion and rendering state')
+    assert page.evaluate(Path(__file__).with_name('daylight.js').read_text())
+    print('OK daylight, shadow direction, tunnel transitions and headlight alignment')
     race_hud(page)
     close_game(page, 'kurye-yarisi')
     assert not errors, errors
