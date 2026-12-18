@@ -5332,11 +5332,12 @@ class Game {
     this.time = 0;
     this.shake = 0;
     this.fovKick = 0;
+    this.motionPref = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     this.scale = 1;
     this.frameAvg = 16;
     this.slowFor = 0;
     this.fastFor = 0;
-    this.cam = { x: 0, y: 6, z: 8, tx: 0, ty: 1, tz: -10, mode: '', blend: 1, px: 0, py: 0, pz: 0, ptx: 0, pty: 0, ptz: 0 };
+    this.cam = { x: 0, y: 6, z: 8, tx: 0, ty: 1, tz: -10, mode: '', blend: 1, lift: 0, px: 0, py: 0, pz: 0, ptx: 0, pty: 0, ptz: 0 };
     this.place = 0;
     this.panelKey = '';
     this.lastBeep = 99;
@@ -5651,6 +5652,7 @@ class Game {
       }
     }
     this.cam.mode = '';
+    this.camRoll = this.radK = this.shake = this.fovKick = 0;
   }
 
   sample(v) {
@@ -6058,7 +6060,7 @@ class Game {
     // turbo hız çizgileri + egzoz dumanı
     const r = this.me;
     if (r && !r.done && this.started) {
-      if (r.turbo > 0 && P.length < 660) {
+      if (r.turbo > 0 && !this.motionPref?.matches && P.length < 660) {
         for (let i = 0; i < 2; i++) {
           const a = Math.random() * Math.PI * 2, rad = 1.8 + Math.random() * 2.2;
           P.push({ x: r.x + Math.cos(a) * rad, y: 1.6 + Math.sin(a) * rad * 0.7, z: -(r.d + 16 + Math.random() * 8), vx: 0, vy: 0, vz: 34, life: 0.6, max: 0.6, s: 0.025, r: 0.85, g: 0.97, b: 1, add: true, grav: 0, drag: 0, streak: true });
@@ -6154,24 +6156,49 @@ class Game {
       else mode = 'spect';
     }
     if (v.phase === 'ready' && !r && el < -3.2) mode = 'intro';
-    if (mode !== c.mode) {
+    const reduced = !!this.motionPref?.matches;
+    const entering = mode !== c.mode;
+    if (entering) {
       if (c.mode && !(c.mode === 'intro' && (mode === 'chase' || mode === 'spect'))) { c.blend = 0; c.px = c.x; c.py = c.y; c.pz = c.z; c.ptx = c.tx; c.pty = c.ty; c.ptz = c.tz; } else c.blend = 1;
+      c.prevFov = c.fov;
       c.mode = mode;
     }
     let ex, ey, ez, tx, ty, tz;
-    const t = this.time;
-    const vw = this.vw || 1, vh = this.vh || 1;
-    // Kamera eğimi ekran oranına göre: kuryenin tekerleri alttaki düğme/gösterge alanının üstünde kalsın.
-    // (uzun telefonlarda varsayılan açı yeter; kısa/geniş ekranlarda kamera biraz daha aşağı bakar)
-    const lowL = vw > vh && vh < 520;
-    const fT = Math.tan(baseFov(vw / vh) / 2);
-    const yb = 1 - (lowL ? 64 : 150) / vh;
-    const pitch = clamp(0.553 - Math.atan(Math.max(0, 2 * yb - 1) * fT), 0.1443, 0.28);
-    const lookH = 3.3 - 14.8 * Math.tan(pitch);
-    const chase = (x, y, d, vel) => {
-      const back = 6.3 + clamp((vel - 18) * 0.05, 0, 0.7);
-      ex = x * 0.55; ey = 3.3 + y * 0.42; ez = -(d - back);
-      tx = x * 0.72; ty = lookH + y * 0.5; tz = -(d + 8.5);
+    let lift = 0;
+    const t = reduced ? 0 : this.time;
+    const vw = this.vw || 1, vh = this.vh || 1, asp = vw / vh;
+    // Normal hızlanma ve turbo ayrı tepkiler verir. Darbe etkisi de aynı yumuşak geçişten geçer.
+    const active = mode === 'chase' && !reduced;
+    if (!active || entering) c.pace = c.boost = c.kick = 0;
+    if (active) {
+      const pace = clamp((r.v - KY.V0) / (KY.VMAX - KY.V0), 0, 1);
+      const boost = clamp((r.v / KY.VMAX - 1) / (KY.TURBO_MUL - 1), 0, 1);
+      c.pace = damp(c.pace, pace, 5, dt);
+      c.boost = damp(c.boost, boost, 7, dt);
+      c.kick = damp(c.kick, this.fovKick * 0.3, 10, dt);
+    }
+    c.fov = baseFov(asp) + (4 * c.pace + 3.8 * c.boost + c.kick) * Math.PI / 180;
+    this.radK = active ? damp(this.radK || 0, 0.16 * c.pace + 0.43 * c.boost, 5, dt) : 0;
+
+    const chase = (x, y, d) => {
+      // Referans noktası arka tekerin yere temas ettiği yer. Hızlandıkça yolun ilerisini göster.
+      const narrow = clamp((0.46 - asp) * 6, 0, 0.65);
+      const back = 6.65 + narrow + 0.18 * c.pace + 0.18 * c.boost;
+      const height = 3.42 - 0.14 * c.pace - 0.06 * c.boost;
+      const ahead = 8.5 + 2.5 * c.pace + 1.5 * c.boost;
+      const margin = vw > vh && vh < 520 ? (this.hand === '2' ? 90 : 72) : 166;
+      const screenY = 1 - Math.min(0.29, margin / vh);
+      const pitch = clamp(Math.atan2(height, back - 0.6) -
+        Math.atan((2 * screenY - 1) * Math.tan(c.fov / 2)), 0.12, 0.32);
+      const steer = active ? clamp(KY.laneX(r.lane) - x, -1.2, 1.2) : 0;
+      // Kısa ekranda rampanın tepesinde kask üst göstergelerin altında kalsın.
+      lift = y * y / (y + 0.55) * clamp(0.38 + (660 - vh) / 600, 0.38, 0.72);
+      ex = x * 0.54 + steer * 0.22;
+      ey = height;
+      ez = back - d;
+      tx = x * 0.36 + steer * 0.32;
+      ty = height - (back + ahead) * Math.tan(pitch);
+      tz = -(d + ahead);
     };
     let lens = 0;
     if (mode === 'intro') {
@@ -6196,14 +6223,14 @@ class Game {
         }
       }
     } else if (mode === 'chase') {
-      chase(r.x, r.y, r.d, r.v);
+      chase(r.x, r.y, r.d);
     } else if (mode === 'spect') {
       let lead = null;
       this.ghosts.forEach((g) => { if (!lead || (g.f == null && (lead.f != null || g.d > lead.d))) lead = g; });
-      if (lead) chase(lead.x, lead.y, Math.min(lead.d, KY.LEN + 6), 22);
-      else chase(0, 0, 0, 0);
+      if (lead) chase(lead.x, lead.y, Math.min(lead.d, KY.LEN + 6));
+      else chase(0, 0, 0);
     } else if (mode === 'orbit') {
-      const k = (performance.now() - this.finishWall) / 1000;
+      const k = reduced ? 0 : (performance.now() - this.finishWall) / 1000;
       const a = k * 0.8;
       ex = clamp(r.x + Math.sin(a) * 3.2, -3.2, 3.2); ey = 2.1 + k * 0.15; ez = -r.d + Math.cos(a) * 6.8;
       tx = r.x; ty = 1.0; tz = -r.d;
@@ -6212,22 +6239,48 @@ class Game {
       ex = 2.4 + sw; ey = 2.5; ez = -(KY.LEN + 11);
       tx = -0.4; ty = 1.6; tz = -(KY.LEN - 22);
     }
-    if (mode === 'chase' && c.blend >= 1) {
-      c.x = damp(c.x, ex, 7, dt); c.y = damp(c.y, ey, 5, dt); c.z = ez;
-      c.tx = damp(c.tx, tx, 8, dt); c.ty = damp(c.ty, ty, 6, dt); c.tz = tz;
+    if (mode === 'chase' && !entering && c.blend >= 1) {
+      c.x = damp(c.x, ex, 10, dt); c.y = damp(c.y - c.lift, ey, 6, dt); c.z = ez;
+      c.tx = damp(c.tx, tx, 13, dt); c.ty = damp(c.ty - c.lift, ty, 8, dt); c.tz = tz;
     } else {
       c.blend = Math.min(1, c.blend + dt / 1.3);
       const b = c.blend * c.blend * (3 - 2 * c.blend);
+      if (!reduced && c.prevFov && b < 1) c.fov = lerp(c.prevFov, c.fov, b);
       c.x = lerp(c.px, ex, b); c.y = lerp(c.py, ey, b); c.z = lerp(c.pz, ez, b);
       c.tx = lerp(c.ptx, tx, b); c.ty = lerp(c.pty, ty, b); c.tz = lerp(c.ptz, tz, b);
       if (c.blend >= 1) { c.x = ex; c.y = ey; c.z = ez; c.tx = tx; c.ty = ty; c.tz = tz; }
     }
+    // İnişte kameranın gecikmesi tekeri düğmelerin arkasına itmesin.
+    c.lift = lift * c.blend;
+    c.y += c.lift;
+    c.ty += c.lift;
     this.lens = lens;
     // şerit değiştirirken kamera hafifçe yatar (hız hissi)
-    const rollT = mode === 'chase' && r ? clamp((r.x - KY.laneX(r.lane)) * 0.03, -0.045, 0.045) : 0;
-    this.camRoll = damp(this.camRoll || 0, rollT, 6, dt);
-    this.shake = Math.max(0, this.shake - dt * 1.8);
-    this.fovKick = Math.max(0, this.fovKick - dt * 6);
+    const rollT = active ? clamp((r.x - KY.laneX(r.lane)) * 0.026, -0.035, 0.035) : 0;
+    this.camRoll = reduced ? 0 : damp(this.camRoll || 0, rollT, 8, dt);
+    this.shake = active ? Math.max(0, this.shake - dt * 1.8) : 0;
+    this.fovKick = active ? Math.max(0, this.fovKick - dt * 6) : 0;
+  }
+
+  cameraMatrix(asp) {
+    const c = this.cam, mt = this.mats;
+    const fov = c.fov || baseFov(asp);
+    // Zaman tabanlı, sönümlenen sarsıntı. Her karede yeni bir rastgele yön seçilmez.
+    const sh = this.shake * this.shake;
+    const jx = Math.sin(this.time * 54) * sh * 0.14;
+    const jy = Math.sin(this.time * 71) * sh * 0.09;
+    M.persp(mt.P, fov, asp, 0.3, 330);
+    // görüntü merkezini yana kaydırma (kart açıkken): perspektif bozulmadan sahne sola kayar
+    const shift = this.lens || 0;
+    if (shift) mt.P[8] = shift;
+    M.look(mt.V, c.x + jx, c.y + jy, c.z, c.tx + jx * 0.5, c.ty + jy * 0.5, c.tz);
+    const rl = this.camRoll || 0;
+    if (Math.abs(rl) > 1e-4) {
+      const cr = Math.cos(rl), sr = Math.sin(rl), V = mt.V;
+      for (let i = 0; i < 16; i += 4) { const a = V[i], b = V[i + 1]; V[i] = cr * a - sr * b; V[i + 1] = sr * a + cr * b; }
+    }
+    M.mul(mt.VP, mt.P, mt.V);
+    return fov;
   }
 
   project(x, y, z) {
@@ -6260,23 +6313,9 @@ class Game {
     const c = this.cam;
     const r = this.me;
     const mt = this.mats;
-    // perspektif
-    let fov = baseFov(asp);
     const spd = r && !r.done ? r.v : 0;
-    fov += ((clamp(spd - 12, 0, 22) * 0.18 + this.fovKick) * Math.PI) / 180;
-    const sh = this.shake * this.shake;
-    const jx = (Math.random() - 0.5) * sh, jy = (Math.random() - 0.5) * sh;
-    M.persp(mt.P, fov, asp, 0.3, 330);
-    // görüntü merkezini yana kaydırma (kart açıkken): perspektif bozulmadan sahne sola kayar
+    const fov = this.cameraMatrix(asp);
     const shift = this.lens || 0;
-    if (shift) mt.P[8] = shift;
-    M.look(mt.V, c.x + jx, c.y + jy, c.z, c.tx + jx * 0.5, c.ty + jy * 0.5, c.tz);
-    const rl = this.camRoll || 0;
-    if (Math.abs(rl) > 1e-4) {
-      const cr = Math.cos(rl), sr = Math.sin(rl), V = mt.V;
-      for (let i = 0; i < 16; i += 4) { const a = V[i], b = V[i + 1]; V[i] = cr * a - sr * b; V[i + 1] = sr * a + cr * b; }
-    }
-    M.mul(mt.VP, mt.P, mt.V);
     const lampOn = tod.lampC[0] > 0;
     let lx = 0, ly = -50, lz = 0;
     if (lampOn) {
@@ -6510,8 +6549,6 @@ class Game {
     if (Wd.rain && this.drops) { const nr = this.fillRain(mt.V, spd); if (nr) drawDynamic(X, X.dyn2, this.pR, nr, false); }
     gl.depthMask(true);
     gl.disable(gl.BLEND);
-    const turboK = r && !r.done ? (r.turbo > 0 ? 0.7 : clamp((spd - 16) / 30, 0, 0.25)) : 0;
-    this.radK = damp(this.radK || 0, turboK, 4, 0.016);
     postFX(X, W, H, Object.assign(tod.night > 0.6 ? { bloom: 0.9, th: 0.6, white: 0.25, sat: 1.1, con: 0.12, vig: 0.7 } : tod.night > 0.2 ? { bloom: 0.62, th: 0.72, white: 0.3, sat: 1.1, con: 0.14, vig: 0.6 } : { bloom: 0.4, th: 0.84, white: 0.22, sat: 1.08, con: 0.14, vig: 0.5 }, { rad: [0.5, 0.42, this.radK] }));
   }
 
@@ -6664,7 +6701,7 @@ class Game {
     this.ghosts.forEach((g) => {
       if (!this.X || (fwd ? g.d < camD + 9 || g.d > camD + 75 : g.d > camD - 3 || g.d < camD - 75)) return;
       const p = this.project(g.x, g.y + 2.25, -g.d);
-      if (!p) return;
+      if (!p || p[0] < 0 || p[0] > this.vw) return;
       vis.add(g.id);
       if (!g.lbl) {
         g.lbl = document.createElement('div');
@@ -6673,7 +6710,11 @@ class Game {
         this.el.lbls.appendChild(g.lbl);
       }
       const dist = Math.abs(g.d - camD);
-      L.push({ o: g, x: p[0], y: p[1], op: g.on ? 1 : 0.5, sc: clamp(1.25 - dist / 70, 0.6, 1.1) });
+      const sc = clamp(1.25 - dist / 70, 0.6, 1.1);
+      // Dış şeritte görünen rakibin adı ekran kenarında kesilmesin.
+      if (!g.lblW) g.lblW = g.lbl.offsetWidth || 70;
+      const inset = Math.min(this.vw / 2, g.lblW * sc / 2 + 5);
+      L.push({ o: g, x: clamp(p[0], inset, this.vw - inset), y: p[1], op: g.on ? 1 : 0.5, sc });
     });
     placeLabels(L, 1);
     this.ghosts.forEach((g) => { if (g.lbl && !vis.has(g.id)) g.lbl.style.display = 'none'; });
