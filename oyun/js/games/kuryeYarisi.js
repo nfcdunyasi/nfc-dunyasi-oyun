@@ -5433,6 +5433,11 @@ class Game {
       items: q('.ky-items'), total: q('.ky-items b'), remaining: q('.ky-left b'), charge: q('.ky-charge b'),
       ctl: q('.ctl'), bl: q('.cb.l'), bj: q('.cb.j'), br: q('.cb.r'), msg: q('.msg'), panel: q('.panel'), hud: q('.hud'), toastk: q('.toastk'), tip: q('.tip'),
     };
+    // Kısa yön uyarısı motosikletin ve dokunma alanlarının üstünde kalmasın.
+    Object.assign(this.el.tip.style, {
+      top: 'calc(env(safe-area-inset-top, 0px) + clamp(82px, 20vh, 96px))',
+      bottom: 'auto', animation: 'none',
+    });
     this.dots = new Map();
     this.prevOverflow = document.documentElement.style.overflow;
     document.documentElement.style.overflow = 'hidden';
@@ -5964,6 +5969,50 @@ class Game {
     }
   }
 
+  // İlk yarışta yalnız yapılabilir bir hareket öner. Konumlar ve cezalar KY.step'e ait.
+  trafficHint(r) {
+    if (r.done || r.air || r.stun > 0) return '';
+    const obs = this.track.obs, speed = Math.max(1, r.v), halfLength = .85;
+    const lane = r.lane;
+    for (let i=r.oi; i<obs.length; i++) {
+      const o = obs[i], kind = KY.SPEC[o.k].kind;
+      // Pist dizisi engellerin sürücüye yakın kenarına göre sıralı.
+      const gap = o.z - o.l - r.d - halfLength;
+      if (gap > speed*1.22) break;
+      if (gap <= 0 || o.lane !== lane || r.hit.has(o.id)) continue;
+      if (kind === 'ramp') return '';
+      if (kind === 'pad') continue;
+      const eta = gap/speed;
+      if (kind === 'low' || kind === 'puddle') {
+        if (kind === 'low' && (r.turbo >= eta || r.inv >= eta)) return '';
+        // Arka teker de engeli geçene kadar yeterli yükseklikte kalmalı.
+        const height = kind === 'puddle' ? .15 : o.h;
+        const fall = (KY.JUMP_V + Math.sqrt(KY.JUMP_V**2 - 2*KY.GRAV*height)) / KY.GRAV;
+        const clear = eta + 2*(o.l+halfLength)/speed;
+        return eta >= .16 && clear < fall-.025 ? 'j' : '';
+      }
+      if (eta < .13) return '';
+      // Yakın iki araç arasından karşı kenara geçmek iki ayrı dokunuş ister.
+      const until = o.z + o.l + 4;
+      let blocked = 0, immediate = 0;
+      for (let j=r.oi; j<obs.length; j++) {
+        const q = obs[j], front = q.z - q.l;
+        if (front > until) break;
+        if (q.z+q.l < r.d-halfLength || r.hit.has(q.id) || q.k==='ramp' || q.k==='pad') continue;
+        blocked |= 1 << q.lane;
+        if (front < r.d + halfLength + speed*.36) immediate |= 1 << q.lane;
+      }
+      if (lane > 0 && !(blocked & (1 << (lane-1)))) return 'l';
+      if (lane < 2 && !(blocked & (1 << (lane+1)))) return 'r';
+      if (eta >= .48 && !(immediate & 2)) {
+        if (lane === 0 && !(blocked & 4)) return 'rr';
+        if (lane === 2 && !(blocked & 1)) return 'll';
+      }
+      return '';
+    }
+    return '';
+  }
+
   // Yarış içi anlık olaylar: kilometre taşları, yakın geçişler, yeni başlayan ipuçları
   milestones() {
     const r = this.me;
@@ -5983,26 +6032,13 @@ class Game {
       this.passI += 1;
     }
     // ipuçları: ilk yarışın ilk yarım dakikası
-    let tip = '';
-    let hint = '';
-    if (v.round === 1 && this.simT < 32 && !r.done && r.stun <= 0) {
-      for (let i = r.oi; i < T.obs.length; i++) {
-        const o = T.obs[i];
-        const dz = o.z - o.l - r.d;
-        if (dz > 28) break;
-        if (dz < 4 || Math.abs(o.x - KY.laneX(r.lane)) > o.w + 0.4 || r.hit.has(o.id)) continue;
-        const kind = KY.SPEC[o.k].kind;
-        if (kind === 'low' && !r.air && r.turbo <= 0) { tip = '⤒ ZIPLA!'; hint = 'j'; break; }
-        if (kind === 'heavy') {
-          const free = [r.lane - 1, r.lane + 1].filter((L) => L >= 0 && L <= 2 && !T.obs.some((q) => KY.SPEC[q.k].kind === 'heavy' && Math.abs(q.z - o.z) < q.l + o.l + 3 && Math.abs(q.x - KY.laneX(L)) < q.w + 0.4));
-          hint = free.length ? (free[0] < r.lane ? 'l' : 'r') : (r.lane > 0 ? 'l' : 'r');
-          tip = hint === 'l' ? '◀ ŞERİT DEĞİŞTİR' : 'ŞERİT DEĞİŞTİR ▶';
-          break;
-        }
-      }
-    }
+    const action = v.round === 1 && this.simT < 32 ? this.trafficHint(r) : '';
+    const hint = action[0];
+    const tip = action === 'll' ? '◀◀ İKİ ŞERİT SOLA' : action === 'rr' ? 'İKİ ŞERİT SAĞA ▶▶' :
+      hint === 'l' ? '◀ SOLA GEÇ' : hint === 'r' ? 'SAĞA GEÇ ▶' : hint === 'j' ? '⤒ ZIPLA!' : '';
     if (tip !== this.tipText) {
       this.tipText = tip;
+      this.el.toastk.style.visibility = tip ? 'hidden' : '';
       this.el.tip.textContent = tip;
       this.el.tip.classList.toggle('on', !!tip);
       this.el.bl.classList.toggle('glow', hint === 'l');
@@ -6441,6 +6477,59 @@ class Game {
         add:false, grav:-.4, drag:1, puff:true });
     }
   }
+  hazardLight(o) {
+    if (this.motionPref?.matches) return .85;
+    // Dörtlüler araç içinde eşzamanlı. Komşu araçlar aynı anda kararmasın.
+    return .28 + .72 * clamp(.5 + Math.sin(this.time*7.4 + o.id*2.4), 0, 1);
+  }
+
+  // Reflektörler ve yol işaretleri mevcut saydam parçacık tamponunu paylaşır.
+  fillTraffic(obs, count) {
+    const A = this.pA;
+    let pos = count*7;
+    const strip = (x,y,z,w,h,depth,skew,r,g,b,alpha=1) => {
+      if (pos+42 > A.length) return;
+      for (let i=0; i<6; i++) {
+        const q = QIDX[i], top = q>=2;
+        A[pos++] = x + (q===1 || q===2 ? w : 0) + (top ? skew : 0);
+        A[pos++] = y + (top ? h : 0);
+        A[pos++] = z + (top ? depth : 0);
+        A[pos++] = r; A[pos++] = g; A[pos++] = b; A[pos++] = alpha;
+      }
+    };
+    for (const o of obs) {
+      const x = o.x, z = -o.z+o.l, distance = Math.abs(this.cam.z-z);
+      if (distance > 54) continue;
+      const heavy = KY.SPEC[o.k].kind==='heavy';
+      if (heavy) {
+        const car = o.k==='car', bus = o.k==='bus';
+        const y = car ? .56 : bus ? 1.69 : 1.27;
+        const pulse = this.hazardLight(o);
+        // Tampon şeridi ve iki kehribar sinyal.
+        strip(x-.58,y,z+.094,1.16,.12,0,0,.12,.12,.16);
+        for (let j=0;j<8;j++) {
+          const white = j%2;
+          strip(x-.54+j*.135,y+.01,z+.096,.128,.1,0,.04,1,white ? .96 : .16,white ? .8 : .04);
+        }
+        for (let side=-1;side<=1;side+=2) {
+          const sx = x+side*(o.w-.19);
+          strip(sx-.115,car ? .72 : bus ? .95 : 1.03,z+.083,.23,.105,0,0,1,.56,.035,pulse);
+        }
+      }
+      if (distance > 36 || o.k==='pad' || o.k==='ramp') continue;
+      // L biçimli köşeler engelin enini ve yaklaşma kenarını gösterir.
+      const water = o.k==='puddle';
+      const red = water ? .24 : 1, green = water ? .86 : heavy ? .21 : .65, blue = water ? 1 : .08;
+      const mark = Math.min(o.w*.65,.37);
+      for (let side=-1;side<=1;side+=2) {
+        const edge = x+o.w*side;
+        strip(edge,.037,z+.43,-side*mark,0,-.14,0,red,green,blue,.9);
+        strip(edge,.037,z+.29,-side*.066,0,-.59,0,red,green,blue,.9);
+      }
+    }
+    return pos/7;
+  }
+
   fillParts(V) {
     const rx = V[0], ry = V[4], rz = V[8], ux = V[1], uy = V[5], uz = V[9];
     const light = this.turboLight();
@@ -8190,7 +8279,7 @@ class Game {
         M.set(m, o.x, 0, -o.z);
         obsVis.push(o);
       }
-      put(m, this.res.obstacleMesh(o), ONE3, 1, o.k === 'pad' ? 0.75 + 0.45 * Math.sin(this.time * 9) : 1, o.k !== 'puddle' && o.k !== 'pad');
+      put(m, this.res.obstacleMesh(o), ONE3, 1, o.k === 'pad' && !this.motionPref?.matches ? 0.85 + 0.3 * Math.sin(this.time * 6) : 1, o.k !== 'puddle' && o.k !== 'pad');
     }
     // başlangıç ışıkları
     if (Math.abs(camD) < 120) {
@@ -8374,16 +8463,14 @@ class Game {
     if (night) this.drawNeon(Wd,dMin,dMax);
     const acc = K.acc;
     foodsVis.forEach((it) => { M.set(m, it.x, 0.03, -it.z, 0, 0, 0, 0.9, 1, 0.9); drawMesh(X, this.res.glow, m, acc, 0.45 + tod.night * 0.4); });
-    // yolda duran araçların dörtlü flaşörleri (yanıp söner)
-    if ((this.time * 1.4) % 1 < 0.55) {
-      obsVis.forEach((o) => {
-        if (o.k !== 'car' && o.k !== 'van' && o.k !== 'bus') return;
-        const y = o.k === 'bus' ? 0.95 : o.k === 'van' ? 1.0 : 0.82;
-        for (const sd of [-1, 1]) {
-          M.set(m, o.x + sd * (o.w - 0.14), y, -o.z + o.l + 0.05, 0, Math.PI / 2, 0, 0.3);
-          drawMesh(X, this.res.glow, m, HAZARD_C, 0.75 + tod.night * 0.5);
-        }
-      });
+    for (const o of obsVis) {
+      if (KY.SPEC[o.k].kind !== 'heavy' || Math.abs(o.z-camD)>46) continue;
+      const y = o.k === 'bus' ? 1 : o.k === 'van' ? 1.08 : .77;
+      const light = this.hazardLight(o);
+      for (let side=-1;side<=1;side+=2) {
+        M.set(m,o.x+side*(o.w-.19),y,-o.z+o.l+.1,0,Math.PI/2,0,.29);
+        drawMesh(X,this.res.glow,m,HAZARD_C,light*(.65+tod.night*.54));
+      }
     }
     if (r && lampOn && c.mode === 'chase') {
       M.set(m, r.x, 0.03, -(r.d + 6.2), 0, 0, 0, 2.3, 1, 5.2); drawMesh(X, this.res.glow, m, HEAD_GLOW, day ? .19*roof : .42*tod.night);
@@ -8392,7 +8479,7 @@ class Game {
     gl.uniform3fv(X.un.u.uTint, ONE3);      // son ışık çiziminin rengi parçacıkları boyamasın
     drawDynamic(X, X.dyn, this.pB, nb, true);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    drawDynamic(X, X.dyn2, this.pA, na, false);
+    drawDynamic(X, X.dyn2, this.pA, this.fillTraffic(obsVis,na), false);
     if (Wd.rain && this.drops) { const nr = this.fillRain(mt.V, spd); if (nr) drawDynamic(X, X.dyn2, this.pR, nr, false); }
     gl.depthMask(true);
     gl.disable(gl.BLEND);
@@ -8435,6 +8522,107 @@ class Game {
     }
     g.globalAlpha = .27*light; g.lineWidth = 9; g.stroke();
     g.globalAlpha = light; g.lineWidth = 3; g.stroke();
+    g.restore();
+  }
+
+  // Üstten görünümde yana doğru şerit ölçeğini, ileri doğru pist ölçeğini kullan.
+  drawObstacle2d(o, x, y, laneScale, ppm, knock) {
+    const g = this.g2, w = o.w*laneScale, h = o.l*ppm, ink = '#131b2e';
+    g.save();
+    g.translate(x,y);
+    if (knock) {
+      g.rotate(-knock.rz);
+      g.globalAlpha *= clamp((1.8-knock.t)*2,0,1);
+    }
+    const box = (x,y,b,h,color,r=0) => {
+      g.fillStyle = color;
+      if (!r || !g.roundRect) { g.fillRect(x,y,b,h); return; }
+      g.beginPath(); g.roundRect(x,y,b,h,r); g.fill();
+    };
+    const oval = (cx,cy,rx,ry,color) => {
+      g.fillStyle=color;
+      g.beginPath(); g.ellipse(cx,cy,rx,ry,0,0,2*Math.PI); g.fill();
+    };
+    g.lineJoin = g.lineCap = 'round';
+    if (KY.SPEC[o.k].kind==='heavy') {
+      const car = o.k==='car', bus = o.k==='bus', taxi = car && o.v%6===0;
+      const paint = taxi ? '#ffcb27' : car ? CAR_COLORS[o.v%CAR_COLORS.length] :
+        bus ? (o.v%2 ? '#1d7bd8' : '#e8562a') : ['#f2f2f2','#2f6fd6','#d94a2b'][o.v%3];
+      box(-w,-h+4,2*w,2*h,'#07132585',8);
+      box(-w,-h,2*w,2*h,ink,8);
+      box(-w+2,-h+2,2*w-4,2*h-5,paint,6);
+      box(-w+6,-h+4,2*w-12,2*h-16,'#152e49',4);
+      const top = -h+(car ? 10 : 13), roof = (car ? .42 : bus ? 1.22 : .79)*h;
+      box(-w+10,top,2*w-20,roof,bus ? '#e6ecf2' : paint,3);
+      box(-w+12,top+1,2*w-24,2,'#ffffff80');
+      box(-w+9,-h+5,w*.73,2,'#91ddee88');
+      if (bus) {
+        for (let i=0;i<2;i++) {
+          const y = top+7+24*i;
+          box(-13,y,26,15,'#8497aa',3);
+          for (let j=0;j<3;j++) box(-9,y+3+j*4,18,2,'#304765');
+        }
+        for (let i=1;i<5;i++) {
+          box(-w+5,top+i*11,5,2,paint);
+          box(w-10,top+i*11,5,2,paint);
+        }
+        box(-13,h-22,26,5,'#ffab32',2);
+      } else if (taxi) {
+        box(-12,top,24,8,ink,2);
+        for (let j=0;j<5;j++) box(-10+4*j,top+1+j%2*3,4,3,'#ffe866');
+      } else if (!car) {
+        for (let j=-2;j<=2;j++) box(j*9,top+3,2,roof-4,'#17263f44');
+      }
+      box(-w+4,h-6,2*w-8,5,ink,2);
+      box(-8,h-6,16,3,'#f4f8ff');
+      const pulse = this.hazardLight(o);
+      for (let side=-1;side<=1;side+=2) {
+        const light = side*(w-12);
+        box(light-5,-h+1,10,3,'#fff4b5',1);
+        box(light-7,h-11,14,6,'#940e2f',2);
+        box(light-6,h-10,12,3,'#ff5251',1);
+        oval(light,h-7,11,8,'#ff471833');
+        g.save(); g.globalAlpha *= pulse;
+        box(light+side*4-3,h-11,6,6,'#ffcd45',2); g.restore();
+      }
+    } else if (o.k==='cone') {
+      box(-w,3,w*2,8,ink,3);
+      box(-w+2,4,w*2-4,4,'#ff8628',2);
+      g.beginPath(); g.moveTo(-w*.68,5); g.lineTo(-2,-14);
+      g.lineTo(2,-14); g.lineTo(w*.68,5); g.closePath();
+      g.lineWidth=2; g.strokeStyle=ink; g.stroke();
+      g.fillStyle='#ff671f'; g.fill();
+      box(-w*.33,-6,w*.66,4,'#fff4ce');
+    } else if (o.k==='barrier') {
+      for (let side=-1;side<=1;side+=2) {
+        box(side*w*.78-4,-11,8,21,ink,2);
+        box(side*w*.78-6,7,12,4,ink,2);
+        oval(side*w*.78,-10,4,4,'#ffb52b');
+      }
+      box(-w,-8,2*w,14,ink,2);
+      box(-w+2,-6,2*w-4,10,'#fff7df');
+      g.strokeStyle='#e2323b'; g.lineWidth=6; g.lineCap='butt';
+      g.beginPath();
+      for(let i=-w+7;i<w-10;i+=14) {g.moveTo(i,3); g.lineTo(i+6,-5);}
+      g.stroke();
+    } else if (o.k==='puddle') {
+      oval(0,0,w,h,'#092443');
+      oval(0,-1,w*.94,h*.83,'#3c88bc');
+      oval(-w*.09,-2,w*.78,h*.58,'#63bada');
+      oval(w*.33,-4,w*.26,1.5,'#d3faff');
+      oval(-w*.43,2,w*.18,1.4,'#defaff');
+    } else {
+      const pad = o.k==='pad', color = pad ? '#46eaff' : '#ffc432';
+      box(-w,-h,2*w,2*h,ink,4);
+      box(-w+2,-h+2,2*w-4,2*h-4,pad ? '#113652' : color,3);
+      g.strokeStyle=pad ? color : ink; g.lineWidth=3; g.beginPath();
+      for (let i=-1;i<=1;i++) {
+        const y = i*h*.53;
+        g.moveTo(-w*.48,y+2); g.lineTo(0,y-2); g.lineTo(w*.48,y+2);
+      }
+      g.stroke();
+      for (let side=-1;side<=1;side+=2) box(side*(w-6)-1,-h+3,2,2*h-6,pad ? color : '#fff3b9');
+    }
     g.restore();
   }
 
@@ -9120,21 +9308,14 @@ class Game {
     this.drawSidewalk2d(w, h, rw, py + base * ppm, ppm);
     this.drawTurbo2d(w,h,rw,py,ppm);
     g.textAlign = 'center'; g.textBaseline = 'middle';
-    const EM = { cone: '🔶', barrier: '🚧', car: '🚗', van: '🚐', bus: '🚌', puddle: '💧', ramp: '⛰️', pad: '⚡' };
-    g.font = '26px system-ui';
-    this.track.obs.forEach(o => {
+    for (const o of this.track.obs) {
       const k = this.knock.get(o.id);
+      if (k && (k.t >= 1.8 || this.motionPref?.matches)) continue;
       const y = k ? Y(-k.z) - k.y*12 : Y(o.z);
-      if (y < -40 || y > h+40) return;
-      if (!k) { g.fillText(EM[o.k] || '■', X2(o.x), y); return; }
-      if (k.t >= 1.8 || this.motionPref?.matches) return;
-      g.save();
-      g.translate(X2(k.x), y);
-      g.rotate(-k.rz);
-      g.globalAlpha = clamp((1.8-k.t)*2,0,1);
-      g.fillText(EM[o.k], 0, 0);
-      g.restore();
-    });
+      const margin = Math.max(28,o.l*ppm+6);
+      if (y < -margin || y > h+margin) continue;
+      this.drawObstacle2d(o, X2(k ? k.x : o.x), y, lw/KY.LANE_W, ppm, k);
+    }
     this.drawContact2d(X2, Y);
     g.font = '20px system-ui';
     this.track.items.forEach((it) => { if (r && r.got.has(it.id)) return; const y = Y(it.z); if (y < -30 || y > h + 30) return; g.fillText(FOOD_EMOJI[this.food[it.id % this.food.length]], X2(it.x), y); });
