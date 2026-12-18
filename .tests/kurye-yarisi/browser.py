@@ -246,6 +246,8 @@ def run(browser):
     assert page.evaluate(Path(__file__).with_name('fronts.js').read_text())
     print('OK storefronts, split shops, 32 pictograms, tree clearance and 2D canopies')
     assert page.evaluate(Path(__file__).with_name('districts.js').read_text())
+    assert page.evaluate(Path(__file__).with_name('landmarks.js').read_text())
+    print('OK tunnel, bridge, clock square, rain exclusion and road clearance')
     print('OK coast and bazaar, route integrity, gate clearance, boat motion and rendering state')
     race_hud(page)
     close_game(page, 'kurye-yarisi')

@@ -5601,6 +5601,54 @@ class Game {
 
   // Yalnız Kurye'nin görsel yerleşimini kopyala. Yarış verileri, parkurun
   // rastgele sayı dizisi ve diğer oyunların kullandığı şehir aynı kalır.
+  // Tohuma göre değişen yan yollar korunur. Tünel ve köprü açıklıklarını
+  // kavşakların kenarından, girişleri de mesafe tabelalarından uzak tut.
+  cityLayout(L) {
+    const span = (first,last,maxLength,marker) => {
+      let start = first, longest = 0, a, b;
+      for (const c of [...L.cross,last+12]) {
+        if (c+12 <= first) continue;
+        const end = Math.min(c-12,last);
+        if (end-start > longest) {
+          longest = end-start;
+          a = Math.ceil(start);
+          b = Math.min(Math.floor(end),a+maxLength);
+        }
+        if (end >= last) break;
+        start = c+12;
+      }
+      if (Math.abs(a-marker)<13) a = marker+13;
+      if (Math.abs(b-marker)<13) b = marker-13;
+      return {a,b};
+    };
+    const tunnel = span(452,600,108,500);
+    const bridge = span(620,818,148,750);
+    const center = {a:834,b:986,clock:952};
+    const zones = [tunnel,bridge];
+    const onDeck = (d,pad=0) => zones.some(z => d>z.a-pad && d<z.b+pad);
+    const square = (s,d,w=0) => s===1 && d+w>926 && d<974;
+    const side = L.side.map((row,s) => row.filter(b =>
+      !zones.some(z => b.d+b.w>z.a && b.d<z.b) && !square(s,b.d,b.w)
+    ).map(b => b.d>=center.a && b.d<center.b
+      ? {...b, fl:4+b.seed%3, col:[2,6,8,12][b.seed%4], shop:[21,16,20,13,29,12][b.seed%6]}
+      : b));
+    const lamps = L.lamps.filter(p => !onDeck(p.d,3));
+    const props = L.props.filter(p => !onDeck(p.d,3) && !square(p.s,p.d));
+    let entrance = center.a;
+    while (L.cross.some(c => Math.abs(c-entrance)<11) ||
+           lamps.some(l => Math.abs(l.d-entrance)<1.5) ||
+           props.some(p => Math.abs(p.d-entrance)<3) ||
+           L.bills.some(p => Math.abs(p.d-entrance)<3)) entrance+=2;
+    const trees = L.trees.filter(t => !onDeck(t.d,3) && !square(t.s,t.d) && Math.abs(t.d-entrance)>2.5);
+    const markers = [{i:2,d:tunnel.a,y:8.57},{i:3,d:bridge.a+7,y:9},{i:4,d:entrance,y:5.27}];
+    return {...L,side,lamps,props,trees,tunnel,bridge,center,markers,labels:L.gates.concat(markers)};
+  }
+
+  underRoof(d) {
+    const t = this.world.L.tunnel;
+    return !!t && d>=t.a && d<=t.b;
+  }
+
   districtLayout(layout) {
     const coastLots = layout.side[0].filter(b => b.d+b.w > 34 && b.d < 209);
     const last = coastLots[coastLots.length-1];
@@ -5655,7 +5703,7 @@ class Game {
     for (let d=28.8; d<coast.b-.5; d+=14.4) {
       if (d>coast.a+.5 && open(d)) buoys.push(d);
     }
-    return {...layout,side,trees,props,coast,market,stalls,boats,buoys,gates,festoons};
+    return this.cityLayout({...layout,side,trees,props,coast,market,stalls,boats,buoys,gates,festoons});
   }
 
   makeWorld(seed, tod) {
@@ -6056,7 +6104,7 @@ class Game {
       D[o] += wind * dt;
       const ahead = (D[o + 2] - c.z) * fwd;          // kameranın önündeki mesafe
       if (D[o + 1] < 0) {
-        if (ahead > 2.5 && ahead < 20 && Math.abs(D[o] - c.x) < 5.5 && Math.random() < 0.4 && this.parts.length < 600)
+        if (!this.underRoof(-D[o+2]) && ahead > 2.5 && ahead < 20 && Math.abs(D[o] - c.x) < 5.5 && Math.random() < 0.4 && this.parts.length < 600)
           this.parts.push({ x: D[o], y: 0.04, z: D[o + 2], vx: 0, vy: 1.1 + Math.random() * 0.8, vz: 0, life: 0.16, max: 0.16, s: 0.045 + Math.random() * 0.03, r: 0.8, g: 0.88, b: 1, add: true, grav: 9, drag: 0 });
         this.respawnDrop(i, false);
       } else if (ahead < -1.5 || ahead > 40) this.respawnDrop(i, true);
@@ -6093,6 +6141,7 @@ class Game {
     for (let i = 0; i < n; i++) {
       const q = i * 4;
       const x = D[q], y = D[q + 1], z = D[q + 2];
+      if (this.underRoof(-z)) continue;
       const dx = x - c.x, dy = y - c.y, dz = z - c.z;
       const dist = Math.hypot(dx, dy, dz);
       if (dist < 1.4) continue;
@@ -7113,22 +7162,215 @@ class Game {
     }
   }
 
+  buildTunnel(mb, {a,b}) {
+    const shell=C('#243249'), seam=C('#52627b'), tile=C('#929eaa',-.16);
+    const teal=C('#2ddccc',1), lamp=C('#fff3cb',1), yellow=C('#f9ac30',1);
+    // Kesitin en dar yerinde bile taşıt yolunun üstünde 7 m açıklık.
+    const arch = [[-6.62,.14],[-6.62,4.3],[-6.12,5.72],[-4.87,7.02],[-3,7.96],
+      [-1.22,8.32],[1.22,8.32],[3,7.96],[4.87,7.02],[6.12,5.72],[6.62,4.3],[6.62,.14]];
+    const vault = (start,end,inset,c) => {
+      const p = ([x,y],d) => [x*(1-inset),y*(1-inset),-d];
+      for (let j=1; j<arch.length; j++) {
+        const u=arch[j-1],v=arch[j];
+        mb.quad(p(u,start),p(v,start),p(v,end),p(u,end),c,[u[0]*2,u[1]*2,-start]);
+      }
+    };
+    vault(a,b,0,shell);
+    for (const d of [a,b]) {
+      const sign = d===a ? 1 : -1;
+      const ref = [0,4,-d-sign];
+      for (let j=1; j<arch.length; j++) {
+        const [x,y]=arch[j-1], [u,v]=arch[j];
+        mb.quad([x,y,-d],[u,v,-d],[u,10.3,-d],[x,10.3,-d],seam,ref);
+      }
+      for (const k of [-1,1]) {
+        mb.box(k*6.62,-.08,-d-.4,k*13,10.3,-d+.4,shell,'b');
+        mb.box(k*6.71,0,-d-.46,k*6.94,9.74,-d+.46,teal);
+        for (let j=0; j<7; j++) {
+          const h=.3+j*1.1;
+          mb.box(k*7.24,h,-d-.43,k*12.8,h+.1,-d+.43,seam);
+        }
+      }
+      mb.box(-13.2,10.3,-d-.52,13.2,10.59,-d+.52,shell);
+      mb.box(-6.6,10.02,-d-.11,6.6,10.12,-d+.11,teal);
+    }
+    mb.box(-12.8,10,-b,12.8,10.28,-a,C('#435467'),'b');
+    const count=Math.ceil((b-a)/7), step=(b-a)/count;
+    for (let i=0; i<=count; i++) {
+      const d=a+i*step;
+      vault(d-.13,d+.13,.018,seam);
+      if (i===count) break;
+      for (const k of [-1,1]) {
+        const x=k*6.55, z=-d-step/2;
+        mb.box(x,0,-d-step,x+k*.06,2.85,-d,tile,'b');
+        for (const [h,c] of [[.4,yellow],[2.47,teal],[3.84,lamp]]) {
+          mb.box(x,h,-d-step+.24,x-k*.07,h+.085,-d-.24,c,'b');
+        }
+        mb.box(2.02*k,7.85,-d-step+.65,2.42*k,8.04,-d-.65,lamp);
+        for (let j=0; j<3; j++) {
+          const y=1.53, tip=z+j*.85, tail=tip+.58;
+          const at=(dy,dz)=>[k*6.51,y+dy,dz];
+          for (const dir of [-1,1]) mb.quad(at(0,tip),at(dir*.61,tail),at(dir*.61,tail+.3),
+            at(0,tip+.3),C('#137080'),[k*7,y,z]);
+        }
+      }
+    }
+  }
+
+  buildBridge(mb,{a,b}) {
+    const red=C('#ce392a',-.16), orange=C('#ff6a34',.32), steel=C('#354658');
+    const ivory=C('#ffecd4'), glow=C('#ffcd78',1);
+    const near=a+7, far=b-7;
+    for (const d of [near,far]) {
+      for (const y of [9,16.4]) {
+        mb.box(-6.9,y,-d-.45,6.9,y+1.45,-d+.45,red);
+        mb.box(-6.9,y,-d-.46,6.9,y+.1,-d+.46,glow);
+      }
+    }
+    for (const k of [-1,1]) {
+      const x=k*6.78;
+      mb.box(k*6.35,-2.6,-b,k*6.77,.14,-a,steel,'b');
+      for (const h of [.23,1.08]) mb.box(x-k*.27,h,-b,x-k*.51,h+.14,-a,red);
+      for (const d of [near,far]) {
+        mb.frustum(x-.95,x+.95,-d-1,-d+1,-2.6,x-.53,x+.53,-d-.65,-d+.65,19.6,red);
+        mb.box(x-.58,18.64,-d-.71,x+.58,19,-d+.71,ivory);
+        mb.cyl(x,19.6,-d,.2,20,.2,6,C('#ff4626',1));
+        mb.box(x-.98,.14,-d-1.03,x+.98,1.24,-d+1.03,steel);
+      }
+      const cable = (d,h,end,y) => {
+        const half = Math.hypot(end-d,y-h)/2;
+        mb.push().T(x,(h+y)/2,-(d+end)/2,0,Math.atan2(y-h,end-d))
+          .box(-.125,-.125,-half-.02,.125,.125,half+.02,orange).pop();
+      };
+      cable(a,1.2,near,18);
+      cable(far,18,b,1.2);
+      const count=Math.ceil((far-near)/4), height=t=>6.3+46.8*(t-.5)**2;
+      for (let i=0; i<count; i++) {
+        const t=i/count, d=near+(far-near)*t, y=height(t);
+        cable(d,y,near+(far-near)*(i+1)/count,height((i+1)/count));
+        if (i) mb.box(x-.043,.18,-d-.043,x+.043,y,-d+.043,ivory,'bt');
+      }
+      for (let d=a; d<b; d+=3) {
+        mb.box(x-k*.48,.14,-d-.08,x-k*.3,1.32,-d+.08,steel,'b');
+        mb.box(x-k*.49,1.32,-d-.11,x-k*.29,1.43,-d+.11,glow,'b');
+      }
+    }
+  }
+
+  buildCenter(mb,{a,b,clock}) {
+    const stone=C('#f2d5a2'), trim=C('#bf7736'), roof=C('#166462',-.2), ink=C('#243045');
+    const glass=C('#245176',-.45), silver=C('#89bed3',-.2), light=C('#ffe79d',.84);
+    for (const k of [-1,1]) {
+      for (let i=0; i<5; i++) {
+        const x=k*(i===3 && k===1 ? 32 : 24), z=-(a+(i+.5)*(b-a)/5);
+        const h=31+((i*13+5*k+32)%27);
+        mb.box(x-7,0,z-7,x+7,h,z+7,glass,'b');
+        for (let y=17; y<h; y+=3.2) {
+          mb.box(x-7.1,y,z-7.1,x+7.1,y+.36,z+7.1,y+4>h ? light : silver,'bt');
+        }
+        for (const t of [-5,0,5]) {
+          mb.box(x+t-.14,16,z+7,x+t+.14,h,z+7.16,silver,'b');
+          mb.box(x-k*7,16,z+t-.14,x-k*7.16,h,z+t+.14,silver,'b');
+        }
+        mb.box(x-5,h,z-5,x+5,h+2,z+5,silver,'b');
+        mb.cyl(x,h+2,z,.22,h+7,.1,5,ink);
+        mb.cyl(x,h+7,z,.18,h+7.4,.18,5,C('#ff5352',1));
+      }
+    }
+    // Meydan, iki uçta çıkarılan parsellerin kalan boşluğunu da örter.
+    mb.box(6.72,-.2,-989,26,.13,-912,C('#e2bd91'),'b');
+    mb.box(21,.13,-989,25,13,-912,glass,'b');
+    for (let h=1; h<13; h+=3) mb.box(20.8,h,-989,21,h+.24,-912,silver,'b');
+    for (let d=914; d<989; d+=3) {
+      mb.box(20.7,.13,-d-.14,21,13,-d+.14,silver,'b');
+      mb.box(20.9,1.5,-d-1,21,3.7,-d-.22,d%2 ? light : roof,'b');
+    }
+    for (const d of [931,937,943,961,967,972]) {
+      mb.box(8,.13,-d-1.2,13,.65,-d+1.2,stone,'b');
+      mb.box(8.2,.65,-d-1,12.8,1.16,-d+1,C('#337a59'),'b');
+      for (let i=0; i<7; i++) {
+        const x=8.45+i*.66;
+        mb.box(x,1.16,-d-.66,x+.25,1.39,-d+.66,i%2 ? C('#ff7466') : light,'b');
+      }
+    }
+    mb.push().T(10.8,.13,-clock);
+    mb.box(-3.2,0,-3.2,3.2,.62,3.2,stone,'b');
+    mb.box(-2.45,.62,-2.45,2.45,13.8,2.45,stone,'b');
+    for (const h of [.62,5.4,7.9,13.8]) mb.box(-2.8,h,-2.8,2.8,h+.34,2.8,trim);
+    for (const angle of [0,-Math.PI/2,Math.PI]) {
+      mb.push().T(0,0,0,angle);
+      for (const k of [-1,1]) mb.box(1.93*k,.95,2.45,2.28*k,7.9,2.61,trim);
+      mb.box(-1.32,.65,2.45,1.32,3.45,2.47,roof);
+      mb.push().T(0,3.44,2.45,0,Math.PI/2);
+      mb.cyl(0,0,0,1.32,.03,1.32,16,roof);
+      mb.pop();
+      mb.push().T(0,11,2.45,0,Math.PI/2);
+      mb.cyl(0,0,0,2.22,.18,2.22,24,ink);
+      mb.cyl(0,.18,0,2.02,.22,2.02,24,light);
+      mb.pop();
+      for (let i=0; i<12; i++) mb.push().T(0,11,2.68,0,0,i*Math.PI/6)
+        .box(-.07,1.59,0,.07,1.92,.03,ink).pop();
+      for (const angle of [1.05,-.97]) mb.push().T(0,11,2.73,0,0,angle)
+        .box(-.095,-.19,0,.095,angle>0 ? 1.09 : 1.57,.06,ink).pop();
+      mb.pop();
+    }
+    mb.frustum(-3.05,3.05,-3.05,3.05,14.14,-.71,.71,-.71,.71,17.84,roof);
+    mb.cyl(0,17.84,0,.32,19,.07,8,trim);
+    mb.sphereS(0,19,0,.26,.26,.26,light,8,4);
+    mb.pop();
+  }
+
+  putLandmarks(put,dMin,dMax) {
+    const D=this.districts, L=this.world.L;
+    for (const name of ['tunnel','bridge','center']) {
+      const zone=L[name];
+      if (zone.a>dMax || zone.b<dMin) continue;
+      if (!D[name]) {
+        const mb=new MB();
+        if (name==='tunnel') this.buildTunnel(mb,zone);
+        if (name==='bridge') this.buildBridge(mb,zone);
+        if (name==='center') {
+          this.buildCenter(mb,zone);
+          this.buildGate(mb,null,L.markers[2]);
+        }
+        D[name]=mb.build(this.X);
+      }
+      put(IDENT,D[name]);
+      if (name==='bridge') {
+        const m=this.mats.b, t=this.motionPref?.matches ? 0 : this.time;
+        for (const k of [-1,1]) {
+          const d=zone.a+(zone.b-zone.a)*(k<0 ? .38 : .64);
+          if (d<dMin || d>dMax) continue;
+          M.set(m,k*16,-2.46+.06*Math.sin(t*1.7+k),-d,k*1.12,0,.075*Math.cos(t+k));
+          put(m,D.boat,ONE3,1,1,false);
+        }
+      }
+    }
+  }
+
   districtSigns() {
     const cv = document.createElement('canvas');
-    cv.width = 512; cv.height = 256;
+    cv.width = 512; cv.height = 1024;
     const g = cv.getContext('2d');
-    for (const i of [0,1]) {
+    const titles=['SAHİL','ÇARŞI','TÜNEL','KÖPRÜ','MERKEZ'];
+    for (const [i,title] of titles.entries()) {
       g.save(); g.translate(0,128*i);
-      g.fillStyle = i ? '#692039' : '#06355b'; g.fillRect(0,0,512,128);
-      g.fillStyle = i ? '#973044' : '#036c86'; g.fillRect(12,12,488,104);
-      g.strokeStyle = i ? '#ffcc65' : '#91e5e7'; g.lineWidth = 5;
+      g.fillStyle = ['#06355b','#692039','#143044','#71252a','#143948'][i]; g.fillRect(0,0,512,128);
+      g.fillStyle = ['#036c86','#973044','#135461','#a12d29','#146465'][i]; g.fillRect(12,12,488,104);
+      g.strokeStyle = i%2 || i===4 ? '#ffcc65' : '#91e5e7'; g.lineWidth = 5;
       g.strokeRect(10,10,492,108);
       g.fillStyle = '#fff8df'; g.font = '900 78px '+FONT;
       g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillText(i ? 'ÇARŞI' : 'SAHİL',256,65,280);
+      g.fillText(title,256,65,280);
       for (const x of [62,450]) {
         g.save(); g.translate(x,64);
-        if (i) {
+        if (i===4) {
+          g.fill(new Path2D('M-28 24V-7H-13V24Z M-8 24V-26H9V24Z M14 24V-14H28V24Z'));
+        } else if (i===3) {
+          g.stroke(new Path2D('M-30 11H30 M-19 23V-24 M19 23V-24 M-30 6L-19 -20Q0 18 19 -20L30 6'));
+        } else if (i===2) {
+          g.stroke(new Path2D('M-25 23V0A25 25 0 0 1 25 0V23 M-14 23L-7 2 M14 23L7 2'));
+        } else if (i===1) {
           g.rotate(Math.PI/4); g.strokeRect(-18,-18,36,36); g.fillRect(-9,-9,18,18);
         } else {
           g.fill(new Path2D('M-2 -30 L-2 4 L-24 4Z M4 -20 L22 4 H4Z M-29 9 H29 L19 20 H-17Z'));
@@ -7143,7 +7385,7 @@ class Game {
 
   buildGate(mb, tb, {d,i}) {
     const trim = C(i ? '#e6a039' : '#62c5c7',-.21);
-    const iron = C(i ? '#631f36' : '#163651',-.24);
+    const iron = C(i===1 ? '#631f36' : '#163651',-.24);
     for (const side of [-1,1]) {
       const x=4.23*side;
       mb.cyl(x,.14,-d,.105,7,.105,8,iron);
@@ -7153,10 +7395,14 @@ class Game {
     }
     mb.box(-4.38,6.46,-d-.11,4.38,6.68,-d+.11,iron);
     mb.box(-2.85,5.24,-d-.14,2.85,6.69,-d+.14,iron);
+    if (tb) this.gatePanels(tb,{d,i});
+  }
+
+  gatePanels(tb,{d,i,y=5.27}) {
     for (const face of [-1,1]) {
-      const z = -d+face*.155, x = face*2.8;
-      tb.tquad([-x,5.27,z],[x,5.27,z],[x,6.66,z],[-x,6.66,z],
-        .004,i*.5+.008,.996,i*.5+.492,[0,6,-d]);
+      const z = -d+face*(i===3 ? .49 : .155), x = face*2.8;
+      tb.tquad([-x,y,z],[x,y,z],[x,y+1.39,z],[-x,y+1.39,z],
+        .004,i/8+.002,.996,(i+1)/8-.002,[0,y,-d]);
     }
   }
 
@@ -7188,6 +7434,7 @@ class Game {
     if (this.districts) return;
     const solid = new MB(), signs = new MB('tex'), sea = new MB(), boat = new MB();
     const offsets = this.buildDistricts(solid,signs,this.world);
+    for (const marker of this.world.L.markers) this.gatePanels(signs,marker);
     this.buildSea(sea);
     this.buildSailboat(boat);
     const night = this.world.tod.night;
@@ -7199,7 +7446,7 @@ class Game {
   releaseDistricts() {
     const D = this.districts;
     if (D && !this.lost) {
-      for (const m of [D.mesh,D.signs,D.sea,D.boat,D.buoy,...D.stalls]) freeMesh(this.X,m);
+      for (const m of [D.mesh,D.signs,D.sea,D.boat,D.buoy,D.tunnel,D.bridge,D.center,...D.stalls]) freeMesh(this.X,m);
     }
     this.districts = null;
   }
@@ -7240,10 +7487,19 @@ class Game {
 
   drawDistricts(world,dMin,dMax) {
     const D = this.districts;
-    if (dMax >= world.L.coast.a && dMin <= world.L.coast.b) {
+    const {coast,bridge}=world.L;
+    const sea=dMax>=coast.a && dMin<=coast.b, strait=dMax>=bridge.a && dMin<=bridge.b;
+    if (sea || strait) {
       const gl = this.X.gl, wave = this.X.lit.u.uWave;
       gl.uniform4f(wave,this.motionPref?.matches ? 0 : this.time,.115,1.2,1);
-      drawMesh(this.X,D.sea,IDENT,D.tint);
+      if (sea) drawMesh(this.X,D.sea,IDENT,D.tint);
+      if (strait) {
+        const m=this.mats.b, scale=(bridge.b-bridge.a+80)/580;
+        M.set(m,0,-2,-bridge.a+40-150*scale,0,0,0,1,1,scale);
+        drawMesh(this.X,D.sea,m,D.tint);
+        M.set(m,0,-2,-bridge.b-40+150*scale,Math.PI,0,0,1,1,scale);
+        drawMesh(this.X,D.sea,m,D.tint);
+      }
       gl.uniform4f(wave,0,0,0,0);
     }
     if (dMin < world.L.market.b) this.drawSections(D,world,dMin,dMax);
@@ -7251,7 +7507,7 @@ class Game {
 
   drawDistrictSigns(world,dMin,dMax) {
     const gl = this.X.gl, signs = this.districts.signs;
-    for (const {i,d} of world.L.gates) {
+    for (const {i,d} of world.L.labels) {
       if (d < dMin || d > dMax || !world.chunks.has(Math.floor(d/CH))) continue;
       if (!this.districtTexture) this.districtTexture = makeTexture(this.X,this.districtSigns());
       gl.bindTexture(gl.TEXTURE_2D,this.districtTexture);
@@ -7321,7 +7577,7 @@ class Game {
     const near = clamp((15-Math.abs(focus-pose.d))/10, 0, 1);
     pose.yaw = -side*Math.PI*.5*(1 + (q.stand ? 0 : dir));
     if (q.stand && !calm) pose.yaw -= side*near*clamp((focus-pose.d)*.09,-.42,.42);
-    pose.rain = this.world.rain && q.t%3 !== 2;
+    pose.rain = this.world.rain && q.t%3 !== 2 && !this.underRoof(pose.d);
     pose.wave = !calm && !pose.rain && q.stand && (q.t & 1) ? near : 0;
     pose.step = (travel/1.24 + q.ph) % 1;
     pose.strength = calm || q.stand ? 0 : Math.abs(dir);
@@ -7474,6 +7730,9 @@ class Game {
     const spd = r && !r.done ? r.v : 0;
     const fov = this.cameraMatrix(asp);
     const shift = this.lens || 0;
+    const tunnel=Wd.L.tunnel;
+    const roof=clamp(Math.min(-c.z-tunnel.a+7,tunnel.b+c.z+3)/7,0,1);
+    if (roof>0) tod={...tod,lampC:tod.lampC.map(v=>v+.62*roof)};
     const lampOn = tod.lampC[0] > 0;
     let lx = 0, ly = -50, lz = 0;
     if (lampOn) {
@@ -7544,6 +7803,7 @@ class Game {
       foodsVis.push(it);
     }
     this.prepareDistricts();
+    this.putLandmarks(put,dMin,dMax);
     this.putDistrictProps(put,camD,dMin,dMax);
     this.putFoliage(put, camD, dMin, dMax);
     this.putPedestrians(put, camD, dMin, dMax);
@@ -7612,7 +7872,8 @@ class Game {
     useProg(X, X.lit, F, tod);
     // Kıyıdan bakıldığında karşı yakadaki yüksek binaları pus içinde tut.
     const coast = Wd.L.coast;
-    const bay = clamp((coast.b+65-camD)/55,0,1);
+    const span=Wd.L.bridge;
+    const bay = clamp(Math.max((coast.b+65-camD)/55, Math.min(camD-span.a+35,span.b+35-camD)/35),0,1);
     gl.uniform2f(X.lit.u.uFogR, 140-55*bay, 560-168*bay);
     M.set(mt.sky, c.x, -38*bay, c.z);
     drawMesh(X, Wd.sky, mt.sky);
@@ -7975,6 +8236,70 @@ class Game {
     g.restore();
   }
 
+  drawLandmarks2d(w,h,rw,originY,ppm) {
+    const g=this.g2, L=this.world.L, margin=(w-rw)/2;
+    const from=(originY-h)/ppm, to=originY/ppm, Y=d=>originY-d*ppm;
+    if (margin<12 || from>L.center.b || to<L.tunnel.a-5) return;
+    g.save();
+    g.beginPath(); g.rect(0,0,margin,h); g.rect(w-margin,0,margin,h); g.clip();
+    for (const sign of [1,-1]) {
+      g.save();
+      if (sign<0) { g.translate(w,0); g.scale(-1,1); }
+      const rect = (x,y,width,height,c) => { g.fillStyle=c; g.fillRect(x,y,width,height); };
+      const m=margin, {tunnel:t,bridge:b,center:c}=L;
+      if (from<t.b && to>t.a) {
+        rect(0,Y(t.b),m,(t.b-t.a)*ppm,'#1c283e');
+        rect(m*.85,Y(t.b),2,(t.b-t.a)*ppm,'#28e1d2');
+        for (let d=t.a; d+3<t.b; d+=5) {
+          const y=Y(d+1.5);
+          rect(m*.66,y-ppm,3,ppm*2,'#fff1cb');
+          g.strokeStyle='#ffbb52'; g.lineWidth=3;
+          g.beginPath(); g.moveTo(m*.13,y+6); g.lineTo(m*.34,y-4); g.lineTo(m*.55,y+6); g.stroke();
+        }
+      }
+      if (from<b.b && to>b.a) {
+        rect(0,Y(b.b),m,(b.b-b.a)*ppm,'#12638e');
+        rect(m*.78,Y(b.b),m*.22,(b.b-b.a)*ppm,'#42526b');
+        rect(m*.77,Y(b.b),3,(b.b-b.a)*ppm,'#ff6138');
+        const start=b.a+7, end=b.b-7;
+        for (let d=start; d<=end; d+=3) {
+          const x=m*(.59-1.52*((d-start)/(end-start)-.5)**2);
+          rect(m*.06,Y(d)+8,m*.19,2,'#399cbb');
+          rect(x,Y(d),m*.79-x,2,'#ffd788');
+        }
+        g.beginPath(); g.moveTo(m*.21,Y(start));
+        g.quadraticCurveTo(m*.97,Y((start+end)/2),m*.21,Y(end));
+        g.strokeStyle='#ff703e'; g.lineWidth=4; g.stroke();
+        for (const d of [start,end]) rect(m*.12,Y(d)-5,m*.7,10,'#ec4733');
+      }
+      if (from<c.b && to>c.a) {
+        for (let d=c.a; d<c.b-5; d+=6) {
+          if (L.cross.some(v=>Math.abs(v-d-2.5)<12)) continue;
+          rect(0,Y(d+5),m*.71,5*ppm,'#184666');
+          for (let i=0; i<3; i++) rect(m*.07,Y(d+i*1.4+1.45),m*.58,.55*ppm,i===1?'#ffdb81':'#64adc9');
+        }
+        if (sign<0) {
+          const r=Math.min(31,m*.4);
+          rect(0,Y(974),m,48*ppm,'#d8b484');
+          g.translate(m/2,Y(c.clock));
+          g.beginPath(); g.arc(0,0,r,0,Math.PI*2); g.fillStyle='#fff4c3'; g.fill();
+          g.strokeStyle='#153849'; g.lineWidth=3; g.stroke();
+          g.beginPath(); g.moveTo(-r*.46,-r*.28); g.lineTo(0,0); g.lineTo(r*.63,-r*.4); g.stroke();
+        }
+      }
+      g.restore();
+    }
+    for (const {d,i} of L.markers) {
+      if (d<from-5 || d>to+5) continue;
+      const sheet=this.districtArt || (this.districtArt=this.districtSigns());
+      g.save(); g.translate(margin/2,Y(d));
+      if (margin<94) g.rotate(-Math.PI/2);
+      g.drawImage(sheet,0,i*128,512,128,-36,-9,72,18);
+      g.restore();
+    }
+    g.restore();
+  }
+
   drawDistricts2d(w,h,rw,originY,ppm) {
     const g = this.g2, L = this.world.L, margin = (w-rw)/2;
     const from = (originY-h)/ppm, to = originY/ppm, Y = d => originY-d*ppm;
@@ -8081,6 +8406,7 @@ class Game {
     this.drawStreet2d(w, h, rw, py + base * ppm, ppm);
     this.drawFronts2d(w, h, rw, py + base * ppm, ppm);
     this.drawDistricts2d(w, h, rw, py + base * ppm, ppm);
+    this.drawLandmarks2d(w,h,rw,py+base*ppm,ppm);
     this.drawSidewalk2d(w, h, rw, py + base * ppm, ppm);
     g.textAlign = 'center'; g.textBaseline = 'middle';
     const EM = { cone: '🔶', barrier: '🚧', car: '🚗', van: '🚐', bus: '🚌', puddle: '💧', ramp: '⛰️', pad: '⚡' };
