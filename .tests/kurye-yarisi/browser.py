@@ -70,7 +70,12 @@ def control_layouts(page):
                         a.bottom + 8 <= b.top || a.top >= b.bottom + 8;
                     const fits = [...game.el.wrap.querySelectorAll('.meter,.ky-charge,.ky-route,.r1')]
                         .every(e => e.scrollWidth <= e.clientWidth + 1);
-                    return fits && controls.length === 3 && meter.width > 0 && controls.every((a,i) =>
+                    const probe = Object.create(game);
+                    let bikeY;
+                    probe.drawBike2d = (r,x,y) => { if (r === game.me) bikeY = y; };
+                    probe.draw2d();
+                    const clear = bikeY + 22 <= Math.min(meter.top, ...controls.map(b => b.top));
+                    return clear && fits && controls.length === 3 && meter.width > 0 && controls.every((a,i) =>
                         a.width >= 48 && a.height >= 48 && a.left >= 0 && a.right <= innerWidth &&
                         a.bottom <= innerHeight && a.top >= 0 && separate(a,meter) &&
                         controls.every((b,j) => i === j || separate(a,b)));
@@ -222,11 +227,13 @@ def run(browser):
     page.wait_for_function("games['kurye-yarisi']._dbg().G.me.air")
     camera_test = Path(__file__).with_name('camera.js').read_text()
     lean_test = Path(__file__).with_name('lean.js').read_text()
+    motorcycle_test = Path(__file__).with_name('motorcycle.js').read_text()
     for reduced in [False, True]:
         page.emulate_media(reduced_motion='reduce' if reduced else 'no-preference')
         assert page.evaluate(camera_test, reduced) == 8
         assert page.evaluate(lean_test, reduced)
-    print('OK camera, 8 viewports, lane changes and rivals at both motion preferences')
+        assert page.evaluate(motorcycle_test)
+    print('OK camera, 8 viewports, motorcycles, lights and lane changes at both motion preferences')
     race_hud(page)
     close_game(page, 'kurye-yarisi')
     assert not errors, errors

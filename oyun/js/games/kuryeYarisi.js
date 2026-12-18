@@ -6108,11 +6108,85 @@ class Game {
     return [na, nb];
   }
 
+  // Kurye'ye özgü parçalar. Tüm yakın motorlar aynı üç tamponu kullanır.
+  buildBikeKit() {
+    const body = new MB(), brake = new MB(), signal = new MB();
+    const carbon = C('#19212d', -0.42), glass = C('#30121f', -0.8);
+    const silver = C('#c4d4dd', -0.74), gold = C('#ffad27', -0.45);
+    const red = C('#ff2139', 1), white = C('#ddfaff', 1), amber = C('#ffad0b', 1);
+
+    // Şerit profili [x, y, z, yükseklik]. Kalın olanlarda alt ve üst yüzü gövdeye kapat.
+    const strip = (mesh, profile, col, depth = 0) => {
+      const center = [0, 0.75, 0];
+      const point = ([x, y, z, h], top, dz) => [x, y + (top ? h : 0), z + dz];
+      for (let i = 1; i < profile.length; i++) {
+        const a = profile[i - 1], b = profile[i];
+        const lo = point(a, false, 0), hi = point(a, true, 0);
+        const endLo = point(b, false, 0), endHi = point(b, true, 0);
+        mesh.quad(lo, endLo, endHi, hi, col, center);
+        if (depth) {
+          mesh.quad(hi, endHi, point(b, true, depth), point(a, true, depth), carbon, center);
+          mesh.quad(lo, endLo, point(b, false, depth), point(a, false, depth), carbon, center);
+          if (i === profile.length - 1) mesh.quad(endLo, endHi, point(b, true, depth), point(b, false, depth), carbon, center);
+        }
+      }
+    };
+    for (const side of [-1, 1]) {
+      body.push().T(0, 0, 0, 0, 0, 0, side, 1, 1);
+      brake.push().T(0, 0, 0, 0, 0, 0, side, 1, 1);
+      // Arka stop: koyu cam üzerinde iki yana dönen kırmızı şeritler ve ayrı fren bölmesi.
+      strip(body, [[0,.682,1.03,.123],[.08,.693,1.022,.116],[.152,.725,.981,.091],[.201,.765,.837,.042]], glass, -.096);
+      strip(body, [[0,.708,1.035,.026],[.08,.72,1.027,.028],[.152,.754,.986,.03],[.2,.781,.845,.012]], red);
+      strip(body, [[0,.784,1.035,.009],[.08,.789,1.027,.009],[.152,.795,.986,.01],[.2,.799,.845,.004]], red);
+      strip(brake, [[0,.743,1.037,.032],[.08,.756,1.029,.026],[.132,.781,1.001,.008]], C('#ff6456', 1));
+      // Sinyal yuvası ve plaka bağlantısı
+      strip(body, [[.084,.649,.986,.043],[.191,.677,.945,.05],[.218,.694,.915,.031]], carbon, -.041);
+      strip(body, [[.106,.663,.981,.022],[.188,.688,.952,.029],[.208,.7,.93,.016]], C('#b45411', -0.5));
+      limb(body, [.055,.68,.947], [.135,.685,.943], [.014,.013], carbon, 6, null, 1);
+      limb(body, [.085,.69,.952], [.069,.56,.976], [.014,.012], silver, 6, null, 1);
+
+      // Ön farın altındaki gündüz ışıkları ve kaportanın çift hava girişi
+      strip(body, [[0,.844,-.681,.039],[.118,.874,-.67,.048],[.217,.908,-.632,.06],[.259,.945,-.585,.032]], carbon, .079);
+      strip(body, [[0,.857,-.687,.014],[.118,.89,-.676,.019],[.217,.932,-.638,.022],[.251,.953,-.597,.012]], white);
+      strip(body, [[.096,.644,-.659,.064],[.16,.704,-.654,.066],[.226,.805,-.624,.028]], carbon, .034);
+      strip(body, [[.105,.659,-.665,.009],[.16,.715,-.66,.011],[.218,.805,-.634,.007]], silver);
+      // Yan kaporta, koruma rayı ve helezon yaylı arka amortisör.
+      strip(body, [[.223,.502,.145,.082],[.235,.57,.316,.097],[.215,.656,.568,.086],[.172,.753,.79,.024]], carbon);
+      strip(body, [[.227,.564,.15,.013],[.24,.632,.316,.024],[.22,.713,.568,.017],[.177,.768,.788,.005]], silver);
+      tubePath(body, [[.182,.243,-.427],[.209,.252,-.338],[.211,.252,-.015],[.191,.282,.082]], .013, silver);
+      limb(body, [.145,.29,.6], [.159,.568,.488], [.022,.016], silver, 7, null, 1);
+      const spring = [];
+      for (let i = 0; i <= 32; i++) {
+        const t = i / 32, a = t * 8 * Math.PI;
+        spring.push([.15 + .032 * Math.cos(a), .377 + t * .18, .565 - t * .071 + .032 * Math.sin(a)]);
+      }
+      tubePath(body, spring, .008, gold, 4);
+      body.pop();
+      brake.pop();
+    }
+    // Aynı sinyal modeli sola geçişte X ekseninde çevrilir.
+    strip(signal, [[.106,.663,.986,.022],[.188,.688,.957,.029],[.208,.7,.935,.016]], amber);
+    strip(signal, [[.164,.932,-.665,.021],[.218,.959,-.64,.023],[.25,.969,-.602,.012]], amber);
+    return { body: body.build(this.X), brake: brake.build(this.X), signal: signal.build(this.X) };
+  }
+
+  putBikeKit(put, mm, pose) {
+    const kit = this.bikeKit || (this.bikeKit = this.buildBikeKit());
+    put(mm, kit.body, ONE3, 1, 1, false);
+    if (pose.braking) put(mm, kit.brake, ONE3, 1, 1, false);
+    if (pose.signal) {
+      const mt = this.mats;
+      M.set(mt.b, 0, 0, 0, 0, 0, 0, pose.signal, 1, 1);
+      M.mul(mt.c, mm, mt.b);
+      put(mt.c, kit.signal, ONE3, 1, 1, false);
+    }
+  }
+
   // Yalnızca çizim için. Yeni yarışçı nesnesi önceki yarışın yatışını devralmaz.
   bikePose(rider) {
     let p = this.bikePoses.get(rider);
     if (!p) {
-      p = { turn: 0, bank: 0, yaw: 0, roll: 0, steer: 0 };
+      p = { turn: 0, bank: 0, yaw: 0, roll: 0, steer: 0, signal: 0, signalT: 0, braking: false };
       this.bikePoses.set(rider, p);
     }
     return p;
@@ -6126,6 +6200,15 @@ class Game {
     const idle = this.view?.phase !== 'race' || (mine ? rider.done || this.spin > 0 : rider.f != null || rider.spin > 0);
     // -Z yönünde ilerlerken sağa dönüş negatif açı. Hedef değil, gerçek yan hareket ölçülür.
     const lateral = clamp((prevX - rider.x) * 0.15 / (KY.LANE_W * dt), -1, 1);
+    // Tek, sürekli sinyal. Rakiplerin küçük konum düzeltmeleri sinyali yakmasın.
+    p.braking = mine ? rider.stun > 0 || this.spin > 0 || rider.done : rider.spin > 0 || rider.f != null;
+    if (!idle && !p.braking && Math.abs(lateral) > 0.2) {
+      p.signal = -Math.sign(lateral);
+      p.signalT = 0.24;
+    } else {
+      p.signalT = idle || p.braking ? 0 : Math.max(0, p.signalT - dt);
+      if (!p.signalT) p.signal = 0;
+    }
     const ground = rider.y > 0 || rider.air ? 0.24 : 1;
     const weight = 0.72 + 0.28 * clamp(speed / KY.VMAX, 0, 1);
     const target = idle ? 0 : lateral * weight * ground;
@@ -6479,6 +6562,7 @@ class Game {
       s.m = mm;
       const far = !s.me && Math.abs(s.d - camD) > 20;
       put(mm, this.res.scooter(s.ci, far, stopped));
+      if (!far) this.putBikeKit(put, mm, s.pose);
       // tekerlekler gidilen yola göre döner (r = 0.27 m)
       const wa = -((s.d / 0.27) % (Math.PI * 2));
       M.set(mt.b, 0, 0.27, -0.7, s.pose.steer, wa); M.mul(mt.c, mm, mt.b); put(mt.c, this.res.wheel(true, far));
@@ -6590,20 +6674,69 @@ class Game {
     postFX(X, W, H, Object.assign(tod.night > 0.6 ? { bloom: 0.9, th: 0.6, white: 0.25, sat: 1.1, con: 0.12, vig: 0.7 } : tod.night > 0.2 ? { bloom: 0.62, th: 0.72, white: 0.3, sat: 1.1, con: 0.14, vig: 0.6 } : { bloom: 0.4, th: 0.84, white: 0.22, sat: 1.08, con: 0.14, vig: 0.5 }, { rad: [0.5, 0.42, this.radK] }));
   }
 
+  // WebGL olmayan cihazlarda da ön teker yukarı bakar, renk sürücüyü belirtir.
+  drawBike2d(rider, x, y, ci) {
+    const g = this.g2, pose = this.bikePose(rider), mine = rider === this.me;
+    const paint = pcol(ci), ink = '#101523', size = mine ? 1 : 0.78;
+    if (!this.bikePaths) {
+      this.bikePaths = {
+        shell: new Path2D('M-8 15L-9 8L-7 1L-10 -10Q0 -21 10 -10L7 1L9 8L8 15L0 18Z'),
+        bars: new Path2D('M-13 -10L0 -6L13 -10'),
+        lamp: new Path2D('M-6 -11Q0 -17 6 -11L0 -9Z'),
+        visor: new Path2D('M-6 -4Q0 -12 6 -4L5 -1Q0 -4 -5 -1Z'),
+        tail: new Path2D('M-7 14L0 16L7 14'),
+      };
+    }
+    const v = this.bikePaths;
+    g.save();
+    g.translate(x, y);
+    g.scale(size, size);
+    g.fillStyle = '#070a1566';
+    g.beginPath(); g.ellipse(1, 3, 12, 19, -pose.roll, 0, 2 * Math.PI); g.fill();
+    g.translate(0, -rider.y * 8);
+    g.rotate(-pose.roll);
+    g.lineJoin = g.lineCap = 'round';
+    g.fillStyle = g.strokeStyle = ink;
+    g.fillRect(-3, -19, 6, 40);
+    g.lineWidth = 4; g.stroke(v.bars);
+    g.lineWidth = 3; g.stroke(v.shell);
+    g.fillStyle = paint; g.fill(v.shell);
+    g.fillStyle = '#e0faff'; g.fill(v.lamp);
+    g.fillStyle = ink;
+    g.fillRect(-9, 4, 18, 10);
+    g.fillStyle = this.brand.boxHex;
+    g.fillRect(-7, 6, 14, 6);
+    g.fillStyle = '#ffffffa6'; g.fillRect(-6, 6, 12, 1);
+    g.beginPath(); g.arc(0, -2, 7, 0, 2 * Math.PI);
+    g.lineWidth = 2; g.strokeStyle = mine ? '#fff' : ink; g.stroke();
+    g.fillStyle = paint; g.fill();
+    g.fillStyle = ink; g.fill(v.visor);
+    g.strokeStyle = pose.braking ? '#ff9883' : '#fa183c';
+    g.lineWidth = pose.braking ? 4 : 2; g.stroke(v.tail);
+    if (pose.signal) {
+      g.fillStyle = '#ffb515';
+      g.fillRect(pose.signal * 11 - 2, 10, 4, 5);
+    }
+    g.restore();
+  }
+
   // WebGL yoksa: üstten görünüm
   draw2d() {
     const g = this.g2;
     const cv = this.el.cv;
     const w = this.el.wrap.clientWidth || 1, h = this.el.wrap.clientHeight || 1;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+      cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+    }
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.fillStyle = '#5c8f4a'; g.fillRect(0, 0, w, h);
     const rw = Math.min(w * 0.86, 360), x0 = (w - rw) / 2, lw = rw / 3;
     g.fillStyle = '#2b2e36'; g.fillRect(x0, 0, rw, h);
     const r = this.me;
     const base = r ? r.d : (this.ghosts.size ? Math.max(...[...this.ghosts.values()].map((q) => q.d)) : 0);
-    const py = h * 0.78, ppm = 9;
+    // Dış şeritlerde de arka teker, sinyal ve stop düğmelerin üstünde kalsın.
+    const py = Math.min(h * 0.78, (this.el.ctl.offsetTop || h) - 28, (this.el.meter.offsetTop || h) - 28), ppm = 9;
     const Y = (d) => py - (d - base) * ppm;
     const X2 = (x) => x0 + rw / 2 + (x / KY.LANE_W) * lw;
     g.fillStyle = '#eee';
@@ -6614,15 +6747,11 @@ class Game {
     this.track.obs.forEach((o) => { const y = Y(o.z); if (y < -40 || y > h + 40 || this.knock.has(o.id)) return; g.fillText(EM[o.k] || '■', X2(o.x), y); });
     g.font = '20px system-ui';
     this.track.items.forEach((it) => { if (r && r.got.has(it.id)) return; const y = Y(it.z); if (y < -30 || y > h + 30) return; g.fillText(FOOD_EMOJI[this.food[it.id % this.food.length]], X2(it.x), y); });
-    this.ghosts.forEach((q) => { const y = Y(q.d); if (y < -30 || y > h + 30) return; g.fillStyle = pcol(q.c); g.beginPath(); g.arc(X2(q.x), y, 11, 0, 7); g.fill(); });
-    if (r) {
-      g.save();
-      g.translate(X2(r.x), py - r.y * 8);
-      g.rotate(-this.bikePose(r).roll);
-      g.font = '34px system-ui';
-      g.fillText('🛵', 0, 0);
-      g.restore();
-    }
+    this.ghosts.forEach((q) => {
+      const y = Y(q.d);
+      if (y >= -30 && y <= h + 60) this.drawBike2d(q, X2(q.x), y, q.c);
+    });
+    if (r) this.drawBike2d(r, X2(r.x), py, this.myServer?.c ?? 0);
   }
 
   /* ---------- HUD ---------- */
@@ -6832,6 +6961,7 @@ class Game {
 
   restore() {
     try {
+      this.bikeKit = null;
       this.X = makeGL(this.el.cv);
       this.res = new Res(this.X, this.brand).kurye();
       this.lost = false;
@@ -6852,6 +6982,7 @@ class Game {
     window.removeEventListener('keydown', this.onKey);
     try {
       if (this.X && !this.X.gl.isContextLost()) {
+        if (this.bikeKit) Object.values(this.bikeKit).forEach((m) => freeMesh(this.X, m));
         this.world?.dispose?.();
         this.res?.dispose();
         this.X.gl.getExtension('WEBGL_lose_context')?.loseContext();
