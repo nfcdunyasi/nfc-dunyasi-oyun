@@ -121,3 +121,37 @@ test("Tekrardan çıkmak yalnız sunucunun izin verdiği tek kişilik maçta san
   g.skipReplay();
   assert.equal(sent.length, 1);
 });
+
+test("Topu örten oyuncuyu iki kamera yönünde tanır, boşta ve yüksekte işaret göstermez", () => {
+  for (const side of [1, -1]) {
+    const g = field();
+    g.cam = { ex: 0, ey: 11, ez: side * 17 };
+    g.ball = { x: 0, y: 0.17, z: 0 };
+    g.ents = [{ rx: 0, rz: -side }];
+    assert.equal(g.ballObscured(), false);
+    g.ents[0].rz = side;
+    assert.equal(g.ballObscured(), true);
+    g.ents[0].rx = 0.85;
+    assert.equal(g.ballObscured(), false);
+    g.ents.push({ rx: -0.7, rz: 0 });
+    assert.equal(g.ballObscured(), true);
+    g.ball.y = 2.3;
+    assert.equal(g.ballObscured(), false);
+  }
+});
+
+test("Top yakın çizgiye hızla gelirken radar üstünde kalır", () => {
+  for (const side of [1, -1]) for (const [vw, vh, height] of [[844,390,70],[568,320,55]]) {
+    const g = Object.assign(field(), { vw, vh, cam: { side }, ball: { x: 0, y: 0.17, z: 0 } });
+    g.seg.own = -1;
+    for (let i = 0; i <= 20; i++) {
+      g.ball.z = i * 0.6 * side;
+      g.stepCam(1 / 30);
+      const c = g.cam, cs = (c.ez - c.tz) * side / c.d, sn = (c.ey - c.ly) / c.d;
+      const v = side * (g.ball.z - c.tz), h = g.ball.y - c.ly;
+      const span = (c.d - cs * v - sn * h) * Math.tan(c.fov / 2);
+      const y = vh * (1 - (cs * h - sn * v) / span) / 2;
+      assert.ok(y < vh - height - 10, String(y));
+    }
+  }
+});

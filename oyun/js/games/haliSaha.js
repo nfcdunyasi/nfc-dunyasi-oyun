@@ -1522,6 +1522,8 @@ const STYLE_HS = `
 #ky.hs.lefty .ab{transform:scaleX(-1)}
 #ky.hs.lefty .ab.on{transform:scale(-.94,.94)}
 #ky.hs.lefty .joyh{left:auto;right:calc(env(safe-area-inset-right,0px) + 46px)}
+#ky.hs .ball-focus{position:absolute;top:0;left:0;width:18px;height:18px;box-sizing:border-box;pointer-events:none;border:1.5px solid #fffde2;border-radius:50%;box-shadow:0 0 2px 1px #041c2aac,inset 0 0 2px #041c2a88;opacity:0;transition:opacity 90ms linear}
+#ky.hs.playbreak .ball-focus,#ky.hs.rpl .ball-focus{display:none}
 #ky.hs .edge{position:absolute;pointer-events:none;display:none;background:#ffda5a;color:#101728;border:1px solid #101728;border-radius:12px;padding:2px 6px;font-size:10px;font-weight:900;align-items:center;gap:4px}
 #ky.hs .edge i{font-size:14px;line-height:1}
 #ky.hs .gmsg{top:auto;bottom:calc(env(safe-area-inset-bottom,0px) + 104px);transition:bottom .45s ease}
@@ -2972,6 +2974,7 @@ class Game {
     w.className = 'hs';
     w.innerHTML = `
       <canvas aria-label="Halı Saha 3D sahnesi"></canvas>
+      <div class="ball-focus" aria-hidden="true"></div>
       <div class="lbls"></div><div class="fx"></div><div class="vig"></div>
       <div class="hud"><div class="r1"><div class="sp"></div>
         <button class="ib tune-live" aria-label="Kontroller">⚙</button>
@@ -3026,7 +3029,7 @@ class Game {
     const q = (s) => w.querySelector(s);
     this.el = {
       edge: q('.edge'), settings: q('.hs-controls'), passRing: q('.s .pw'),
-      wrap: w, cv: q('canvas'), lbls: q('.lbls'), fx: q('.fx'), vig: q('.vig'), hud: q('.hud'), ex: q('.ex'), sb: q('.sb'), s0: q('.sc.s0'), s1: q('.sc.s1'), clk: q('.clk'),
+      wrap: w, cv: q('canvas'), focus: q('.ball-focus'), lbls: q('.lbls'), fx: q('.fx'), vig: q('.vig'), hud: q('.hud'), ex: q('.ex'), sb: q('.sb'), s0: q('.sc.s0'), s1: q('.sc.s1'), clk: q('.clk'),
       t0: q('.tn.t0'), t1: q('.tn.t1'), tip: q('.tip2'), radar: q('.radar'), ctlL: q('.ctlL'), joy: q('.joy'), knob: q('.joy i'), joyh: q('.joyh'), btns: q('.btns'),
       pb: q('.ab.p'), sbt: q('.ab.s'), tbt: q('.ab.t'), ubt: q('.ab.u'), gfx: q('.gfx'), pw: q('.ab.p .pw'), zn: q('.ab.p .zn'), ptag: q('.ptag'), gmsg: q('.gmsg'), intro: q('.intro'), lt2: q('.lt2'), msg: q('.headline'), replayName: q('.rpb b'), progress: q('.rpb i'), nextKO: q('.next-ko'), toastk: q('.event-text'), panel: q('.panel'),
     };
@@ -5401,16 +5404,25 @@ Object.assign(Game.prototype, {
     if (!c.init) { c.tx = tx; c.tz = tz; c.d = want; c.init = true; }
     const k = 1 - Math.exp(-dt * (4 + wide * 1.5));
     c.tx += (tx - c.tx) * k; c.tz += (tz - c.tz) * k;
-    let minimum = 0;
+    let minimum = 0, radarMin = 0;
     if (pl && !debug && v0.sub !== 'goal' && v0.sub !== 'pen') {
       // Kamera uzayında bir noktanın yatay ve düşey sınırlar için gerektirdiği mesafe.
       const tan = Math.tan(c.fov / 2);
       const top = 2 * (pad + 20) / this.vh - 1;
-      const bottom = narrow ? 0.62 : clamp(1 - 2 * (this.vh <= 360 ? 70 : 86) / this.vh, 0.43, 0.62);
+      // Radarın güvenli alan payını yalnızca ekran boyutu değiştiğinde oku.
+      const radar = this.el?.radar;
+      if (radar && (c.rw !== this.vw || c.rh !== this.vh) && radar.offsetHeight) {
+        c.rw = this.vw; c.rh = this.vh;
+        c.radarDepth = this.vh - radar.offsetTop;
+      }
+      const reserved = c.radarDepth || (this.vh <= 360 || this.vw <= 720 ? 65 : 80);
+      const bottom = narrow ? 0.62 : clamp(1 - 2 * (reserved + 8) / this.vh, 0.38, 0.62);
       const fit = (x, y, z) => {
         const u = s * (x - c.tx), v = s * (z - c.tz), h = y - ly;
         const up = cs * h - sn * v;
         const depth = cs * v + sn * h;
+        // Hızlı pasta yumuşatma, topu mini haritanın altına taşımasın.
+        if (!narrow && up < 0) radarMin = Math.max(radarMin, depth - up / (tan * bottom));
         // Tuşların üstündeki boş alanda eski genişliği koru. Radarın üstünde pay bırak.
         const rise = up / (Math.max(1, Math.max(want, c.d) - depth) * tan);
         const risk = clamp(1 + (top - rise) / 0.26, 0, 1);
@@ -5422,7 +5434,7 @@ Object.assign(Game.prototype, {
     }
     c.d += (want - c.d) * (1 - Math.exp(-dt * (want > c.d ? 7 : 1.8)));
     // Hareketli hedef kenara ulaşmadan son güvenlik payını kullan.
-    c.d = Math.max(c.d, minimum * 0.93);
+    c.d = Math.max(c.d, minimum * 0.93, radarMin);
     c.ex = c.lx = c.tx;
     c.ly = ly; c.ey = ly + c.d * sn;
     c.lz = c.tz; c.ez = c.tz + s * c.d * cs;
@@ -5658,7 +5670,15 @@ Object.assign(Game.prototype, {
         }
       });
     }
-    { const B = this.ball, hk = clamp(1 - (B.y - BR) / 3, 0.25, 1); M.set(m, B.x, 0.014, B.z, 0, 0, 0, 0.34 * (1.4 - hk * 0.4), 1, 0.34 * (1.4 - hk * 0.4)); drawMesh(X, this.res.shadow, m, ONE3, 0.6 * hk); M.set(m, B.x, 0.016, B.z, 0, 0, 0, 0.62, 1, 0.62); drawMesh(X, W.disk, m, [1, 1, 0.85], 0.16 * hk); }
+    // Top yükseldikçe temas gölgesi genişleyip yumuşar.
+    {
+      const B = this.ball, close = clamp(1 - (B.y - BR) / 3, 0, 1);
+      const radius = 0.56 - 0.17 * close;
+      M.set(m, B.x, 0.014, B.z, 0, 0, 0, radius, 1, radius);
+      drawMesh(X, this.res.shadow, m, ONE3, 0.24 + 0.54 * close);
+      M.set(m, B.x, 0.016, B.z, 0, 0, 0, 0.6, 1, 0.6);
+      drawMesh(X, W.disk, m, [1, 1, 0.85], 0.13 * close);
+    }
     // oyuncu halkaları: insanlar takım renginde; sen parlak ve büyük
     if (!this.rpOn) this.ents.forEach((e, i) => {
       if (e.rx === undefined || e.kp) return;
@@ -5971,7 +5991,43 @@ Object.assign(Game.prototype, {
     g.fillStyle = '#fff'; g.strokeStyle = '#111'; g.lineWidth = 1.5;
     g.beginPath(); g.arc(X2(B.x), Y2(B.z), 4, 0, TAU); g.fill(); g.stroke();
   },
+  // Kamerayla top arasındaki görüş çizgisini saha düzleminde oyuncularla karşılaştır.
+  ballObscured() {
+    const b = this.ball, c = this.cam;
+    if (b.y > 2.1) return false;
+    const dx = c.ex - b.x, dz = c.ez - b.z;
+    const len2 = dx * dx + dz * dz;
+    if (len2 < 0.01) return false;
+    let near = 0;
+    for (const e of this.ents) {
+      if (e.rx == null) continue;
+      const x = e.rx - b.x, z = e.rz - b.z;
+      if (b.y < 1.25 && x * x + z * z < 1.45 * 1.45 && ++near >= 2) return true;
+      const u = (x * dx + z * dz) / len2;
+      if (u <= 0 || u >= 1 || b.y + (c.ey - b.y) * u > 1.9) continue;
+      const ox = x - u * dx, oz = z - u * dz;
+      if (ox * ox + oz * oz < 0.34 * 0.34) return true;
+    }
+    return false;
+  },
+  ballFocus() {
+    const el = this.el.focus, b = this.ball;
+    const live = this.X && this.view?.phase === 'play' && this.view.sub === 'live' && !this.rpOn;
+    const y = Math.max(BR * 1.22, b.y);
+    const p = live && this.ballObscured() && this.project(b.x, y, b.z);
+    if (!p) {
+      if (this.focusOn) { el.style.opacity = '0'; this.focusOn = false; }
+      return;
+    }
+    // Projeksiyondaki top çapı ekran çözünürlüğüne ve zoom düzeyine göre değişir.
+    const m = this.mats.VP;
+    const depth = m[3] * b.x + m[7] * y + m[11] * b.z + m[15];
+    const size = clamp(BR * 1.22 * this.vh / (depth * Math.tan(this.fov / 2)) + 6, 14, 30);
+    el.style.transform = 'translate3d(' + (p[0] - 9) + 'px,' + (p[1] - 9) + 'px,0) scale(' + size / 18 + ')';
+    if (!this.focusOn) { this.focusOn = true; el.style.opacity = '0.94'; }
+  },
   labels() {
+    this.ballFocus();
     const v = this.view, edge = this.el.edge;
     let showEdge = false;
     if (this.X && this.playing() && !this.rpOn && (v.sub === 'live' || v.sub === 'fk' || v.sub === 'ko')) {
