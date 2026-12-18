@@ -5725,17 +5725,17 @@ class Game {
     }
     this.track = this.world.track;
     this.peds = this.sidewalkRoutes(this.world.L, seed || 1);
+    this.rainOn = !!this.world.rain;
+    this.drops = this.ripples = null;
+    this.spray = this.ltK = 0;
+    this.ltAt = this.thunderAt = null;
+    this.ltT = this.rainOn ? 7 + Math.random() * 6 : 0;
   }
 
   newRace(v) {
     this.seed = v.seed;
     this.tod = v.tod || 0;
     this.makeWorld(v.seed, this.tod);
-    // 2B şemsiyeleri gösterirken görünmeyen 3B yağmur damlalarını hesaplama.
-    this.rainOn = !!this.X && !!this.world?.rain;
-    this.drops = null;
-    this.ltT = 7 + Math.random() * 6;
-    this.ltK = 0;
     try { this.snd.amb(this.rainOn ? 'city+rain' : 'city', this.rainOn ? 0.85 : 0.7); } catch { /* yok say */ }
     const mine0 = v.racers?.find((x) => x.id === this.ctx.me);
     this.me = v.racing ? KY.runner(mine0?.l ?? 1, Math.min(0, mine0?.d ?? 0)) : null;
@@ -6090,13 +6090,35 @@ class Game {
   }
   /* ---------- yağmur (yalnız görsel): kameranın çevresinde düşen çizgiler, yolda sıçramalar, ara sıra şimşek ---------- */
   stepRain(dt) {
+    if (!this.world.rain || this.motionPref?.matches) {
+      this.ltK = this.spray = 0;
+      this.thunderAt = this.ltAt = this.drops = this.ripples = null;
+      return;
+    }
+    // Tek, yumuşak bir aydınlanma. Gök gürültüsü yarış saatiyle ilerler.
+    this.ltT -= dt;
+    if (this.ltT <= 0) {
+      this.ltT = 9 + Math.random() * 11;
+      this.ltAt = this.time;
+      this.ltPow = .3 + Math.random() * .25;
+      this.thunderAt = this.time + .5 + Math.random() * 1.3;
+    }
+    const t = (this.time - (this.ltAt ?? -99)) / .85;
+    this.ltK = t >= 0 && t < 1 ? this.ltPow * Math.sin(t * Math.PI) ** 2 : 0;
+    if (this.thunderAt != null && this.time >= this.thunderAt) {
+      this.thunderAt = null;
+      this.snd.fx('thunder', this.ltPow);
+    }
+    this.wind = 1.6 + .8 * Math.sin(this.time * .9) + .45 * Math.sin(this.time * 2.6);
+    if (!this.X) return;
+    this.tyreSpray(dt);
     const c = this.cam;
     const n = this.scale < 0.7 ? 200 : 340;
     if (!this.drops || this.drops.length !== n * 4) {
       this.drops = new Float32Array(n * 4);
       for (let i = 0; i < n; i++) this.respawnDrop(i, true);
     }
-    const D = this.drops, wind = 1.4;
+    const D = this.drops, wind = this.wind;
     const fwd = -c.tz >= -c.z ? -1 : 1;           // kamera -z'ye bakıyorsa ileri = -z
     for (let i = 0; i < n; i++) {
       const o = i * 4;
@@ -6104,22 +6126,70 @@ class Game {
       D[o] += wind * dt;
       const ahead = (D[o + 2] - c.z) * fwd;          // kameranın önündeki mesafe
       if (D[o + 1] < 0) {
-        if (!this.underRoof(-D[o+2]) && ahead > 2.5 && ahead < 20 && Math.abs(D[o] - c.x) < 5.5 && Math.random() < 0.4 && this.parts.length < 600)
-          this.parts.push({ x: D[o], y: 0.04, z: D[o + 2], vx: 0, vy: 1.1 + Math.random() * 0.8, vz: 0, life: 0.16, max: 0.16, s: 0.045 + Math.random() * 0.03, r: 0.8, g: 0.88, b: 1, add: true, grav: 9, drag: 0 });
+        if (ahead > 2.5 && ahead < 20 && Math.abs(D[o]) < 3.8)
+          this.rainImpact(D[o], -D[o+2]);
         this.respawnDrop(i, false);
       } else if (ahead < -1.5 || ahead > 40) this.respawnDrop(i, true);
     }
-    // şimşek: iki hızlı parlama, ardından gecikmeli gök gürültüsü
-    this.ltT -= dt;
-    if (this.ltT <= 0) {
-      this.ltT = 9 + Math.random() * 11;
-      this.ltAt = this.time;
-      const k = 0.5 + Math.random() * 0.5;
-      this.ltPow = k;
-      setTimeout(() => { if (!this.dead && this.rainOn) this.snd.fx('thunder', k); }, 500 + Math.random() * 1300);
+  }
+
+  tyreSpray(dt) {
+    const r = this.me;
+    if (!r || !this.started || r.done || r.air || r.y > .01 || r.v <= 6 ||
+        this.underRoof(r.d) || this.underRoof(r.d - 1.2)) {
+      this.spray = 0;
+      return;
     }
-    const tt = this.time - (this.ltAt ?? -99);
-    this.ltK = tt < 0.6 ? (this.ltPow || 1) * (Math.max(0, 1 - Math.abs(tt - 0.05) / 0.07) + 0.75 * Math.max(0, 1 - Math.abs(tt - 0.24) / 0.1) + 0.3 * Math.max(0, 1 - (tt - 0.28) / 0.3) * (tt > 0.28 ? 1 : 0)) : 0;
+    // Saniyedeki püskürtme sayısı kare hızından bağımsızdır.
+    const speed = clamp((r.v - 6) / 24, 0, 1);
+    this.spray += dt * speed * (this.scale < .7 ? 14 : 26);
+    if (this.spray < 1) return;
+    this.spray %= 1;
+    if (this.parts.length > 598) return;
+    for (let side = -1; side <= 1; side += 2) {
+      this.parts.push({ x:r.x + side*.1, y:.08, z:-r.d+.68,
+        vx:side*(1.1 + speed), vy:1.3 + speed, vz:1.6, life:.23, max:.23,
+        s:.045 + .035*speed, r:.46, g:.69, b:.9, add:true, puff:true, grav:12, drag:2 });
+    }
+  }
+
+  rainImpact(x, d) {
+    if (this.underRoof(d-.25) || this.underRoof(d+.25)) return;
+    if (!this.ripples) {
+      this.ripples = new Float32Array(16 * 3);
+      this.nextRipple = 0;
+    }
+    const i = this.nextRipple;
+    this.ripples[i] = x;
+    this.ripples[i+1] = d;
+    this.ripples[i+2] = this.time + .32;
+    this.nextRipple = (i + 3) % this.ripples.length;
+  }
+
+  // Halkalar çizgilerle aynı tampona yazılır, ek WebGL çizim çağrısı yok.
+  fillRipples(count) {
+    const R = this.ripples, A = this.pR;
+    if (!R) return count;
+    let o = count * 7;
+    for (let i = 0; i < R.length; i += 3) {
+      const k = (R[i+2] - this.time) / .32;
+      if (k <= 0 || k > 1.001) continue;
+      const radius = .24 - .18*k;
+      let ux = 1, uz = 0;
+      for (let j = 0; j < 8; j++) {
+        const vx = (ux - uz)*Math.SQRT1_2, vz = (ux + uz)*Math.SQRT1_2;
+        for (let v = 0; v < 6; v++) {
+          const corner = QIDX[v], size = corner < 2 ? radius : radius - .035;
+          const start = corner === 0 || corner === 3;
+          A[o++] = R[i] + (start ? ux : vx)*size;
+          A[o++] = .028;
+          A[o++] = -R[i+1] + (start ? uz : vz)*size;
+          A[o++] = .54; A[o++] = .81; A[o++] = 1; A[o++] = .46*k;
+        }
+        ux = vx; uz = vz;
+      }
+    }
+    return o / 7;
   }
   respawnDrop(i, anywhere) {
     const c = this.cam, D = this.drops, o = i * 4;
@@ -6133,10 +6203,10 @@ class Game {
   fillRain(V, spd) {
     const D = this.drops;
     if (!D) return 0;
-    const A = this.pR || (this.pR = new Float32Array(340 * 42));
+    const A = this.pR || (this.pR = new Float32Array((340 + 16 * 8) * 42));
     const c = this.cam;
-    const n = Math.min(D.length / 4, A.length / 42);
-    const night = 1;
+    const n = Math.min(D.length / 4, 340);
+    const fwd = c.tz > c.z ? 1 : -1;
     let o = 0, cnt = 0;
     for (let i = 0; i < n; i++) {
       const q = i * 4;
@@ -6144,11 +6214,11 @@ class Game {
       if (this.underRoof(-z)) continue;
       const dx = x - c.x, dy = y - c.y, dz = z - c.z;
       const dist = Math.hypot(dx, dy, dz);
-      if (dist < 1.4) continue;
+      if (dist < 1.4 || dz * fwd <= .5) continue;
       // göreli hız: yağmur aşağı (+rüzgâr), kamera ileri gidiyor → çizgi kameraya doğru eğilir
-      const vx = 1.4, vy = -(9.5 + D[q + 3]), vz = spd;
+      const vx = this.wind ?? 1.6, vy = -(9.5 + D[q + 3]), vz = -fwd * spd;
       const vl = Math.hypot(vx, vy, vz);
-      const L = 0.38 + spd * 0.012;
+      const L = .42 + D[q+3] * .055 + spd * .014;
       const tx = (vx / vl) * L, ty = (vy / vl) * L, tz = (vz / vl) * L;
       // kenar vektörü: çizgi yönü × bakış yönü
       let sx = ty * dz - tz * dy, sy = tz * dx - tx * dz, sz = tx * dy - ty * dx;
@@ -6156,8 +6226,10 @@ class Game {
       const w = 0.013 + dist * 0.001;
       sx = (sx / sl) * w; sy = (sy / sl) * w; sz = (sz / sl) * w;
       const fade = Math.min(1, (dist - 1.4) / 3) * Math.max(0, 1 - dist / 38);
-      const a = 0.4 * fade * night;
+      const lit = this.me && Math.abs(x - this.me.x) < 2 && y < 2.6 && -z > this.me.d && -z < this.me.d+12;
+      const a = (.56 + (lit ? .24 : 0) + .24 * this.ltK) * fade;
       const ax = x - tx, ay = y - ty, az = z - tz;      // (x,y,z) = alt uç (parlak), a = üst kuyruk
+      if (this.underRoof(-az)) continue;
       const C = this.rc || (this.rc = new Float32Array(16));
       C[0] = ax - sx; C[1] = ay - sy; C[2] = az - sz; C[3] = 0;
       C[4] = ax + sx; C[5] = ay + sy; C[6] = az + sz; C[7] = 0;
@@ -6167,7 +6239,7 @@ class Game {
       cnt += 6;
     }
     void V;
-    return cnt;
+    return this.fillRipples(cnt);
   }
   stepParts(dt) {
     const P = this.parts;
@@ -7901,7 +7973,7 @@ class Game {
     if (!Wd.cols) Wd.cols = { sun: new Float32Array(norm3(tod.sunD)), fog: hexRGB(tod.fog), top: hexRGB(tod.top), hor: hexRGB(tod.hor), sunVis: norm3(tod.sunVis), acc: new Float32Array(hexRGB(this.brand.accentHex)) };
     const K = Wd.cols;
     const F = { VP: mt.VP, V: mt.V, fov, asp, shift, cx: c.x, cy: c.y, cz: c.z, sun: K.sun, fog: K.fog, top: K.top, hor: K.hor, sunVis: K.sunVis, lx, ly, lz, lampC: tod.lampC, wet: Wd.rain ? 1 : 0 };
-    const lk = Wd.rain ? this.ltK || 0 : 0;
+    const lk = Wd.rain ? (this.ltK || 0) * (1-roof) : 0;
     if (lk > 0.01) {
       // şimşek: gökyüzü ve sahne bir an mavimsi beyaz aydınlanır
       F.top = K.top.map((v) => v + lk * 0.45); F.hor = K.hor.map((v) => v + lk * 0.58);
@@ -8642,6 +8714,69 @@ class Game {
     g.restore();
   }
 
+  drawRain2d(w,h,rw,originY,ppm) {
+    if (!this.world.rain) return;
+    const g = this.g2, {tunnel,lamps} = this.world.L;
+    // Yalnız açık hava. Giriş ve çıkış ekranda aynı anda görünebilir.
+    const top = clamp(originY - tunnel.b*ppm, 0, h);
+    const bottom = clamp(originY - tunnel.a*ppm, 0, h);
+    if (!top && bottom === h) return;
+    g.save();
+    g.beginPath();
+    g.rect(0,0,w,top);
+    g.rect(0,bottom,w,h-bottom);
+    g.clip();
+    const margin = (w-rw)/2;
+    g.fillStyle = '#1d66932a';
+    g.fillRect(margin,0,rw,h);
+    for (const {s,d} of lamps) {
+      const y = originY - d*ppm;
+      if (y < -44 || y > h+44 || this.underRoof(d)) continue;
+      const x = w/2 + fx(s)*rw*.36;
+      g.fillStyle = '#ffd99838';
+      for (let i = -5; i <= 5; i++) {
+        const width = (6-Math.abs(i))*rw*.014;
+        g.fillRect(x - width/2 + Math.sin(i*17+d)*4, y + 7*i,width,2);
+      }
+    }
+    if (!this.motionPref?.matches) {
+      if (this.ltK > 0) {
+        g.fillStyle = 'rgba(194,221,255,' + this.ltK*.42 + ')';
+        g.fillRect(0,0,w,h);
+      }
+      // Halkalar yol koordinatlarında, damlalar iki farklı derinlikte.
+      g.strokeStyle = '#a5eaff66';
+      g.lineWidth = 1;
+      for (let i = Math.floor((originY-h)/31); i*31 <= originY+10; i++) {
+        const phase = this.time*2.2 + i*.647;
+        const k = phase - Math.floor(phase);
+        if (k > .72) continue;
+        const x = w/2 + rw*.45*Math.sin(i*29 + Math.floor(phase)*61);
+        const y = originY - i*31;
+        g.globalAlpha = 1-k/.72;
+        g.beginPath();
+        g.ellipse(x,y,2+k*10,1+k*5,0,0,Math.PI*2);
+        g.stroke();
+      }
+      g.globalAlpha = 1;
+      const count = Math.min(90, Math.ceil(w*h/5900));
+      for (let layer = 0; layer < 2; layer++) {
+        const len = 8 + layer*7 + (this.me?.v || 0)*.1;
+        const fall = this.time*(310 + layer*165);
+        g.strokeStyle = layer ? '#b3ddff70' : '#b3ddff40';
+        g.beginPath();
+        for (let i = 0; i < count; i++) {
+          const x = ((i*157 + layer*73 + this.time*63) % (w+14)) - 7;
+          const y = ((i*269 + layer*97 + fall) % (h+30)) - 25;
+          g.moveTo(x,y);
+          g.lineTo(x + (this.wind ?? 1.6)*len*.13, y + len);
+        }
+        g.stroke();
+      }
+    }
+    g.restore();
+  }
+
   drawNight2d(w,h,rw,originY,ppm) {
     const {tod,L,fronts}=this.world;
     if (tod.night!==1) return;
@@ -8726,6 +8861,7 @@ class Game {
     this.drawDistricts2d(w, h, rw, py + base * ppm, ppm);
     this.drawLandmarks2d(w,h,rw,py+base*ppm,ppm);
     this.drawNight2d(w,h,rw,py+base*ppm,ppm);
+    this.drawRain2d(w,h,rw,py+base*ppm,ppm);
     this.drawSidewalk2d(w, h, rw, py + base * ppm, ppm);
     g.textAlign = 'center'; g.textBaseline = 'middle';
     const EM = { cone: '🔶', barrier: '🚧', car: '🚗', van: '🚐', bus: '🚌', puddle: '💧', ramp: '⛰️', pad: '⚡' };
