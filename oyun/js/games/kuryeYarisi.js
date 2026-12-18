@@ -5744,6 +5744,8 @@ class Game {
   }
 
   newRace(v) {
+    this.stopRideAudio();
+    this.rideAudioFailed = false;
     this.seed = v.seed;
     this.tod = v.tod || 0;
     this.makeWorld(v.seed, this.tod);
@@ -5825,23 +5827,125 @@ class Game {
     this.ghosts.forEach((g, id) => { if (!seen.has(id)) { g.lbl?.remove(); this.ghosts.delete(id); } });
   }
 
+  /* ---------- Kurye'ye özel sürüş sesi ---------- */
+  // Yalnızca çıkış kanalını ve hazır gürültü tamponunu ödünç al.
+  startRideAudio({ctx:c,bus,noise}) {
+    const gain = () => {
+      const g = c.createGain();
+      g.gain.value = 0;
+      return g;
+    };
+    const filter = (type,frequency) => {
+      const f = c.createBiquadFilter();
+      f.type = type;
+      f.frequency.value = frequency;
+      f.Q.value = .7;
+      return f;
+    };
+    // Egzozun temel sesi ve küçük hoparlörlerde de duyulabilen üst harmonikler.
+    const motor = c.createOscillator();
+    const harmonics = new Float32Array([0,.74,1,.42,.32,.15,.21,.08,.1,.04,.06]);
+    motor.setPeriodicWave(c.createPeriodicWave(new Float32Array(harmonics.length),harmonics));
+    motor.frequency.value = 39;
+    const exhaust = filter('lowpass',460);
+    const engine = gain(), tires = gain(), wind = gain(), echo = gain(), out = gain();
+    motor.connect(exhaust).connect(engine).connect(out);
+    const road = c.createBufferSource();
+    road.buffer = noise;
+    road.loop = true;
+    const surface = filter('bandpass',750);
+    road.connect(surface).connect(tires).connect(out);
+    road.connect(filter('bandpass',300)).connect(wind).connect(out);
+    // Kısa, tek yansıma. Tünelde egzoz ve lastik sesleri geri gelir.
+    const delay = c.createDelay(.1);
+    delay.delayTime.value = .067;
+    engine.connect(delay);
+    tires.connect(delay);
+    delay.connect(filter('lowpass',1400)).connect(echo).connect(out);
+    out.connect(bus);
+    this.rideAudio = {c,motor,engine,exhaust,road,surface,tires,wind,echo,out,gear:0};
+    motor.start();
+    road.start();
+  }
+
+  stopRideAudio() {
+    const a = this.rideAudio;
+    if (!a) return;
+    this.rideAudio = null;
+    const t = a.c.currentTime;
+    const end = t + (a.c.state === 'running' ? .04 : 0);
+    a.out.gain.cancelScheduledValues(t);
+    a.out.gain.setValueAtTime(a.out.gain.value,t);
+    a.out.gain.linearRampToValueAtTime(0,end);
+    a.road.onended = () => a.out.disconnect();
+    a.motor.stop(end);
+    a.road.stop(end);
+    if (end === t) a.out.disconnect();
+  }
+
+  mixRideAudio(sNow) {
+    const r = this.me, v = this.view;
+    const riding = r && !r.done && (v?.phase === 'ready' || v?.phase === 'race');
+    const moving = riding && sNow >= v.startAt;
+    const speed = moving ? r.v : 0;
+    const pace = clamp(speed/KY.VMAX,0,1);
+    const turbo = moving && r.turbo > 0;
+    this.snd.int = !riding ? .2 : turbo ? 1 : .9*clamp((speed-KY.V0)/(KY.VMAX-KY.V0),0,1);
+    if (!riding || document.hidden || !this.snd.on()) {
+      this.stopRideAudio();
+      return;
+    }
+    if (!this.rideAudio) this.startRideAudio(this.snd.kit());
+    const a = this.rideAudio, t = a.c.currentTime;
+    // Vites düşürme eşiği daha düşük. Sınırdaki hız dalgalanması sesi zıplatmasın.
+    if (speed >= 21) a.gear = 2;
+    else if (speed < 14) a.gear = 0;
+    else if ((speed >= 16 && a.gear === 0) || (speed < 19 && a.gear === 2)) a.gear = 1;
+    const roof = moving && this.underRoof(r.d);
+    const wet = this.rainOn && !roof;
+    const air = moving && r.air;
+    const load = moving && (r.stun > 0 || r.slow > 0) ? .55 : 1;
+    // Kalkış öncesi gaz ver. Sabit hızda hafif devir değişimi monoton uğultuyu azaltır.
+    const rev = moving ? 1.1*Math.sin(4*t) + .6*Math.sin(9*t) :
+      19*clamp(1-(v.startAt-sNow)/1600,0,1);
+    const pitch = 39 + rev + speed*(a.gear === 2 ? 2.85 : a.gear === 1 ? 3.65 : 4.8);
+    const set = (p,value,tau=.065) => p.setTargetAtTime(value,t,tau);
+    set(a.motor.frequency,pitch + (air ? 12 : 0) + (turbo ? 9 : 0));
+    set(a.exhaust.frequency,430 + 625*pace + (turbo ? 750 : 0));
+    set(a.engine.gain,load*(.052 + .067*pace + (turbo ? .024 : 0)));
+    set(a.road.playbackRate,.64 + .53*pace);
+    set(a.surface.frequency,wet ? 2400 : 760);
+    set(a.tires.gain,air ? 0 : pace*(wet ? .057 : .038),.025);
+    set(a.wind.gain,(roof ? .016 : .064)*pace*pace + (turbo ? .054 : 0));
+    set(a.echo.gain,roof ? .34 : 0,.09);
+    set(a.out.gain,1,.018);
+  }
+
+  // Kısa ödül sesi. Turbo başladığında mevcut turbo melodisine yer bırak.
+  comboChime(count) {
+    const a = this.rideAudio;
+    if (!a || count < 5 || count % 5 || !this.me.meter || !this.snd.on()) return;
+    const t = a.c.currentTime;
+    this.snd.tone(784,t+.055,.14,'sine',.12,null,.006,0,a.out);
+    this.snd.tone(1175,t+.12,.17,'sine',.095,null,.006,0,a.out);
+  }
+
   onPhase(prev, v) {
     const p = v.phase;
     if (p === 'ready') {
       this.snd.music('idle');
-      if (v.racing) this.snd.engine(true);
       this.msg('');
     } else if (p === 'race') {
       this.snd.music('race');
     } else if (p === 'result') {
       this.msg('');
-      this.snd.engine(false);
+      this.stopRideAudio();
       this.snd.music('calm');
       const me = v.results?.find((r) => r.id === this.ctx.me);
       if (me?.place === 1 && me.t) setTimeout(() => this.snd.fx('win'), 300);
     } else if (p === 'final') {
       this.msg('');
-      this.snd.engine(false);
+      this.stopRideAudio();
       this.snd.music('calm');
       try { sfx.play('tada'); } catch { /* yok */ }
     }
@@ -6184,6 +6288,7 @@ class Game {
         const kind = this.food[it.id % this.food.length];
         this.collectProduct(r);
         this.snd.fx('item', r.meter);
+        this.comboChime(this.combo.count);
         if (!this.X || this.motionPref?.matches) break;
         this.burst(it.x, it.y, -it.z, 12, hexRGB(this.brand.accentHex), 3.5, 0.09, true, 0.5, 4, -r.v * 0.85);
         this.burst(it.x, it.y, -it.z, 5, [1, 1, 1], 2.5, 0.06, true, 0.35, 4, -r.v * 0.85);
@@ -9741,12 +9846,15 @@ class Game {
       this.stepParts(dt);
       this.stepCam(dt, sNow);
       if (this.rainOn) this.stepRain(dt);
-      const r = this.me;
-      if (this.snd.eng) {
-        const racing = v && (v.phase === 'ready' || v.phase === 'race');
-        this.snd.engineSet(r && !r.done && sNow >= (v?.startAt || 0) ? r.v : 4, r?.turbo > 0, r?.air, racing && !!r && !r.done);
-      } else if (r && !r.done && v && (v.phase === 'ready' || v.phase === 'race')) this.snd.engine(true);
-      if (r?.done && this.snd.eng && performance.now() - this.finishWall > 1500) this.snd.engine(false);
+      if (!this.rideAudioFailed) {
+        try { this.mixRideAudio(sNow); }
+        catch (error) {
+          // Eksik Web Audio desteği yarış döngüsünü durdurmasın.
+          this.rideAudioFailed = true;
+          this.stopRideAudio();
+          console.warn('[kurye] sürüş sesi',error);
+        }
+      }
       this.net(sNow);
       this.draw(sNow);
       this.hud(sNow);
@@ -9780,6 +9888,7 @@ class Game {
     this.dead = true;
     try { this.emo && this.emo.dispose(); } catch { /* yok say */ }
     cancelAnimationFrame(this.raf);
+    this.stopRideAudio();
     this.snd.stopAll();
     window.removeEventListener('keydown', this.onKey);
     try {

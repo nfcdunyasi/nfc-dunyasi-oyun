@@ -5,7 +5,7 @@
   const track = {len:KY.LEN, obs:[], items};
   const sounds = [];
   const g = Object.assign(Object.create(G), {
-    me:KY.runner(), combo:null, track, time:0, cam:{z:0}, X:null,
+    me:KY.runner(), combo:null, rideAudio:null, track, time:0, cam:{z:0}, X:null,
     view:{phase:'race',startAt:1000}, inp:{}, started:true, simT:0,
     motionPref:{matches:false}, snd:{fx:k=>sounds.push(k)}, msg(){},
     bikePoses:new WeakMap(), turboCount:0, turboPath:null,

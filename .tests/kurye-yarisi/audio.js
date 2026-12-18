@@ -1,0 +1,110 @@
+// Render real Web Audio samples, without requiring a speaker or writing site preferences.
+async () => {
+  const {G,KY} = games['kurye-yarisi']._dbg();
+  const check = (ok,message) => { if (!ok) throw Error(message); };
+  const rate = 24000, step = .5;
+  const c = new OfflineAudioContext(1,rate*6,rate);
+  const noise = c.createBuffer(1,rate,rate);
+  const data = noise.getChannelData(0);
+  const random = KY.rng(91);
+  for (let i=0; i<data.length; i++) data[i] = 2*random()-1;
+  const k = {ctx:c, bus:c.destination, noise};
+  let enabled = false;
+  const snd = Object.assign(Object.create(G.snd),{k,kit:()=>k,on:()=>enabled});
+  const r = KY.runner(1,100);
+  const g = Object.assign(Object.create(G),{
+    snd, me:r, rideAudio:null, rainOn:false, world:{L:{tunnel:{a:460,b:560}}},
+    view:{phase:'ready',startAt:5000}
+  });
+  const tick = (speed,ms=6000) => {
+    r.v = speed;
+    const before = JSON.stringify(r);
+    g.mixRideAudio(ms);
+    check(before===JSON.stringify(r),'Audio changed physics');
+  };
+  tick(0,0);
+  check(!g.rideAudio,'Muted startup');
+  enabled = true;
+  tick(0,0);
+  const a = g.rideAudio;
+  check(a && !snd.eng,'Single engine');
+  const pauses = Array.from({length:11},(_,i)=>c.suspend(step*(i+1)));
+  const rendering = c.startRendering();
+  let n = 0;
+  const advance = async () => {
+    if (n) await c.resume();
+    await pauses[n++];
+  };
+  await advance();
+  const idle = a.motor.frequency.value;
+  tick(0,4950);
+  await advance();
+  check(a.motor.frequency.value>idle+15,'Countdown rev');
+  g.view.phase='race';
+  tick(15.9);
+  await advance();
+  const high = a.motor.frequency.value;
+  tick(16.1);
+  tick(15.9);
+  await advance();
+  check(a.gear===1 && a.motor.frequency.value < high-12,'First shift hysteresis');
+  tick(22);
+  tick(20);
+  await advance();
+  check(a.gear===2 && a.tires.gain.value>.02 && a.echo.gain.value===0,'Cruise');
+  g.rainOn=true;
+  tick(24);
+  await advance();
+  check(a.surface.frequency.value>2200 && a.tires.gain.value>.05,'Wet tires');
+  r.air=true;
+  r.turbo=1;
+  tick(32);
+  await advance();
+  check(a.tires.gain.value<.001 && a.wind.gain.value>.1 && snd.int===1,'Air and turbo');
+  r.air=false;
+  r.turbo=0;
+  r.d=500;
+  tick(24);
+  await advance();
+  check(a.echo.gain.value>.32 && a.surface.frequency.value<800,'Tunnel reflections');
+  r.d=570;
+  r.stun=.2;
+  tick(10);
+  await advance();
+  check(a.gear===0 && a.echo.gain.value<.01 && a.engine.gain.value<.05,'Crash and exit');
+  check(a===g.rideAudio,'Audio graph rebuilt during race');
+  const notes=[];
+  snd.tone=(...args)=>{ notes.push(args[0]); G.snd.tone.apply(snd,args); };
+  r.meter=5;
+  g.comboChime(4);
+  g.comboChime(5);
+  r.meter=0;
+  g.comboChime(10);
+  check(notes.join(',')==='784,1175','Combo cue or turbo duplicate');
+  await advance();
+  enabled=false;
+  tick(10);
+  check(!g.rideAudio,'Muted while playing');
+  await advance();
+  enabled=true;
+  tick(12);
+  check(g.rideAudio && g.rideAudio!==a,'Re-enable');
+  r.done=true;
+  tick(12);
+  g.stopRideAudio();
+  check(!g.rideAudio,'Finish cleanup');
+  g.me=null;
+  tick(12);
+  check(!g.rideAudio,'Spectator engine');
+  await c.resume();
+  const signal = (await rendering).getChannelData(0);
+  const rms=[];
+  for (let i=0;i<12;i++) {
+    const block=signal.subarray(i*step*rate+1200,(i+1)*step*rate);
+    const power=block.reduce((sum,x)=>sum+x*x,0)/block.length;
+    check(block.every(x=>Number.isFinite(x) && Math.abs(x)<.75),'Clipped sound '+i);
+    check(i<10 ? power>.00001 : power<1e-10,'Missing or leaked audio '+i);
+    rms.push(Math.round(10000*Math.sqrt(power)));
+  }
+  return rms;
+}
