@@ -186,6 +186,23 @@ def run(browser):
     assert page.evaluate("!!games['kurye-yarisi']._dbg().G.X") == GL
     page.wait_for_function("""['ready', 'controls', 'hud'].every(key =>
         document.querySelector(`#ky.ky-courier link[href$="${key}.css"]`)?.sheet)""")
+    assert page.evaluate("""() => {
+        const g = games['kurye-yarisi']._dbg().G;
+        const [, human, bot] = g.view.racers;
+        const names = [human.n, bot.n];
+        human.n = 'Efe 🤖';
+        bot.n = 'Ada 🤖';
+        bot.isBot = true;
+        g.panel();
+        const labels = [...document.querySelectorAll('.ky-ready .chip')].map(e=>e.textContent);
+        const showing = document.querySelector('.ky-ready .sub').textContent.endsWith('2 oyuncu · 1 bot');
+        [human.n,bot.n] = names;
+        delete bot.isBot;
+        g.panel();
+        return showing && labels[1] === 'Efe 🤖' && labels[2] === 'Ada · Bot'
+            && document.querySelector('.ky-ready .sub').textContent.endsWith('3 kurye');
+    }""")
+    print('OK bot labels use room flags, not nicknames')
     if not GL:
         for width, height in [(320,568), (390,844), (568,320), (844,390), (360,740)]:
             page.set_viewport_size({'width': width, 'height': height})

@@ -5844,7 +5844,6 @@ class Game {
     let html = '';
     let low = false;
     const tod = TOD[((v.tod || 0) % 3 + 3) % 3];
-    const chips = (list) => list.map((r) => `<span class="chip"><i style="background:${pcol(r.c)}"></i>${esc(r.n)}${r.id === ctx.me ? ' (sen)' : ''}</span>`).join('');
     if (v.phase === 'loading') {
       html = '<div class="card"><div class="tt">🛵 Hazırlanıyor…</div></div>';
     } else if (v.phase === 'ready') {
@@ -5854,13 +5853,22 @@ class Game {
         // "Hemen başla" düğmesi son saniyelerde kartı yeniden çizmeden gizlenir (bkz. hud)
         const canGo = ctx.isHost && first;
         const fe = FOOD_EMOJI[this.food[0]];
-        key = `ready|${v.round}|${v.racers.map((r) => r.id + r.n).join(',')}|${canGo}|${v.racing}`;
+        const bots = new Set((ctx.room?.players || []).filter(p => p.isBot).map(p => p.id));
+        const count = v.racers.filter(p => bots.has(p.id)).length;
+        const lineup = count ? `${v.racers.length-count} oyuncu · ${count} bot` : `${v.racers.length} kurye`;
+        const chips = v.racers.map(r => {
+          const bot = bots.has(r.id);
+          const name = bot ? r.n.replace(/\s*🤖$/u, '') : r.n;
+          const label = bot ? ' · Bot' : r.id === ctx.me ? ' (sen)' : '';
+          return `<span class="chip"><i style="background:${pcol(r.c)}"></i>${esc(name)}${label}</span>`;
+        }).join('');
+        key = `ready|${v.round}|${chips}|${canGo}|${v.racing}`;
         const weather = isRainy(v.tod || 0, v.seed) ? '🌧️ Yağmurlu gece' : `${tod.icon} ${tod.name}`;
         const layout = [['r', 'Sağ el'], ['l', 'Sol el'], ['2', 'İki el']].map(([h, label]) =>
           `<button type="button" data-hand="${h}" aria-pressed="${h === this.hand}" class="${h === this.hand ? 'on' : ''}">${label}</button>`).join('');
         html = `<div class="card ky-ready">
           <div class="tt">Kurye Yarışı</div>
-          <div class="sub">Yarış ${v.round}/${v.rounds} · ${weather} · ${v.racers.length} kurye</div>
+          <div class="sub">Yarış ${v.round}/${v.rounds} · ${weather} · ${lineup}</div>
           <div class="ky-goal">${this.brand.slug === 'nfc' ? 'Siparişi' : esc(this.brand.name) + ' siparişini'} ilk teslim eden kazanır!</div>
           ${first && v.racing ? `<div class="how">
             <div><span class="k" aria-hidden="true"><svg width="28" height="18" viewBox="0 0 28 18" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3 2 9l6 6m12-12 6 6-6 6M2 9h24"/></svg></span><span><b>Şerit değiştir</b><small>Sağa veya sola kaydır ya da dokun.</small></span></div>
@@ -5868,7 +5876,7 @@ class Game {
             <div><span class="k" aria-hidden="true">${fe}</span><span><b>${KY.NEED} ${this.food.length === 1 ? FOOD_NAME[this.food[0]] : 'ürün'} = Turbo</b><small>Kombo için 1,6 sn içinde tekrar topla.</small></span></div>
             <div><span class="k" aria-hidden="true">🚗</span><span><b>Araçlardan kaç</b><small>Rampadan uçup üstlerinden geç.</small></span></div>
           </div>` : v.racing ? `<div class="ky-recap">Şerit değiştir · Zıpla · ${fe} × ${KY.NEED} = Turbo</div>` : ''}
-          <div class="who">${chips(v.racers)}</div>
+          <div class="who">${chips}</div>
           ${v.racing ? `<div class="elsec" role="group" aria-label="Düğme yerleşimi">${layout}</div>` : ''}
           <div class="ky-start">
             <div class="cd"><span>${v.racing ? 'Başlıyor' : 'İzleyicisin'}</span><b data-cd></b></div>
