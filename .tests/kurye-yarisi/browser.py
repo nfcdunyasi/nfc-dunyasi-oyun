@@ -233,7 +233,9 @@ def run(browser):
         assert page.evaluate(camera_test, reduced) == 8
         assert page.evaluate(lean_test, reduced)
         assert page.evaluate(motorcycle_test)
+    assert page.evaluate(Path(__file__).with_name('rider.js').read_text()) == 12
     print('OK camera, 8 viewports, motorcycles, lights and lane changes at both motion preferences')
+    print('OK helmet, jacket, 12 rider colors, both turns and straight')
     race_hud(page)
     close_game(page, 'kurye-yarisi')
     assert not errors, errors

@@ -6108,6 +6108,71 @@ class Game {
     return [na, nb];
   }
 
+  // Kask ve mont yamaları milimetre cinsinden. Her satır, renk şeritlerini
+  // kesen bir profil. İki taraf da motorla aynı yerel eksende çizilir.
+  addRiderGear(mb, side) {
+    const graphite = C('#192132', -0.25), shell = C('#34445b', -0.48);
+    const reflector = C('#e8f5ff', 0.45);
+    const bands = (center, colors, rows) => {
+      for (let i = 1; i < rows.length; i++) {
+        const a = rows[i - 1], b = rows[i];
+        colors.forEach((col, k) => mb.quad(a[k], b[k], b[k + 1], a[k + 1], col, center));
+      }
+    };
+
+    // Kaskın arkasından şakaklara doğru incelen V, vizörde gökyüzü yansıması.
+    mb.push().T(0, 1.632, -0.012, 0, -0.06, 0, 0.001);
+    const head = [0, 0, 0];
+    bands(head, [reflector, graphite], [
+      [[0,-82,154], [0,-65,160], [0,-55,163]],
+      [[46,-69,151], [48,-52,156], [48,-40,159]],
+      [[89,-55,131], [91,-35,135], [92,-21,136]],
+      [[122,-34,98], [123,-11,99], [123,4,99]],
+      [[141,-11,57], [140,11,57], [137,28,55]],
+      [[145,28,13], [139,45,12], [133,59,12]],
+      [[131,59,-28], [124,71,-26], [117,81,-25]],
+      [[100,91,-55], [99,92,-55], [98,93,-54]],
+    ]);
+    bands(head, [C('#3267a1', -0.78), C('#90deff', -0.7)], [
+      [[0,4,-183], [0,29,-175], [0,38,-170]],
+      [[43,9,-174], [41,32,-166], [40,41,-162]],
+      [[81,16,-152], [77,36,-146], [75,45,-142]],
+      [[109,26,-121], [106,39,-118], [104,46,-115]],
+      [[128,33,-87], [127,38,-86], [127,39,-85]],
+    ]);
+    if (side === 1) {
+      mb.quad([36,32,-172], [53,32,-164], [25,-14,-188], [16,-14,-190], C('#badfff', -0.7), head);
+      mb.tri([61,34,-161], [68,34,-157], [38,-8,-185], C('#82c3ef', -0.55), head);
+    }
+    mb.pop();
+
+    // Omuz koruması, montun sırtındaki reflektör ve ön fermuar.
+    mb.push().T(0, 0, 0, 0, 0, 0, 0.001);
+    const shoulder = [200, 1385, 125], chest = [0, 1280, 135];
+    bands(shoulder, [graphite, shell, reflector, graphite], [
+      [[154,1442,128], [157,1432,85], [181,1398,49], [195,1378,32], [211,1357,17]],
+      [[177,1456,132], [192,1455,91], [217,1420,54], [231,1400,35], [244,1379,18]],
+      [[187,1460,154], [231,1455,116], [257,1421,82], [271,1400,63], [280,1378,43]],
+      [[196,1450,176], [253,1439,151], [278,1405,119], [291,1383,98], [301,1361,78]],
+      [[197,1428,194], [249,1409,182], [277,1373,149], [291,1352,129], [301,1330,106]],
+      [[186,1405,201], [222,1376,201], [248,1341,169], [261,1321,150], [273,1301,127]],
+      [[165,1390,193], [184,1351,190], [210,1314,158], [224,1295,139], [238,1280,116]],
+    ]);
+    bands(chest, [graphite, reflector], [
+      [[0,1313,289], [0,1332,281], [0,1354,271]],
+      [[56,1322,282], [56,1340,274], [56,1361,264]],
+      [[110,1340,264], [110,1359,256], [110,1379,246]],
+      [[153,1367,235], [153,1386,225], [153,1406,213]],
+      [[193,1398,200], [193,1410,195], [193,1422,189]],
+    ]);
+    bands(chest, [graphite], [
+      [[0,932,100], [9,932,100]], [[0,1070,84], [9,1070,85]],
+      [[0,1220,40], [9,1220,41]], [[0,1360,13], [9,1360,14]],
+    ]);
+    mb.quad([0,1302,16], [7,1302,16], [7,1340,11], [0,1340,11], C('#c2ccd9', -0.55), chest);
+    mb.pop();
+  }
+
   // Kurye'ye özgü parçalar. Tüm yakın motorlar aynı üç tamponu kullanır.
   buildBikeKit() {
     const body = new MB(), brake = new MB(), signal = new MB();
@@ -6161,6 +6226,7 @@ class Game {
         spring.push([.15 + .032 * Math.cos(a), .377 + t * .18, .565 - t * .071 + .032 * Math.sin(a)]);
       }
       tubePath(body, spring, .008, gold, 4);
+      this.addRiderGear(body, side);
       body.pop();
       brake.pop();
     }
@@ -6683,7 +6749,10 @@ class Game {
         shell: new Path2D('M-8 15L-9 8L-7 1L-10 -10Q0 -21 10 -10L7 1L9 8L8 15L0 18Z'),
         bars: new Path2D('M-13 -10L0 -6L13 -10'),
         lamp: new Path2D('M-6 -11Q0 -17 6 -11L0 -9Z'),
+        sleeves: new Path2D('M-12 -9L-10 1L0 3L10 1L12 -9'),
         visor: new Path2D('M-6 -4Q0 -12 6 -4L5 -1Q0 -4 -5 -1Z'),
+        reflection: new Path2D('M-5 -5Q0 -10 5 -5L0 -4Z'),
+        stripe: new Path2D('M-6 -1L0 2L6 -1L5 1L0 4L-5 1Z'),
         tail: new Path2D('M-7 14L0 16L7 14'),
       };
     }
@@ -6707,10 +6776,24 @@ class Game {
     g.fillStyle = this.brand.boxHex;
     g.fillRect(-7, 6, 14, 6);
     g.fillStyle = '#ffffffa6'; g.fillRect(-6, 6, 12, 1);
+    g.lineWidth = 6; g.stroke(v.sleeves);
+    g.lineWidth = 4; g.strokeStyle = this.brand.boxHex; g.stroke(v.sleeves);
+    for (const side of [-1, 1]) {
+      g.fillStyle = ink; g.fillRect(side * 12 - 2, -12, 4, 5);
+      g.fillStyle = '#e8f5ff'; g.fillRect(side * 11 - 2, -5, 4, 2);
+    }
+    // Vizör dönüşe yönelir, kask gövde yatışını kısmen dengeler.
+    g.save();
+    g.translate(-pose.yaw * 6, 0);
+    g.rotate(pose.roll * 0.45);
     g.beginPath(); g.arc(0, -2, 7, 0, 2 * Math.PI);
     g.lineWidth = 2; g.strokeStyle = mine ? '#fff' : ink; g.stroke();
     g.fillStyle = paint; g.fill();
     g.fillStyle = ink; g.fill(v.visor);
+    g.fillStyle = '#87d5ff'; g.fill(v.reflection);
+    g.lineWidth = 1.4; g.strokeStyle = ink; g.stroke(v.stripe);
+    g.fillStyle = '#e8f5ff'; g.fill(v.stripe);
+    g.restore();
     g.strokeStyle = pose.braking ? '#ff9883' : '#fa183c';
     g.lineWidth = pose.braking ? 4 : 2; g.stroke(v.tail);
     if (pose.signal) {
