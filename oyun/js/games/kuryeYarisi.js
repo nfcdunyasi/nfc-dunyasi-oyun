@@ -5600,9 +5600,14 @@ class Game {
   }
 
   makeWorld(seed, tod) {
+    if (this.street && !this.lost) freeMesh(this.X, this.street.mesh);
+    this.street = null;
     if (this.world?.dispose) this.world.dispose();
     if (this.X && !this.lost) this.world = new World(this.X, this.res, seed, tod);
-    else this.world = { track: KY.track(seed), len: KY.LEN, tod: TOD[((tod % 3) + 3) % 3], prebuild: () => 0, dispose() {} };
+    else this.world = {
+      track: KY.track(seed), len: KY.LEN, cross: makeLayout(seed, KY.LEN).cross,
+      tod: TOD[((tod % 3) + 3) % 3], prebuild: () => 0, dispose() {},
+    };
     this.track = this.world.track;
   }
 
@@ -6618,6 +6623,92 @@ class Game {
     return [W, H, w / h];
   }
 
+  // 2B ve 3B yol aynı enine kesiti kullanır. Her şeritte iki lastik izi,
+  // yolun iki yanında koyulaşan su oluğu. Ölçüler metre cinsinden.
+  asphaltProfile() {
+    const stops = [[-3.8, '#1c2029'], [-3.47, '#2e333e']];
+    for (const lane of [-KY.LANE_W, 0, KY.LANE_W]) {
+      for (const dx of [-.93, -.64, -.39, 0, .39, .64, .93]) {
+        const color = Math.abs(dx) === .64 ? '#282e39' : dx === 0 ? '#393f4a' : '#353b46';
+        stops.push([lane + dx, color]);
+      }
+    }
+    return [...stops, [3.47, '#2e333e'], [3.8, '#1c2029']];
+  }
+
+  // Tek tampon, her 50 m için bir başlangıç konumu. Taşların arasındaki
+  // derzler, ızgaralar, yol boyası ve yağmur yansımaları kendi yerinde kalır.
+  buildStreet(mb, world) {
+    const profile = this.asphaltProfile().map(([x, color]) => [x, C(color)]);
+    const up = [0, 1, 0], offsets = [];
+    const rim = C('#dad8cc'), joint = C('#827d73'), ochre = C('#e9ad3d');
+    const groove = C('#b57827'), beacon = C('#ffae29', .6);
+    const strip = (x, x2, y, a, b, left, right = left) => {
+      mb.quadN([x,y,-a], [x2,y,-a], [x2,y,-b], [x,y,-b],
+        up, up, up, up, left, right, right, left);
+    };
+    const walk = (a, b) => {
+      if (b <= a) return;
+      for (const s of [-1, 1]) {
+        strip(s*3.8, s*3.842, .162, a, b, rim);
+        strip(s*3.98, s*4.08, .142, a, b, joint, rim);
+        // Kabartmalı kılavuz taşlarının olukları ve kaldırım reflektörleri.
+        strip(s*5.12, s*5.52, .142, a, b, ochre);
+        for (const x of [5.20, 5.31, 5.42]) strip(s*x, s*(x+.03), .1435, a, b, groove);
+        // Kavşak başlarındaki enine uyarı taşları parça sınırında kesilebilir.
+        for (const c of world.L.cross) {
+          for (const d of [c-7.8, c+7.2]) {
+            const p = Math.max(a, d), q = Math.min(b, d+.6);
+            if (p < q) strip(s*4.88, s*5.76, .1445, p, q, ochre, groove);
+          }
+        }
+        for (let d = Math.ceil(a / 7) * 7; d < b; d += 7) {
+          const end = Math.min(b, d + .34);
+          strip(s*3.85, s*3.96, .163, d, end, beacon);
+          const x = s * 3.795;
+          mb.quad([x,.045,-d], [x,.045,-end], [x,.13,-end], [x,.13,-d], beacon, [s*4,0,-d]);
+        }
+      }
+    };
+    for (let i = world.first; i <= world.last; i++) {
+      offsets.push(mb.d.length / STRIDE.lit);
+      const a = i * CH, b = a + CH;
+      for (let j = 1; j < profile.length; j++) {
+        const [x, left] = profile[j-1], [x2, right] = profile[j];
+        strip(x, x2, .002, a, b, left, right);
+      }
+      let start = a;
+      for (const c of world.L.cross) {
+        if (c + 7.2 <= a || c - 7.2 >= b) continue;
+        walk(start, c - 7.2);
+        start = Math.max(start, c + 7.2);
+      }
+      walk(start, b);
+    }
+    offsets.push(mb.d.length / STRIDE.lit);
+    return offsets;
+  }
+
+  drawStreet(world, dMin, dMax) {
+    if (!this.street) {
+      const mb = new MB();
+      const offsets = this.buildStreet(mb, world);
+      this.street = { offsets, mesh: mb.build(this.X) };
+    }
+    const { offsets, mesh } = this.street;
+    const end = Math.min(world.last, Math.floor(dMax / CH));
+    // Henüz kurulmamış parçaları atla. Bitişik bölümleri tek seferde çiz.
+    detailOn(this.X, .46, .32, .23);
+    let i = Math.max(world.first, Math.floor(dMin / CH));
+    while (i <= end) {
+      if (!world.chunks.has(i)) { i++; continue; }
+      mesh.o = offsets[i - world.first];
+      do { i++; } while (i <= end && world.chunks.has(i));
+      mesh.n = offsets[i - world.first] - mesh.o;
+      drawMesh(this.X, mesh, IDENT);
+    }
+  }
+
   draw(sNow) {
     const X = this.X;
     const Wd = this.world;
@@ -6800,6 +6891,8 @@ class Game {
     drawMesh(X, Wd.sky, mt.sky);
     gl.uniform2f(X.lit.u.uFogR, tod.fogR[0], tod.fogR[1]);
     aoOn(X, 0.05, 1.5, 0.32);
+    // Düşük derinlik hassasiyetinde eşit kalan pikselleri yol boyası kazansın.
+    this.drawStreet(Wd, dMin, dMax);
     detailOn(X, 0.22, 0.085);
     for (let i = Math.floor(dMin / CH); i <= Math.floor(dMax / CH); i++) {
       const ch = Wd.chunks.get(i);
@@ -6934,6 +7027,86 @@ class Game {
   }
 
   // WebGL yoksa: üstten görünüm
+  // 14 metrelik desen iki çizgi aralığına karşılık gelir. Bir kez üret,
+  // her karede yalnızca kameranın altından geçen tam parçaları kaydır.
+  streetTile() {
+    const cv = document.createElement('canvas');
+    cv.width = 768; cv.height = 252;
+    const g = cv.getContext('2d'), random = KY.rng(1711);
+    const asphalt = g.createLinearGradient(128, 0, 640, 0);
+    for (const [x, color] of this.asphaltProfile()) asphalt.addColorStop(.5 + x / 7.6, color);
+    g.fillStyle = asphalt;
+    g.fillRect(0, 0, cv.width, cv.height);
+    for (const color of ['#ffffff0f', '#00000033']) {
+      g.fillStyle = color;
+      for (let i = 0; i < 3250; i++) g.fillRect(128 + Math.floor(random()*512), Math.floor(random()*252), 2, 1);
+    }
+    for (const side of [-1, 1]) {
+      g.save();
+      g.translate(384 + side*256, 0);
+      g.scale(side, 1);
+      g.fillStyle = '#898783'; g.fillRect(0, 0, 128, 252);
+      for (let y = 0; y < 252; y += 21) {
+        for (let x = 8; x < 128; x += 24) {
+          g.fillStyle = random() > .5 ? '#c5bfb4' : '#d1cdc3';
+          g.fillRect(x, y, 23, 20);
+        }
+        g.fillStyle = '#edb447'; g.fillRect(21, y, 10, 20);
+        g.fillStyle = '#b77e34'; g.fillRect(24, y, 1, 20); g.fillRect(27, y, 1, 20);
+      }
+      g.fillStyle = '#4e525e'; g.fillRect(0, 0, 4, 252);
+      g.fillStyle = '#efefdd'; g.fillRect(-12, 0, 3, 252);
+      for (let y = 0; y < 252; y += 42) {
+        g.fillStyle = '#eceae0'; g.fillRect(3, y, 5, 40);
+        if (y % 63 === 0) { g.fillStyle = '#ffaf30'; g.fillRect(0, y, 8, 6); }
+      }
+      g.fillStyle = '#161e26'; g.fillRect(-10, 56, 9, 17);
+      g.fillStyle = '#626877';
+      for (let y = 58; y < 73; y += 3) g.fillRect(-9, y, 7, 1);
+      g.restore();
+    }
+    return cv;
+  }
+
+  drawStreet2d(w, h, rw, originY, ppm) {
+    const g = this.g2, x0 = (w - rw) / 2;
+    const Y = d => originY - d * ppm;
+    const tile = this.paving || (this.paving = this.streetTile());
+    const span = 14 * ppm;
+    for (let y = Math.round(originY) % span - span; y < h; y += span) {
+      g.drawImage(tile, x0 - rw/4, y, rw*1.5, span);
+    }
+    const from = (originY - h) / ppm, to = originY / ppm;
+    const crossings = this.world.cross;
+    g.fillStyle = '#eee';
+    for (let d = Math.ceil((from - 3) / 7) * 7; d <= to; d += 7) {
+      if (crossings.some(c => d < c+7.2 && d+3 > c-9.4)) continue;
+      if ((d > -2 && d < 6) || (d > KY.LEN-4 && d < KY.LEN+3)) continue;
+      for (const s of [-1, 1]) g.fillRect(w/2 + s*rw/6 - 2, Y(d+3), 4, 3*ppm);
+    }
+    for (const c of crossings) {
+      if (c + 7.2 < from || c - 9.4 > to) continue;
+      for (const side of [-1, 1]) {
+        const edge = w/2 + side*rw/2;
+        g.fillStyle = '#303641'; g.fillRect(edge-side*10, Y(c+7.2), side*(x0+10), 14.4*ppm);
+        g.fillStyle = '#efc44e'; g.fillRect(edge+side*4, Y(c), side*(x0-4), 2);
+        g.fillStyle = '#dfa336';
+        for (const d of [c-7.2, c+7.8]) g.fillRect(edge+side*rw/32, Y(d), side*rw/26, .6*ppm);
+      }
+      g.fillStyle = '#e3e5e6';
+      for (let i = 0; i < 8; i++) g.fillRect(x0+(i+.25)*rw/8, Y(c-7.6), rw/16, 1.8*ppm);
+    }
+    for (const d of [0, KY.LEN]) {
+      if (d < from-1 || d > to+1) continue;
+      for (let i = 0; i < 16; i++) {
+        for (let row = 0; row < 2; row++) {
+          g.fillStyle = (i+row)%2 ? '#161b2c' : '#f5f4ee';
+          g.fillRect(x0+i*rw/16, Y(d)+(row-1)*ppm, rw/16+.5, ppm);
+        }
+      }
+    }
+  }
+
   draw2d() {
     const g = this.g2;
     const cv = this.el.cv;
@@ -6945,15 +7118,13 @@ class Game {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.fillStyle = '#5c8f4a'; g.fillRect(0, 0, w, h);
     const rw = Math.min(w * 0.86, 360), x0 = (w - rw) / 2, lw = rw / 3;
-    g.fillStyle = '#2b2e36'; g.fillRect(x0, 0, rw, h);
     const r = this.me;
     const base = r ? r.d : (this.ghosts.size ? Math.max(...[...this.ghosts.values()].map((q) => q.d)) : 0);
     // Dış şeritlerde de arka teker, sinyal ve stop düğmelerin üstünde kalsın.
     const py = Math.min(h * 0.78, (this.el.ctl.offsetTop || h) - 28, (this.el.meter.offsetTop || h) - 28), ppm = 9;
     const Y = (d) => py - (d - base) * ppm;
     const X2 = (x) => x0 + rw / 2 + (x / KY.LANE_W) * lw;
-    g.fillStyle = '#eee';
-    for (let k = Math.floor((base - 30) / 7) * 7; k < base + 120; k += 7) [-1, 1].forEach((s) => g.fillRect(x0 + rw / 2 + s * lw / 2 - 2, Y(k + 3), 4, 3 * ppm));
+    this.drawStreet2d(w, h, rw, py + base * ppm, ppm);
     g.textAlign = 'center'; g.textBaseline = 'middle';
     const EM = { cone: '🔶', barrier: '🚧', car: '🚗', van: '🚐', bus: '🚌', puddle: '💧', ramp: '⛰️', pad: '⚡' };
     g.font = '26px system-ui';
@@ -7174,7 +7345,7 @@ class Game {
 
   restore() {
     try {
-      this.bikeKit = this.bag = null;
+      this.bikeKit = this.bag = this.street = null;
       this.X = makeGL(this.el.cv);
       this.res = new Res(this.X, this.brand).kurye();
       this.lost = false;
@@ -7195,6 +7366,7 @@ class Game {
     window.removeEventListener('keydown', this.onKey);
     try {
       if (this.X && !this.X.gl.isContextLost()) {
+        if (this.street) freeMesh(this.X, this.street.mesh);
         if (this.bag) {
           freeMesh(this.X, this.bag.mesh);
           this.X.gl.deleteTexture(this.bag.texture);

@@ -238,6 +238,8 @@ def run(browser):
     print('OK helmet, jacket, 12 rider colors, both turns and straight')
     logos = page.evaluate(Path(__file__).with_name('bag.js').read_text())
     print('OK delivery bag, fallback names, delayed image and', logos, 'logos')
+    triangles = page.evaluate(Path(__file__).with_name('street.js').read_text())
+    print('OK roads, junctions, scrolling, start and finish,', triangles, 'triangles')
     race_hud(page)
     close_game(page, 'kurye-yarisi')
     assert not errors, errors
