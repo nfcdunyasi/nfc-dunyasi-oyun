@@ -1234,31 +1234,30 @@ const STYLE_HS = `
 @keyframes hsgg{to{background:#ffd23f;color:#1c1633}}
 #ky.hs .sb .sc.pop{animation:hspop .5s cubic-bezier(.2,1.6,.4,1)}
 @keyframes hspop{0%{transform:scale(1.9)}100%{transform:scale(1)}}
-#ky.hs .ctlL{position:absolute;left:0;bottom:0;width:46%;height:62%;pointer-events:none}
+#ky.hs .ctlL{position:absolute;inset:0;pointer-events:none}
 #ky.hs .joy{position:absolute;left:0;top:0;width:124px;height:124px;margin:-62px 0 0 -62px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.12),rgba(255,255,255,.04) 70%);border:3px solid rgba(255,255,255,.55);display:none;pointer-events:none}
 #ky.hs .joy i{position:absolute;left:50%;top:50%;width:54px;height:54px;margin:-27px 0 0 -27px;border-radius:50%;background:rgba(255,255,255,.88);box-shadow:0 3px 10px rgba(0,0,0,.35)}
 #ky.hs .joyh{position:absolute;left:calc(env(safe-area-inset-left,0px) + 46px);bottom:calc(env(safe-area-inset-bottom,0px) + 40px);width:104px;height:104px;border-radius:50%;border:3px dashed rgba(255,255,255,.4);display:grid;place-items:center;font-size:12px;font-weight:800;letter-spacing:.08em;color:rgba(255,255,255,.75);text-align:center;line-height:1.1;pointer-events:none;transition:opacity .3s}
 #ky.hs .joyh.off{opacity:0}
 #ky.hs .btns{position:absolute;right:calc(env(safe-area-inset-right,0px) + 16px);bottom:calc(env(safe-area-inset-bottom,0px) + 16px);width:206px;height:190px;pointer-events:none}
 #ky.hs .ab{position:absolute;pointer-events:auto;border-radius:50%;display:grid;place-items:center;font-weight:900;color:#fff;letter-spacing:.04em;text-shadow:0 2px 0 rgba(0,0,0,.35);-webkit-tap-highlight-color:transparent;border:3px solid rgba(255,255,255,.9);box-shadow:0 5px 0 rgba(0,0,0,.35),0 8px 18px rgba(0,0,0,.35);transition:transform .08s,filter .2s,opacity .2s;padding:0}
-#ky.hs .ab span{display:block;font-size:26px;line-height:1;margin-bottom:-2px}
-#ky.hs .ab.p{right:0;bottom:0;width:104px;height:104px;font-size:16px;background:radial-gradient(circle at 35% 30%,#ff7a62,#e2302a)}
-#ky.hs .ab.p.tk{background:radial-gradient(circle at 35% 30%,#ffc15a,#f08a12)}
-#ky.hs .ab.s{right:112px;bottom:8px;width:78px;height:78px;font-size:13px;background:radial-gradient(circle at 35% 30%,#5ea0ff,#2160d8)}
-#ky.hs .ab.s.call{background:radial-gradient(circle at 35% 30%,#4fe08a,#16a35a)}
-#ky.hs .ab.t{right:10px;bottom:116px;width:64px;height:64px;font-size:10.5px;background:radial-gradient(circle at 35% 30%,#b77cff,#6a2fd0)}
-#ky.hs .ab.u{right:96px;bottom:96px;width:64px;height:64px;font-size:10px;background:radial-gradient(circle at 35% 30%,#3fd6d0,#0f8f8a)}
-#ky.hs .ab.t span,#ky.hs .ab.u span{font-size:19px}
-#ky.hs .ab.t.kay{background:radial-gradient(circle at 35% 30%,#ffb04a,#d0601a)}
-#ky.hs .ab.t.dim,#ky.hs .ab.u.dim{filter:grayscale(.8) brightness(.75);opacity:.45}
+#ky.hs .ab.p{right:0;bottom:0;width:102px;height:102px;font-size:15px;--accent:#ff775e}
+#ky.hs .ab.p.tk{font-size:12px;letter-spacing:0;--accent:#ffbb4d}
+#ky.hs .ab.s{right:113px;bottom:6px;width:78px;height:78px;font-size:12px;--accent:#62adff}
+#ky.hs .ab.s.lob{font-size:10.5px}
+#ky.hs .ab.s.call{--accent:#55efa2}
+#ky.hs .ab.s.press{--accent:#ffd36b}
+#ky.hs .ab.t{right:10px;bottom:113px;width:65px;height:65px;font-size:10px;--accent:#d3acff}
+#ky.hs .ab.t.kay{--accent:#ffab62}
+#ky.hs .ab.u{right:93px;bottom:96px;width:68px;height:68px;font-size:10px;--accent:#5aefe3}
+#ky.hs .ab.dim{opacity:.36;filter:grayscale(.7)}
 #ky.hs .ab.u.off{opacity:0;pointer-events:none}
-#ky.hs .ab.s.dim,#ky.hs .ab.p.dim{filter:grayscale(.8) brightness(.75);opacity:.55}
-#ky.hs .ab.on{transform:scale(.92);box-shadow:0 2px 0 rgba(0,0,0,.35),0 4px 10px rgba(0,0,0,.35)}
+#ky.hs .ab.on{transform:scale(.94);background:rgba(6,20,37,.94);box-shadow:inset 0 0 18px var(--accent)}
 #ky.hs .ab svg{position:absolute;inset:-9px;width:calc(100% + 18px);height:calc(100% + 18px);transform:rotate(-90deg);pointer-events:none;overflow:visible}
 #ky.hs .ab svg circle{fill:none;stroke-width:7;stroke-linecap:round}
 #ky.hs .ab svg .tr{stroke:rgba(0,0,0,.35)}
 #ky.hs .ab svg .zn{stroke:rgba(60,240,130,.9)}
-#ky.hs .ab svg .pw{stroke:#fff;transition:stroke .1s}
+#ky.hs .ab svg .pw{stroke:#fff;stroke-linecap:butt;transition:stroke .1s}
 #ky.hs .ab svg .pw.hot{stroke:#ff3b30}
 #ky.hs .ab svg .pw.ok{stroke:#3cf082}
 #ky.hs canvas.radar{position:absolute;inset:auto;left:calc(env(safe-area-inset-left,0px) + 10px);top:calc(env(safe-area-inset-top,0px) + 10px);width:120px;height:76px;border-radius:12px;background:rgba(6,40,20,.5);border:2px solid rgba(255,255,255,.55);pointer-events:none}
@@ -1320,20 +1319,21 @@ const STYLE_HS = `
 #ky.hs .sb .clk.gg{background:#ffb020;color:#0b0f18}
 #ky.hs .sb .t0.me,#ky.hs .sb .t1.me{box-shadow:inset 0 -2px 0 #ffd23f}
 #ky.hs canvas.radar{left:50%;top:auto;bottom:calc(env(safe-area-inset-bottom,0px) + 10px);transform:translateX(-50%);width:112px;height:70px;border-radius:6px;background:rgba(6,20,12,.42);border:1px solid rgba(255,255,255,.32)}
-#ky.hs .ab{border:2.5px solid rgba(255,255,255,.82);box-shadow:0 4px 16px rgba(0,0,0,.38);text-shadow:0 1px 2px rgba(0,0,0,.4);letter-spacing:.06em}
-#ky.hs .ab.p{background:radial-gradient(circle at 50% 30%,rgba(255,86,70,.9),rgba(176,28,22,.9))}
-#ky.hs .ab.p.tk{background:radial-gradient(circle at 50% 30%,rgba(255,176,60,.9),rgba(205,110,10,.9))}
-#ky.hs .ab.s{background:radial-gradient(circle at 50% 30%,rgba(70,140,255,.88),rgba(24,74,196,.88))}
-#ky.hs .ab.s.call{background:radial-gradient(circle at 50% 30%,rgba(70,224,140,.88),rgba(18,140,80,.88))}
-#ky.hs .ab span{font-size:24px}
-#ky.hs .ab.p.tk{font-size:12.5px;letter-spacing:.02em}
-#ky.hs .ab.s.press{background:radial-gradient(circle at 50% 30%,rgba(255,206,72,.9),rgba(200,140,20,.9))}
-#ky.hs .ab.t{background:radial-gradient(circle at 50% 30%,rgba(170,110,255,.88),rgba(92,40,196,.88))}
-#ky.hs .ab.t.kay{background:radial-gradient(circle at 50% 30%,rgba(255,150,70,.9),rgba(196,80,20,.9))}
-#ky.hs .ab.u{background:radial-gradient(circle at 50% 30%,rgba(60,214,206,.88),rgba(14,128,124,.88))}
-#ky.hs .ab.t span,#ky.hs .ab.u span{font-size:18px}
-#ky.hs .joyh{border:2px solid rgba(255,255,255,.28);font-size:11px;color:rgba(255,255,255,.62)}
-#ky.hs .joy{border:2px solid rgba(255,255,255,.5)}
+#ky.hs .ab{background:linear-gradient(150deg,rgba(30,49,68,.78),rgba(5,16,32,.88));border:2px solid var(--accent);box-shadow:0 3px 12px #00132a55,inset 0 0 0 3px #ffffff14;text-shadow:0 1px 3px #000;align-content:center;gap:3px;touch-action:none}
+#ky.hs .ab span svg{position:static;display:block;width:24px;height:24px;transform:none;color:var(--accent)}
+#ky.hs .ab.p span svg{width:30px;height:30px}
+#ky.hs .ab span svg circle{stroke-width:2}
+#ky.hs .joyh{border:2px solid #ffffff75;font-size:11px;color:#fff;background:#071e324d}
+#ky.hs .joy{border:2px solid #ffffffa6;background:#06182955;box-shadow:inset 0 0 0 7px #ffffff12}
+#ky.hs .joy.fast{border-color:#62ffbd}
+#ky.hs .joy.fast i{background:#b9ffe1}
+#ky.hs .btns{transform-origin:right bottom;transform:scale(var(--pad,1))}
+#ky.hs.lefty .btns{right:auto;left:calc(env(safe-area-inset-left,0px) + 16px);transform-origin:left bottom;transform:scale(calc(-1 * var(--pad,1)),var(--pad,1)) translateX(-100%)}
+#ky.hs.lefty .ab{transform:scaleX(-1)}
+#ky.hs.lefty .ab.on{transform:scale(-.94,.94)}
+#ky.hs.lefty .joyh{left:auto;right:calc(env(safe-area-inset-right,0px) + 46px)}
+#ky.hs .edge{position:absolute;pointer-events:none;display:none;background:#ffda5a;color:#101728;border:1px solid #101728;border-radius:12px;padding:2px 6px;font-size:10px;font-weight:900;align-items:center;gap:4px}
+#ky.hs .edge i{font-size:14px;line-height:1}
 #ky.hs .gmsg{top:auto;bottom:calc(env(safe-area-inset-bottom,0px) + 104px);transition:bottom .45s ease}
 #ky.hs .lt{display:inline-flex;align-items:stretch;border-radius:4px;overflow:hidden;box-shadow:0 10px 30px rgba(0,0,0,.5);animation:hslt 3.1s cubic-bezier(.2,.9,.25,1) forwards;text-align:left}
 #ky.hs .lt .a{display:grid;place-items:center;padding:0 16px;font-size:30px;font-weight:900;letter-spacing:.06em;color:#fff;font-style:italic}
@@ -1407,11 +1407,78 @@ const STYLE_HS = `
 #ky.hs table.st tr.me td{background:#ffd23f}
 #ky.hs .best{margin-top:8px;font-weight:800;text-align:center}
 #ky.hs .hint{margin-top:8px;text-align:center;font-weight:700;opacity:.7}
-#ky.hs .tip2{position:absolute;left:50%;top:calc(env(safe-area-inset-top,0px) + 54px);transform:translateX(-50%);background:rgba(12,10,26,.78);border:2px solid rgba(255,255,255,.55);border-radius:14px;padding:5px 12px;font-weight:800;font-size:14px;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .25s}
+#ky.hs .tip2{position:absolute;left:50%;top:calc(env(safe-area-inset-top,0px) + 54px);transform:translateX(-50%);background:rgba(12,10,26,.78);border:2px solid rgba(255,255,255,.55);border-radius:14px;padding:5px 12px;font-weight:800;font-size:13px;width:max-content;max-width:calc(100% - 32px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));text-align:center;white-space:normal;pointer-events:none;opacity:0;transition:opacity .25s}
 #ky.hs .tip2.on{opacity:1}
 @media (max-aspect-ratio:1/1){#ky.hs .sb{top:calc(env(safe-area-inset-top,0px) + 58px)}#ky.hs canvas.radar{display:none!important}#ky.hs .gmsg .gl{font-size:62px}#ky.hs .tip2{top:calc(env(safe-area-inset-top,0px) + 104px);white-space:normal;max-width:86%;text-align:center}}
 @media (max-height:360px){#ky.hs .ab.p{width:90px;height:90px}#ky.hs .ab.s{width:68px;height:68px;right:98px}#ky.hs .ab.t{width:56px;height:56px;bottom:100px;right:8px}#ky.hs .ab.u{width:56px;height:56px;bottom:82px;right:84px}#ky.hs .btns{height:166px}#ky.hs canvas.radar{width:110px;height:70px}#ky.hs .gmsg .gl{font-size:70px}}
+/* Sabit alt satır, kısa ekranlarda yalnızca kadro ve ayarlar kayar. */
+#ky.hs .card.hsr{display:flex;flex-direction:column;overflow:hidden;padding:12px 14px;gap:10px}
+#ky.hs .hsr .grid{margin:0;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;align-items:start;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+#ky.hs .hsr .top{align-items:center}
+#ky.hs .top .sub{margin:0;font-size:12px}
+#ky.hs .tune{margin-left:auto;font-size:13px;font-weight:800;border:2px solid var(--ink);padding:7px 12px;border-radius:14px;background:white}
+#ky.hs .hsr .opt{margin:0;gap:7px}
+#ky.hs .opt .r>span{min-width:42px}
+#ky.hs .opt .cs{flex:1}
+#ky.hs .opt button{flex:1;min-height:35px;padding:4px 6px;white-space:nowrap;border-radius:12px}
+#ky.hs .opt .r:last-child .cs{display:grid;grid-template-columns:1fr 1fr}
+#ky.hs .tm li.bot{opacity:.76}
+#ky.hs .tm ul{grid-template-columns:minmax(0,1fr)}
+#ky.hs .tm li span{overflow:hidden;text-overflow:ellipsis}
+#ky.hs .hs-foot{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-shrink:0;border-top:1px solid #18203530;padding-top:8px}
+#ky.hs .hs-foot .cd{margin:0;justify-content:start;font-size:14px}
+#ky.hs .hs-foot .kb{margin:0;width:46%;min-height:44px;padding:6px;border-width:3px;font-size:16px}
+#ky.hs .hs-controls{margin:auto;padding:14px;width:min(520px,94vw);max-height:90%;background:#101c30;color:white;border:1px solid #526079;border-radius:20px;touch-action:pan-y;overscroll-behavior:contain}
+#ky.hs .hs-controls::backdrop{background:#041221aa}
+#ky.hs .hs-controls header{display:flex;align-items:center;justify-content:space-between;font-weight:900;font-size:18px;margin-bottom:10px}
+#ky.hs .hs-controls button{padding:9px 14px;font-size:14px;font-weight:800;border-radius:12px;background:#ffda5a;color:#101c30}
+#ky.hs .hs-controls label{display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:700;font-size:14px;border-top:1px solid #ffffff26;padding:5px 0}
+#ky.hs .hs-controls select{background:#263750;color:#fff;font:inherit;border-radius:10px;padding:8px;min-width:44%}
+#ky.hs .hs-controls p{font-size:13px;line-height:1.45;color:#cfdbea;margin:8px 0 0}
+#ky.hs .hs-controls b{color:#ffda5a}
+@media(max-width:720px),(max-height:360px){
+ #ky.hs .card.hsr{padding:8px 10px;gap:6px;border-radius:18px}
+ #ky.hs .hsr .grid{gap:7px}
+ #ky.hs .hsr .opt{gap:4px}
+ #ky.hs .opt button{min-height:32px;font-size:12px}
+ #ky.hs .tm{padding:5px;border-width:2px}
+ #ky.hs .tm b{font-size:13px}
+ #ky.hs .tm li{font-size:12px}
+ #ky.hs .swap{font-size:13px;padding:5px}
+ #ky.hs .hs-foot{padding-top:5px}
+ #ky.hs .ab.p.tk{font-size:11px}
+ #ky.hs .top .sub{display:none}
+ #ky.hs .hsr .tt{font-size:18px}
+ #ky.hs canvas.radar{width:86px;height:55px}
+}
+@media(max-height:335px){
+ #ky.hs .panel{padding-block:6px}
+ #ky.hs .opt button{min-height:30px}
+ #ky.hs .hsr .opt{gap:3px}
+ #ky.hs .hsr .tune{padding:5px 12px}
+}
+@media(max-width:540px){
+ #ky.hs .hsr .grid{grid-template-columns:minmax(0,1fr)}
+ #ky.hs .hs-foot .kb{font-size:13px}
+ #ky.hs .hs-foot .cd{font-size:12px;gap:4px}
+ #ky.hs .joyh{left:14px;width:84px;height:84px}
+ #ky.hs.lefty .joyh{right:14px;left:auto}
+}
 `;
+const HS_ICONS = {
+  shot: 'M3 9l6-6h6l6 6v6l-6 6H9l-6-6z M8 11l4-3 4 3-1.5 5h-5z M12 8V3M8 11L3 9m13 2 5-2M9.5 16 7 19m7.5-3 2.5 3',
+  tk: 'M12 2l9 4v6q-1 6-9 10-8-4-9-10V6z M8 12l3 3 5-6',
+  pass: 'M3 12h17m-6-6 6 6-6 6M3 7h4M3 17h4',
+  lob: 'M3 18Q10-5 21 15m-7-2 7 2-1-7',
+  mark: 'M3 8V3h5m8 0h5v5m0 8v5h-5m-8 0H3v-5M9 9a3 3 0 1 0 6 0 3 3 0 1 0-6 0M7 17q5-6 10 0',
+  thru: 'M3 19Q6 7 20 6m-5-4 6 4-4 6M8 20l2-3m3-3 3-1',
+  sk: 'M5 21l12-7-10-4 11-6m-7-1 8 1-2 7',
+  kay: 'M3 18h18M3 14h7l7-9m-7 9 9 1 2-4',
+  press: 'M3 6l6 6-6 6m10-12 6 6-6 6',
+  call: 'M4 9l5 5V4m4 7V2m4 10V5m4 5v5q-1 7-8 7-4 0-7-5l-4-5z',
+};
+const hsIcon = key => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${HS_ICONS[key]}"/></svg>`;
+const HS_PREFS = 'nfcd:hali-saha:controls:v1';
 function injectHS() {
   if (document.getElementById('hs-style')) return;
   const st = document.createElement('style');
@@ -2527,19 +2594,21 @@ class Game {
       <canvas aria-label="Halı Saha 3D sahnesi"></canvas>
       <div class="lbls"></div><div class="fx"></div><div class="vig"></div>
       <div class="hud"><div class="r1"><div class="sp"></div>
+        <button class="ib tune-live" aria-label="Kontroller">⚙</button>
         <button class="ib mu ${sfx.isMusicOn() ? '' : 'opacity-50'}" data-act="music" aria-label="Müziği aç/kapat">🎵</button>
         <button class="ib so" data-act="sound" aria-label="Efektleri aç/kapat">${sfx.isMuted() ? '🔇' : '🔊'}</button>
         <button class="ib ex" aria-label="Oyunlardan çık" style="display:none">✕</button></div></div>
       <div class="sb" style="visibility:hidden"><div class="tn t0"><span>KIR</span></div><div class="sc s0">0</div><div class="clk">0:00</div><div class="sc s1">0</div><div class="tn t1"><span>MAV</span></div></div>
       <div class="tip2"></div>
+      <div class="edge"><i>➜</i>SEN</div>
       <canvas class="radar" width="264" height="168"></canvas>
       <div class="ctlL"><div class="joy"><i></i></div></div>
       <div class="joyh">SÜRÜKLE<br>KOŞ</div>
       <div class="btns">
-        <button class="ab u dim" aria-label="Ara pas"><span>➶</span>ARA PAS</button>
-        <button class="ab t dim" aria-label="Çalım"><span>🌀</span>ÇALIM</button>
-        <button class="ab s dim" aria-label="Pas"><span>🎯</span>PAS</button>
-        <button class="ab p" aria-label="Şut"><svg viewBox="0 0 100 100"><circle class="tr" cx="50" cy="50" r="46"/><circle class="zn" cx="50" cy="50" r="46"/><circle class="pw" cx="50" cy="50" r="46"/></svg><span>⚽</span>ŞUT</button>
+        <button class="ab u dim" aria-label="Ara pas"><span>${hsIcon("thru")}</span>ARA PAS</button>
+        <button class="ab t dim" aria-label="Çalım"><span>${hsIcon("sk")}</span>ÇALIM</button>
+        <button class="ab s dim" aria-label="Pas"><svg viewBox="0 0 100 100"><circle class="pw" cx="50" cy="50" r="46" stroke-dasharray="0 290"/></svg><span>${hsIcon("pass")}</span>PAS</button>
+        <button class="ab p" aria-label="Şut"><svg viewBox="0 0 100 100"><circle class="tr" cx="50" cy="50" r="46"/><circle class="zn" cx="50" cy="50" r="46"/><circle class="pw" cx="50" cy="50" r="46"/></svg><span>${hsIcon("shot")}</span>ŞUT</button>
       </div>
       <div class="ptag">PAS GELİYOR</div>
       <div class="gfx"></div>
@@ -2548,18 +2617,30 @@ class Game {
       <div class="lt2"></div>
       <div class="rpb"><i></i>TEKRAR</div>
       <div class="msg"></div><div class="note"></div><div class="toastk"></div>
-      <div class="panel"></div>`;
+      <div class="panel"></div>
+      <dialog class="hs-controls" aria-label="Halı Saha kontrolleri">
+        <header>Kontroller<button type="button">Tamam</button></header>
+        <label>Hareket kolu<select name="hand"><option value="right">Solda</option><option value="left">Sağda (solak)</option></select></label>
+        <label>Hassasiyet<select name="sensitivity"><option value="0.8">Düşük</option><option value="1" selected>Normal</option><option value="1.25">Yüksek</option></select></label>
+        <label>Tuş boyutu<select name="size"><option value="0.88">Küçük</option><option value="1" selected>Normal</option><option value="1.14">Büyük</option></select></label>
+        <p><b>Koşu</b> Hafifçe sürükle, yürümeye başla. Sonuna kadar itince depar atarsın.</p>
+        <p><b>Şut</b> Plase için dokun. Sert şut için halkayı yeşilde bırak. Aşırtma için yukarı kaydır. Top gelmeden basarsan kafa veya vole deneyebilirsin.</p>
+        <p><b>Pas</b> Dokunarak yerden oyna. Halka dolunca havadan pas verirsin. Ara pas koşu yoluna gider. Top arkadaşındayken İste’ye dokun.</p>
+        <p><b>Çalım</b> İleri iterek makas at, yana çek veya geri dön.</p>
+        <p><b>Savunma</b> Baskı ile topu takip et. Markajı basılı tutarak topsuz rakibi savun. Müdahale ile topa yaklaş veya Kay ile hamle yap.</p>
+      </dialog>`;
     document.body.appendChild(w);
     const q = (s) => w.querySelector(s);
     this.el = {
+      edge: q('.edge'), settings: q('.hs-controls'), passRing: q('.s .pw'),
       wrap: w, cv: q('canvas'), lbls: q('.lbls'), fx: q('.fx'), vig: q('.vig'), hud: q('.hud'), ex: q('.ex'), sb: q('.sb'), s0: q('.sc.s0'), s1: q('.sc.s1'), clk: q('.clk'),
       t0: q('.tn.t0'), t1: q('.tn.t1'), tip: q('.tip2'), radar: q('.radar'), ctlL: q('.ctlL'), joy: q('.joy'), knob: q('.joy i'), joyh: q('.joyh'), btns: q('.btns'),
       pb: q('.ab.p'), sbt: q('.ab.s'), tbt: q('.ab.t'), ubt: q('.ab.u'), gfx: q('.gfx'), pw: q('.ab.p .pw'), zn: q('.ab.p .zn'), ptag: q('.ptag'), gmsg: q('.gmsg'), intro: q('.intro'), lt2: q('.lt2'), msg: q('.msg'), note: q('.note'), toastk: q('.toastk'), panel: q('.panel'),
     };
-    // şut halkası: yeşil bölge %55–%85
+    // şut halkası: yeşil bölge %55–%88
     const CIRC = 2 * Math.PI * 46;
     this.CIRC = CIRC;
-    this.el.zn.setAttribute('stroke-dasharray', `${CIRC * 0.3} ${CIRC}`);
+    this.el.zn.setAttribute('stroke-dasharray', `${CIRC * 0.33} ${CIRC}`);
     this.el.zn.setAttribute('stroke-dashoffset', `${-CIRC * 0.55}`);
     this.el.pw.setAttribute('stroke-dasharray', `0 ${CIRC}`);
     this.el.zn.style.display = 'none';
@@ -2576,12 +2657,34 @@ class Game {
       clearTimeout(armT);
       armT = setTimeout(() => { if (this.dead) return; delete b.dataset.act; b.classList.remove('arm'); b.textContent = '✕'; }, 2600);
     });
-    // hazır ekranındaki takım değiştir / seçenekler (karta yerleşik düğmeler data-game-action ile gider)
+    const settings = this.el.settings;
+    const selects = [...settings.querySelectorAll('select')];
+    const apply = () => {
+      const prefs = Object.fromEntries(selects.map(el => [el.name, el.value]));
+      this.lefty = prefs.hand === 'left';
+      this.sensitivity = Number(prefs.sensitivity);
+      w.classList.toggle('lefty', this.lefty);
+      w.style.setProperty('--pad', prefs.size);
+      return prefs;
+    };
+    try {
+      const prefs = JSON.parse(localStorage.getItem(HS_PREFS) || '{}');
+      for (const el of selects) if ([...el.options].some(o => o.value === prefs[el.name])) el.value = prefs[el.name];
+    } catch { /* gizli sekmede varsayılanlar */ }
+    apply();
+    settings.addEventListener('change', () => {
+      const prefs = apply();
+      try { localStorage.setItem(HS_PREFS, JSON.stringify(prefs)); } catch { /* yalnız bu maç */ }
+    });
+    const openSettings = () => {
+      this.onBlur();
+      settings.showModal();
+      settings.scrollTop = 0;
+    };
+    q('.tune-live').addEventListener('click', openSettings);
+    settings.querySelector('button').addEventListener('click', () => settings.close());
     this.el.panel.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-hs]');
-      if (!b) return;
-      const [k, v] = b.dataset.hs.split(':');
-      if (k === 'team') this.send('team', {});
+      if (e.target.closest('[data-hs="controls"]')) openSettings();
     });
   }
   send(action, payload = {}) { try { this.ctx.send(action, payload); } catch { /* yok say */ } }
@@ -2590,32 +2693,48 @@ class Game {
   /* ---------- giriş ---------- */
   bindInput() {
     const w = this.el.wrap, pb = this.el.pb, sb = this.el.sbt;
-    const down = (btn, fn) => btn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); btn.classList.add('on'); try { btn.setPointerCapture(e.pointerId); } catch { /* yok say */ } fn(); });
-    const up = (btn, fn) => { const h = (e) => { e.preventDefault(); btn.classList.remove('on'); fn(); }; btn.addEventListener('pointerup', h); btn.addEventListener('pointercancel', h); };
-    down(pb, () => this.primaryDown());
-    up(pb, () => this.primaryUp());
-    // ŞUT'a basılıyken parmağı yukarı kaydır: aşırtma
-    pb.addEventListener('pointerdown', (e) => { this.pbY = e.clientY; });
-    pb.addEventListener('pointermove', (e) => {
+    // Her tuş yalnız kendi parmağını dinler. İptal edilen bir dokunuş vuruş üretmez.
+    const active = new Map();
+    const bind = (btn, start, release, cancel) => {
+      btn.addEventListener('pointerdown', e => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (active.has(btn) || !this.canAct() || this.rpOn) return;
+        active.set(btn, e.pointerId);
+        btn.classList.add('on');
+        try { btn.setPointerCapture(e.pointerId); } catch { /* eski tarayıcı */ }
+        start(e);
+      });
+      const finish = e => {
+        if (active.get(btn) !== e.pointerId) return;
+        active.delete(btn);
+        btn.classList.remove('on');
+        if (e.type === 'pointerup') release?.();
+        else cancel?.();
+      };
+      for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) btn.addEventListener(type, finish);
+    };
+    bind(pb, e => { this.pbY = e.clientY; this.primaryDown(); }, () => this.primaryUp(), () => this.cancelShot());
+    pb.addEventListener('pointermove', e => {
       const c = this.charge;
-      if (!c || c.chip || this.pbY == null || !this.iOwn()) return;
+      if (active.get(pb) !== e.pointerId || !c || c.chip || !this.iOwn()) return;
       if (this.pbY - e.clientY > 26) { c.chip = true; vibrate(8); }
     });
-    down(sb, () => this.secondaryDown());
-    up(sb, () => this.secondaryUp());
-    down(this.el.tbt, () => this.thirdDown());
-    up(this.el.tbt, () => {});
-    down(this.el.ubt, () => this.fourthDown());
-    up(this.el.ubt, () => {});
+    bind(sb, () => this.secondaryDown(), () => this.secondaryUp(), () => this.cancelPass());
+    bind(this.el.tbt, () => this.thirdDown());
+    const unmark = () => { this.mark = null; };
+    bind(this.el.ubt, () => this.fourthDown(), unmark, unmark);
     this.onDown = (e) => {
-      if (e.target.closest('.panel.on .card, button, a, .em-pal')) return;
+      if (e.target.closest('.panel.on, button, a, .em-pal, dialog')) return;
       if (this.rpOn) { this.endReplay(); return; }
-      if (this.joy) return;
-      const W = w.clientWidth || 1;
-      if (e.clientX > W * 0.55) return;
-      this.joy = { id: e.pointerId, bx: e.clientX, by: e.clientY, x: 0, y: 0 };
+      if (this.joy || !this.playing() || (this.view.sub !== 'live' && !this.setP())) return;
+      const area = this.el.ctlL.getBoundingClientRect();
+      const x = e.clientX - area.left, y = e.clientY - area.top;
+      if ((this.lefty ? area.width - x : x) > area.width * 0.55) return;
+      this.joy = { id: e.pointerId, bx: x, by: y, left: area.left, top: area.top, x: 0, y: 0 };
       this.el.joy.style.display = 'block';
-      this.el.joy.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`;
+      this.el.joyh.classList.add('off');
+      this.el.joy.style.transform = `translate(${x}px, ${y}px)`;
       this.el.knob.style.transform = 'translate(0px, 0px)';
       this.usedJoy = true;
       try { w.setPointerCapture(e.pointerId); } catch { /* yok say */ }
@@ -2623,15 +2742,22 @@ class Game {
     this.onMove = (e) => {
       const j = this.joy;
       if (!j || j.id !== e.pointerId) return;
-      const R = 56;
-      let dx = e.clientX - j.bx, dy = e.clientY - j.by;
+      const R = 52 / this.sensitivity;
+      const x = e.clientX - j.left, y = e.clientY - j.top;
+      let dx = x - j.bx, dy = y - j.by;
       const len = Math.hypot(dx, dy);
-      if (len > R * 1.5) { const k = (len - R * 1.5) / len; j.bx += dx * k; j.by += dy * k; dx = e.clientX - j.bx; dy = e.clientY - j.by; this.el.joy.style.transform = `translate(${j.bx}px, ${j.by}px)`; }
+      // Büyük sürüklemelerde merkezi takip ettir, küçük titremelerde sabit tut.
+      if (len > R * 1.35) {
+        const k = 1 - R * 1.35 / len;
+        j.bx += dx * k; j.by += dy * k;
+        dx = x - j.bx; dy = y - j.by;
+        this.el.joy.style.transform = `translate(${j.bx}px, ${j.by}px)`;
+      }
       const l2 = Math.hypot(dx, dy);
-      const m = l2 < 6 ? 0 : clamp((l2 - 4) / (R * 0.8), 0, 1);
+      const m = clamp((l2 - 5) / (R - 5), 0, 1);
       j.x = l2 ? (dx / l2) * m : 0;
       j.y = l2 ? (dy / l2) * m : 0;
-      const kd = Math.min(l2, R);
+      const kd = m * 40;
       this.el.knob.style.transform = `translate(${l2 ? (dx / l2) * kd : 0}px, ${l2 ? (dy / l2) * kd : 0}px)`;
     };
     this.onUp = (e) => { if (this.joy && this.joy.id === e.pointerId) { this.joy = null; this.el.joy.style.display = 'none'; } };
@@ -2639,11 +2765,12 @@ class Game {
     w.addEventListener('pointermove', this.onMove);
     w.addEventListener('pointerup', this.onUp);
     w.addEventListener('pointercancel', this.onUp);
-    this.onTouch = (e) => { if (!e.target.closest('.card')) e.preventDefault(); };
+    w.addEventListener('lostpointercapture', this.onUp);
+    this.onTouch = (e) => { if (!e.target.closest('.card, dialog')) e.preventDefault(); };
     w.addEventListener('touchmove', this.onTouch, { passive: false });
     const KM = { ArrowLeft: 'l', a: 'l', A: 'l', ArrowRight: 'r', d: 'r', D: 'r', ArrowUp: 'u', w: 'u', W: 'u', ArrowDown: 'd', s: 'd', S: 'd' };
     this.onKey = (e) => {
-      if (e.target?.tagName === 'INPUT' || e.target?.tagName === 'TEXTAREA') return;
+      if (this.el.settings.open || e.target?.tagName === 'INPUT' || e.target?.tagName === 'TEXTAREA') return;
       const k = KM[e.key];
       if (k) { e.preventDefault(); this.keys.add(k); return; }
       if (e.repeat) return;
@@ -2654,12 +2781,26 @@ class Game {
       else if (e.key === 'u' || e.key === 'U') { e.preventDefault(); this.primaryDown(); if (this.charge && this.iOwn()) this.charge.chip = true; }
     };
     this.onKeyUp = (e) => {
+      if (['i', 'I', 'r', 'R'].includes(e.key)) unmark();
       const k = KM[e.key];
       if (k) { this.keys.delete(k); return; }
       if (e.key === ' ' || e.key === 'j' || e.key === 'J' || e.key === 'u' || e.key === 'U') this.primaryUp();
       else if (e.key === 'Shift' || e.key === 'k' || e.key === 'K' || e.key === 'e' || e.key === 'E') this.secondaryUp();
     };
-    this.onBlur = () => { this.keys.clear(); this.charge = null; this.passHold = null; };
+    this.onBlur = () => {
+      this.keys.clear();
+      unmark();
+      this.tkQ = 0;
+      this.joy = null;
+      this.el.joy.style.display = 'none';
+      for (const btn of active.keys()) btn.classList.remove('on');
+      active.clear();
+      this.cancelShot();
+      this.cancelPass();
+      sb.classList.remove('on');
+    };
+    document.addEventListener('visibilitychange', this.onBlur);
+    window.addEventListener('resize', this.onBlur);
     window.addEventListener('keydown', this.onKey);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
@@ -2700,6 +2841,16 @@ class Game {
     if (this.pred) return this.pred.kind === 'own';
     return !!(this.seg && this.seg.own === this.meI && this.meI >= 0);
   }
+  cancelShot() {
+    this.charge = this.airQ = null;
+    this.el.zn.style.display = 'none';
+    this.el.pw.setAttribute('stroke-dasharray', `0 ${this.CIRC}`);
+  }
+  cancelPass() {
+    this.press = false;
+    this.passHold = null;
+    this.el.passRing.setAttribute('stroke-dasharray', `0 ${this.CIRC}`);
+  }
   primaryDown() {
     if (!this.canAct() || this.me.wind) return;
     if (this.iOwn() || !(this.seg && this.seg.own >= 0)) { this.charge = { t0: performance.now() }; this.airQ = null; this.el.zn.style.display = ''; return; }
@@ -2707,10 +2858,9 @@ class Game {
   }
   primaryUp() {
     const c = this.charge;
-    this.charge = null;
-    this.el.zn.style.display = 'none';
-    this.el.pw.setAttribute('stroke-dasharray', `0 ${this.CIRC}`);
-    if (!c || !this.canAct()) return;
+    if (!c) return;
+    this.cancelShot();
+    if (!this.canAct()) return;
     const held = performance.now() - c.t0, p = clamp(held / 900, 0.12, 1);
     // dokunup bırakmak: plase (köşeye kavisli, isabetli); basılı tutmak: sert şut (halka)
     if (this.iOwn()) { this.windUp('shot', p, held < 200 && !c.chip, !!c.chip); return; }
@@ -2732,11 +2882,11 @@ class Game {
     this.press = true;   // BASKI: basılı tuttukça topa / topçuya kendiliğinden koşar
   }
   secondaryUp() {
-    this.press = false;
     const h = this.passHold;
-    this.passHold = null;
+    this.cancelPass();
     if (!h || !this.canAct() || !this.iOwn()) return;
-    this.windUp((performance.now() - h.t0) > 320 ? 'lob' : 'pass');
+    const power = clamp((performance.now() - h.t0) / 320, 0, 1);
+    this.windUp(power >= 1 ? 'lob' : 'pass', power);
   }
   // ÇALIM (topun bendeyse) / KAY (savunmada: topun birazdan olacağı yere kayar)
   thirdDown() {
@@ -2748,10 +2898,18 @@ class Game {
     const px = B.x + (B.vx || 0) * t, pz = B.z + (B.vz || 0) * t;
     this.doSlide(Math.atan2(pz - m.z, px - m.x));
   }
-  // ARA PAS: arkadaşın koşu yoluna, önündeki boşluğa
+  // Aynı tuş hücumda ara pas, savunmada basılı tutulduğu sürece markaj.
   fourthDown() {
-    if (!this.canAct() || this.me.wind || !this.iOwn()) return;
-    this.windUp('thru');
+    if (!this.canAct() || this.me.wind) return;
+    if (this.iOwn()) { this.windUp('thru'); return; }
+    if (this.mateOwns()) return;
+    let best = Infinity;
+    this.mark = null;
+    for (const e of this.ents) {
+      if (e.kp || e.team === this.myTeam || e.rx == null || e === this.oppOwner()) continue;
+      const d = Math.hypot(e.rx - this.me.x, e.rz - this.me.z);
+      if (d < best) { this.mark = e; best = d; }
+    }
   }
   mateOwns() { const s = this.seg; return !!(s && s.own >= 0 && s.own !== this.meI && this.ents[s.own] && this.ents[s.own].team === this.myTeam); }
   oppOwner() { const s = this.seg, e = s && s.own >= 0 ? this.ents[s.own] : null; return e && e.team !== this.myTeam ? e : null; }
@@ -2790,6 +2948,16 @@ class Game {
       }
       const I = this.icptMe(now);
       return I ? [I[0] - m.x, I[1] - m.z, 1] : [B.x - m.x, B.z - m.z, 1];
+    }
+    if (this.mark) {
+      const e = this.mark;
+      if (this.mateOwns() || !this.ents.includes(e)) this.mark = null;
+      else {
+        // Pas alabilecek rakibin kale tarafında dur. Joystick ile pozisyon düzeltilebilir.
+        const gx = -HS.dirOf(this.myTeam) * HX - e.rx;
+        const k = 1.35 / (Math.hypot(gx, e.rz) || 1);
+        return [e.rx + gx * k - m.x, e.rz * (1 - k) - m.z, 0.85];
+      }
     }
     const A = this.actSeg;
     // ilk dokunuşta vuruş istendiyse topun karşılanacağı yere kendiliğinden koşar (joystick yalnız nişan alır)
@@ -3028,9 +3196,7 @@ class Game {
     if (kind === 'ft') { m.airK = null; m.kickAt = now; m.kickK = 'shot'; m.kickPw = clamp(0.5 + p * 0.5, 0.5, 1); } else m.kickAt = -1e9;
     m.noTouch = now + 320;
     m.f = Math.atan2(S[5], S[3]);
-    this.charge = null; this.airQ = null;
-    this.el.zn.style.display = 'none';
-    this.el.pw.setAttribute('stroke-dasharray', `0 ${this.CIRC}`);
+    this.cancelShot();
     const sp = Math.hypot(S[3], S[4], S[5]);
     this.snd.fx(head ? 'head' : 'kick', clamp(sp / 28, 0, 1));
     vibrate(head ? 14 : 18);
@@ -3071,8 +3237,9 @@ class Game {
     });
     return best;
   }
-  passEnd(d) { return clamp(4.5 + d * 0.2, 5, 9.5); }   // pas topa varınca bu hızda olsun: sert, isabetli
-  doPass(lob) {
+  doPass(lob, power = 0.5) {
+    // Hedefi ve vuruşu aynı varış hızıyla hesapla.
+    const endSpeed = d => clamp(4.5 + d * 0.2 + (power - 0.5) * 3, 4, 10);
     const m = this.me;
     const i = this.pickMate();
     const [bx, bz] = this.feetOf(m);
@@ -3083,7 +3250,7 @@ class Game {
       let px = e.rx, pz = e.rz;
       for (let k = 0; k < 3; k++) {
         const d = Math.hypot(px - bx, pz - bz);
-        const t = lob ? d / clamp(d * 0.62, 7, 17) : HS.passV(d, this.passEnd(d)).t;
+        const t = lob ? d / clamp(d * 0.62, 7, 17) : HS.passV(d, endSpeed(d)).t;
         const lead = Math.min(t, 1.4) * 0.85;
         const P = HS.clampP([e.rx + e.vx * lead, 0, e.rz + e.vz * lead]);
         px = P[0]; pz = P[2];
@@ -3097,7 +3264,7 @@ class Game {
       const vh = clamp(d * 0.62, 7, 17), vy = clamp(3 + d * 0.22, 4, 8.5);
       S = [bx, BR, bz, ux * vh, vy, uz * vh, 0]; kind = 'lob';
     } else {
-      const pv = HS.passV(d, this.passEnd(d));
+      const pv = HS.passV(d, endSpeed(d));
       S = [bx, BR, bz, ux * pv.v, 0, uz * pv.v, 0]; kind = 'pass';
     }
     this.startKick(S, kind, lob ? 0.7 : 0.45, i);
@@ -3199,7 +3366,7 @@ class Game {
       const p = v.P && v.P[this.meI];
       if (p) { Object.assign(this.me, { x: p[0], z: p[1], f: p[2], vx: 0, vz: 0, slide: null }); }
       this.pred = null;
-      this.charge = null;
+      this.onBlur();
     }
     if (v.tr && v.tr > this.srvNow()) this.me.trip = v.tr;
     this.me.ctl = v.ctl ? 1 : 0;
@@ -3366,7 +3533,7 @@ class Game {
     try { this.snd.music(v.phase === 'ready' || v.phase === 'final' ? 'idle' : null); } catch { /* yok say */ }
     if (v.phase === 'ready') { this.evSeen = -1; this.snaps = []; this.seg = null; this.pred = null; this.el.gmsg.innerHTML = ''; this.el.gfx.innerHTML = ''; this.rp = null; this.rec = []; }
     if (v.phase === 'play' && (!prev || prev.phase !== 'play')) { this.cam.init = false; this.usedJoy = false; this.tipShown = false; }
-    if (v.phase === 'final') { this.snd.fx(v.win === this.myTeam ? 'win' : 'down'); this.charge = null; }
+    if (v.phase === 'final') { this.snd.fx(v.win === this.myTeam ? 'win' : 'down'); this.onBlur(); }
   }
   msg(text, cls = '') { this.el.msg.innerHTML = `<span class="${cls}">${text}</span>`; }
   // maç önü: iki takımın kadrosu (forma no, ad; kaleci işaretli), stadyum adı; kamera stadyumu dolaşır
@@ -3443,7 +3610,7 @@ class Game {
     if (m.wind && now >= m.wind.at) {
       const w = m.wind;
       m.wind = null;
-      if (this.iOwn() && this.canAct()) { if (w.kind === 'shot') { if (w.chip) this.doChip(w.p); else this.doShot(w.p, w.plase); } else if (w.kind === 'thru') this.doThru(); else this.doPass(w.kind === 'lob'); }
+      if (this.iOwn() && this.canAct()) { if (w.kind === 'shot') { if (w.chip) this.doChip(w.p); else this.doShot(w.p, w.plase); } else if (w.kind === 'thru') this.doThru(); else this.doPass(w.kind === 'lob', w.p); }
       else m.kickAt = -1e9;
     }
     const own = this.iOwn();
@@ -3472,12 +3639,12 @@ class Game {
     if (!m.slide && !m.skill) {
       const tripped = m.trip > now;
       // depar: joystick sonuna kadar itilince, dayanıklılık bitene dek
-      m.spr = inMag > 0.9 && m.stam > 0.04 && !this.charge && !m.wind && !tripped && (sub === 'live' || sub === 'ko');
+      m.spr = inMag > (m.spr ? 0.85 : 0.92) && m.stam > (m.spr ? 0.04 : 0.15) && !this.charge && !m.wind && !tripped && (sub === 'live' || sub === 'ko');
       let spd = (own ? HS.RUN_B : HS.RUN) * (this.charge ? 0.7 : 1) * (m.wind ? 0.4 : 1) * (m.spr ? (own ? 1.1 : 1.18) : 1);
       if (sub === 'end' || (sub === 'goal' && !(cel && cel.i === this.meI))) spd *= 0.8;
       m.stam = clamp(m.stam + (m.spr && Math.hypot(m.vx, m.vz) > 5 ? -dt / 4.2 : dt / (inMag > 0.5 ? 9 : 5)), 0, 1);
       let wx = 0, wz = 0;
-      if (!tripped && inMag > 0.02) { const k = Math.max(0.35, inMag); wx = (ix / inMag) * spd * k; wz = (iz / inMag) * spd * k; }
+      if (!tripped && inMag > 0.02) { const k = inMag; wx = (ix / inMag) * spd * k; wz = (iz / inMag) * spd * k; }
       HS.steer(m, wx, wz, dt, tripped ? 0.3 : 1);
       m.x += m.vx * dt; m.z += m.vz * dt;
       const sp = Math.hypot(m.vx, m.vz);
@@ -4429,28 +4596,50 @@ Object.assign(Game.prototype, {
 
   /* ---------- kamera ---------- */
   stepCam(dt) {
-    const c = this.cam, B = this.ball, v0 = this.view;
-    let tx = B.x, tz = B.z;
-    const pl = this.playing();
-    if (pl) { tx = lerp(B.x, this.me.x, 0.38); tz = lerp(B.z, this.me.z, 0.38); }
-    const spread = pl ? Math.hypot(B.x - this.me.x, B.z - this.me.z) : 6;
-    const asp = (this.vw || 1) / (this.vh || 1);
-    const lim = v0 && v0.sub === 'goal' ? HX - 5 : HX - 6.5;
-    tx = clamp(tx, -lim, lim);
-    tz = clamp(tz, -HZ + 4, HZ - 5);
-    const k = 1 - Math.exp(-dt * 3.4);
-    // yatay ekran: TV yayın kamerası (tribün yüksekliğinden, dar açı); dikey ekran: daha tepeden ve yakın
-    let want = asp < 1.2 ? clamp(9.2 + spread * 0.34, 9.2, 15.5) * 1.25 : clamp(19.5 + spread * 0.42, 19.5, 25.5);
+    const c = this.cam, B = this.ball, v0 = this.view, s = c.side;
+    const asp = (this.vw || 1) / (this.vh || 1), narrow = asp < 1.2;
+    const pl = this.playing(), m = pl ? this.me : B;
+    const dx = B.x - m.x, dz = B.z - m.z, spread = Math.hypot(dx, dz);
+    const wide = clamp((spread - 3) / 14, 0, 1);
+    const attack = pl && this.iOwn() ? clamp((s * B.x - 2) / 10, 0, 1) : 0;
+    // Yakın kanat perspektifte daha çok yer kaplar. Uzak pasta orta noktaya dön.
+    const near = clamp(s * dz / 65, -0.15, 0.15);
+    let tx = m.x + dx * (0.62 - 0.12 * wide + near) + s * attack * 2;
+    let tz = m.z + dz * (0.6 - 0.1 * wide + near);
+    tx = clamp(tx, -HX + 3, HX - 3);
+    tz = clamp(tz, -HZ + 2, HZ - 2);
+    const pitch = narrow ? 0.92 : 0.56;
+    const sn = Math.sin(pitch), cs = Math.cos(pitch), ly = 1;
+    // Dikey görüş açısı çizimle aynı olmalı. Yaklaşma yavaş, açılma hızlı.
+    c.fov = narrow ? 0.95 : 0.56;
+    let want = (narrow ? 15 : 20) + wide * 3 - attack * 1.6;
     if (v0 && v0.sub === 'goal') want *= 0.86;
-    if (window.__hsCam) { want = window.__hsCam.d || want; if (window.__hsCam.tx != null) { tx = window.__hsCam.tx; tz = window.__hsCam.tz; } }
+    const debug = window.__hsCam;
+    if (debug) { want = debug.d || want; if (debug.tx != null) { tx = debug.tx; tz = debug.tz; } }
     if (!c.init) { c.tx = tx; c.tz = tz; c.d = want; c.init = true; }
+    const k = 1 - Math.exp(-dt * (4 + wide * 1.5));
     c.tx += (tx - c.tx) * k; c.tz += (tz - c.tz) * k;
-    c.d += (want - c.d) * (1 - Math.exp(-dt * 1.4));
-    const s = c.side, d = c.d;
-    c.ex = c.tx;
-    if (asp < 1.2) { c.ey = d * 1.08; c.ez = c.tz * 0.7 + s * (d * 0.6 + 1); }   // dikey ekran: daha tepeden
-    else { const el = 0.49; c.ey = 0.8 + d * Math.sin(el); c.ez = c.tz + s * d * Math.cos(el); }
-    c.lx = c.tx; c.ly = asp < 1.2 ? 0.3 : 0.7; c.lz = asp < 1.2 ? c.tz * 0.9 + s * 0.3 : c.tz;
+    let minimum = 0;
+    if (pl && !debug && v0.sub !== 'goal' && v0.sub !== 'pen') {
+      // Kamera uzayında bir noktanın yatay ve düşey sınırlar için gerektirdiği mesafe.
+      const tan = Math.tan(c.fov / 2);
+      const fit = (x, y, z) => {
+        const u = s * (x - c.tx), v = s * (z - c.tz), h = y - ly;
+        const up = cs * h - sn * v;
+        const depth = cs * v + sn * h;
+        const buttons = (this.lefty ? -u : u) > 0;
+        const side = 0.84 - (buttons ? 0.15 : 0) * clamp(0.5 - up / 4, 0, 1);
+        return depth + Math.max(Math.abs(u) / (asp * side), Math.abs(up) / (up > 0 ? 0.69 : 0.62)) / tan;
+      };
+      minimum = Math.max(fit(m.x, 0, m.z), fit(m.x, 2.25, m.z), fit(B.x, B.y, B.z));
+      want = Math.max(want, minimum);
+    }
+    c.d += (want - c.d) * (1 - Math.exp(-dt * (want > c.d ? 7 : 1.8)));
+    // Hareketli hedef kenara ulaşmadan son güvenlik payını kullan.
+    c.d = Math.max(c.d, minimum * 0.93);
+    c.ex = c.lx = c.tx;
+    c.ly = ly; c.ey = ly + c.d * sn;
+    c.lz = c.tz; c.ez = c.tz + s * c.d * cs;
     // penaltı: vurucunun arkasından kaleye bakan yayın açısı (vuruştan sonra da kısa süre)
     if (v0 && v0.sub === 'pen' && v0.sp) { this.penSp = v0.sp; this.penT = performance.now(); }
     const penOn = !!this.penSp && v0 && v0.phase === 'play' && (v0.sub === 'pen' || (performance.now() - (this.penT || 0) < 2200 && v0.sub !== 'ko'));
@@ -4551,7 +4740,7 @@ Object.assign(Game.prototype, {
     const c = this.cam, mt = this.mats;
     const sh = this.rpOn ? 0 : this.shake * this.shake * 0.6;
     const jx = (Math.random() - 0.5) * sh, jy = (Math.random() - 0.5) * sh;
-    this.fov = this.rpOn ? (asp < 1.2 ? 0.9 : 0.6) : asp < 1.2 ? 0.95 : 0.56;
+    this.fov = this.rpOn ? (asp < 1.2 ? 0.9 : 0.6) : c.fov;
     M.persp(mt.P, this.fov, asp, 0.4, 420);
     M.look(mt.V, c.ex + jx, c.ey + jy, c.ez, c.lx + jx * 0.4, c.ly + jy * 0.4, c.lz);
     M.mul(mt.VP, mt.P, mt.V);
@@ -4873,29 +5062,46 @@ Object.assign(Game.prototype, {
       el.pb.classList.toggle('tk', pKey === 'tk' || pKey === 'dim');
       el.pb.classList.toggle('dim', pKey === 'dim');
       el.pb.lastChild.textContent = pKey === 'shot' ? 'ŞUT' : pKey === 'chip' ? 'AŞIRT' : pKey === 'hd' ? 'KAFA' : pKey === 'vo' ? 'VOLE' : 'MÜDAHALE';
-      el.pb.querySelector('span').textContent = pKey === 'tk' || pKey === 'dim' ? '🦶' : '⚽';
+      el.pb.setAttribute('aria-label', el.pb.lastChild.textContent);
+      el.pb.querySelector('span').innerHTML = hsIcon(pKey === 'tk' || pKey === 'dim' ? 'tk' : 'shot');
     }
-    const sKey = own ? 'pass' : !can ? 'dim' : mateOwn ? 'call' : 'press';
+    if ((this.passHold && !own) || (this.press && (own || mateOwn || !can))) this.cancelPass();
+    if (this.charge && (!can || (!own && !loose))) this.cancelShot();
+    const passPower = this.passHold ? clamp((performance.now() - this.passHold.t0) / 320, 0, 1) : 0;
+    if (this.passHold) el.passRing.setAttribute('stroke-dasharray', `${passPower * this.CIRC} ${this.CIRC}`);
+    const sKey = own ? (passPower === 1 ? 'lob' : 'pass') : !can ? 'dim' : mateOwn ? 'call' : 'press';
     if (sKey !== this.sKey) {
       this.sKey = sKey;
       el.sbt.classList.toggle('call', sKey === 'call');
+      el.sbt.classList.toggle('lob', sKey === 'lob');
       el.sbt.classList.toggle('press', sKey === 'press');
       el.sbt.classList.toggle('dim', sKey === 'dim');
-      el.sbt.lastChild.textContent = sKey === 'call' ? 'İSTE' : sKey === 'press' ? 'BASKI' : 'PAS';
-      el.sbt.querySelector('span').textContent = sKey === 'call' ? '🙋' : sKey === 'press' ? '🏃' : '🎯';
+      el.sbt.lastChild.textContent = sKey === 'call' ? 'İSTE' : sKey === 'press' ? 'BASKI' : sKey === 'lob' ? 'HAVADAN' : 'PAS';
+      el.sbt.setAttribute('aria-label', el.sbt.lastChild.textContent);
+      el.sbt.querySelector('span').innerHTML = hsIcon(sKey === 'dim' ? 'pass' : sKey);
     }
-    el.sbt.classList.toggle('on', !!this.press);
-    // ÇALIM / KAY ve ARA PAS
+    el.sbt.classList.toggle('on', !!(this.press || this.passHold));
+    el.joy.classList.toggle('fast', !!this.me.spr);
+    // ÇALIM / KAY ve ARA PAS / MARKAJ
     const tKey = !play || this.meI < 0 ? 'off' : own ? 'sk' : can && !mateOwn ? 'kay' : 'dim';
     if (tKey !== this.tKey) {
       this.tKey = tKey;
       el.tbt.classList.toggle('kay', tKey === 'kay');
       el.tbt.classList.toggle('dim', tKey === 'dim' || tKey === 'off');
       el.tbt.lastChild.textContent = tKey === 'kay' ? 'KAY' : 'ÇALIM';
-      el.tbt.querySelector('span').textContent = tKey === 'kay' ? '🦵' : '🌀';
+      el.tbt.setAttribute('aria-label', el.tbt.lastChild.textContent);
+      el.tbt.querySelector('span').innerHTML = hsIcon(tKey === 'kay' ? 'kay' : 'sk');
     }
-    const uKey = own ? 'on' : 'off';
-    if (uKey !== this.uKey) { this.uKey = uKey; el.ubt.classList.toggle('off', uKey === 'off'); el.ubt.classList.toggle('dim', false); }
+    const uKey = own ? 'thru' : can && !mateOwn ? 'mark' : 'off';
+    if (uKey !== 'mark') this.mark = null;
+    if (uKey !== this.uKey) {
+      this.uKey = uKey;
+      el.ubt.classList.toggle('off', uKey === 'off');
+      el.ubt.classList.remove('dim');
+      el.ubt.lastChild.textContent = uKey === 'mark' ? 'MARKAJ' : 'ARA PAS';
+      el.ubt.setAttribute('aria-label', el.ubt.lastChild.textContent);
+      el.ubt.querySelector('span').innerHTML = hsIcon(uKey === 'mark' ? 'mark' : 'thru');
+    }
     if (this.charge) {
       const p = clamp((performance.now() - this.charge.t0) / 900, 0, 1);
       el.pw.setAttribute('stroke-dasharray', `${(p * this.CIRC).toFixed(1)} ${this.CIRC}`);
@@ -4912,7 +5118,7 @@ Object.assign(Game.prototype, {
       const e = this.ents[this.meI], p = e && this.project(e.rx, 2.9, e.rz);
       if (p) { el.ptag.style.display = 'block'; el.ptag.style.transform = `translate(${p[0].toFixed(0)}px, ${p[1].toFixed(0)}px) translate(-50%, -100%)`; }
     } else if (el.ptag.style.display !== 'none') el.ptag.style.display = 'none';
-    if (play && !this.tipShown && this.meI >= 0 && v.sub === 'live') { this.tipShown = true; this.chipTip = false; this.tip('🕹️ Sürükle: koş (sonuna kadar: depar) · ⚽ ŞUT: yeşilde bırak · 🎯 PAS · ➶ ARA PAS · 🌀 ÇALIM · savunmada 🦶 MÜDAHALE / 🏃 BASKI / 🦵 KAY', 5600); }
+    if (play && !this.tipShown && this.meI >= 0 && v.sub === 'live') { this.tipShown = true; this.chipTip = false; this.tip('Depar için sonuna kadar sürükle · Şutu yeşilde bırak', 3200); }
     // maçta bir kez: topla kaleye yaklaşırken rakip kaleci çizgiden çıkmışsa aşırtmayı hatırlat
     if (play && !this.chipTip && v.sub === 'live' && this.iOwn()) {
       const dir = HS.dirOf(this.myTeam), gx = dir * HX, m = this.me, kp = this.ents.find((e) => e.kp && e.team !== this.myTeam && e.rx !== undefined);
@@ -4955,13 +5161,26 @@ Object.assign(Game.prototype, {
     g.beginPath(); g.arc(X2(B.x), Y2(B.z), 4, 0, TAU); g.fill(); g.stroke();
   },
   labels() {
-    const v = this.view;
+    const v = this.view, edge = this.el.edge;
+    let showEdge = false;
+    if (this.X && this.playing() && !this.rpOn && (v.sub === 'live' || v.sub === 'fk' || v.sub === 'ko')) {
+      const p = this.project(this.me.x, 1, this.me.z);
+      const w = this.vw, h = this.vh;
+      if (p && (p[0] < 12 || p[0] > w - 12 || p[1] < 12 || p[1] > h - 12)) {
+        const dx = p[0] - w / 2, dy = p[1] - h / 2;
+        const t = Math.min((w / 2 - 38) / Math.abs(dx), (h / 2 - 54) / Math.abs(dy));
+        edge.style.transform = `translate(${w / 2 + t * dx}px,${h / 2 + t * dy}px) translate(-50%,-50%)`;
+        edge.firstChild.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
+        showEdge = true;
+      }
+    }
+    edge.style.display = showEdge ? 'flex' : 'none';
     if (!v || v.phase !== 'play' || !this.X || this.rpOn || (this.cam.pk || 0) > 0.3) { if (this.lblOn) { this.el.lbls.style.display = 'none'; this.lblOn = false; } return; }
     if (!this.lblOn) { this.el.lbls.style.display = ''; this.lblOn = true; }
     const L = [], own = this.actSeg ? this.actSeg.own : -1;
     this.ents.forEach((e, i) => {
       if (e.rx === undefined) return;
-      const show = !e.bot || i === own || i === this.meI || ((e.st & 64) && e.team === this.myTeam);
+      const show = e === this.mark || !e.bot || i === own || i === this.meI || ((e.st & 64) && e.team === this.myTeam);
       if (!show) { if (e.lbl) e.lbl.style.display = 'none'; return; }
       if (!e.lbl) { e.lbl = document.createElement('div'); this.el.lbls.appendChild(e.lbl); }
       const call = (e.st & 64) && e.team === this.myTeam;
@@ -4969,7 +5188,7 @@ Object.assign(Game.prototype, {
       const cls = `lbl t${e.team}${meL ? ' me' : ''}${call ? ' call' : ''}${meL && st < 0.3 ? ' lo' : ''}`;
       if (e.lbl.className !== cls) e.lbl.className = cls;
       if (meL && Math.abs((e.lblSt ?? -1) - st) > 0.02) { e.lblSt = st; e.lbl.style.setProperty('--st', st.toFixed(2)); }
-      const nm = i === this.meI ? 'SEN' : `${e.num} · ${e.n.replace(/\s*[\u{1F916}\u{1F9E4}]\s*$/u, '')}`;
+      const nm = i === this.meI ? 'SEN' : e === this.mark ? 'MARKAJ' : `${e.num} · ${e.n.replace(/\s*[\u{1F916}\u{1F9E4}]\s*$/u, '')}`;
       if (e.lblN !== nm) { e.lblN = nm; e.lbl.textContent = nm; e.lblW = 0; }
       const p = this.project(e.rx, 2.12, e.rz);
       if (!p) { e.lbl.style.display = 'none'; return; }
@@ -4991,34 +5210,27 @@ Object.assign(Game.prototype, {
       const T = v.T || [];
       key = `ready|${JSON.stringify([o.dur, o.size, o.diff, o.wx, v.N])}|${JSON.stringify(T)}|${v.me}|${ctx.isHost}`;
       const chip = (k, val, lab) => `<button class="${o[k] === val ? 'on' : ''}" data-game-action="opt" data-payload='${JSON.stringify({ k, v: val })}'>${lab}</button>`;
-      const col = (t) => `<div class="tm t${t}"><b><i></i>${TEAM[t].ns}</b><ul>${T.map((p, i) => [p, i]).filter(([p]) => p[2] === t).map(([p, i]) => `<li class="${p[6] ? 'bot' : ''}${i === v.me ? ' me' : ''}"><em>${p[4]}</em>${p[5] ? '🧤 ' : ''}${name(p[1])}${p[6] && !p[5] ? ' 🤖' : ''}</li>`).join('')}</ul></div>`;
+      const col = (t) => `<div class="tm t${t}"><b><i></i>${TEAM[t].ns}</b><ul>${T.map((p, i) => [p, i]).filter(([p]) => p[2] === t).map(([p, i]) => `<li class="${p[6] ? 'bot' : ''}${i === v.me ? ' me' : ''}"><em>${p[4]}</em><span>${p[5] ? '🧤 ' : ''}${name(p[1])}${p[6] && !p[5] ? ' 🤖' : ''}</span></li>`).join('')}</ul></div>`;
       const meRow = T[v.me];
       const DIFF = ['Kolay', 'Orta', 'Zor'];
       html = `<div class="card hsr">
-        <div class="top"><div class="tt">⚽ Halı Saha</div><div class="sub">${o.dur} dk · ${v.N}'e ${v.N} + kaleciler · botlar ${DIFF[o.diff] || ''}</div></div>
+        <div class="top"><div class="tt">⚽ Halı Saha</div><div class="sub">${o.dur} dk · ${v.N}'e ${v.N} + kaleciler · botlar ${DIFF[o.diff] || ''}</div><button class="tune" data-hs="controls">⚙ Kontroller</button></div>
         <div class="grid">
           <div>
             <div class="teams">${col(0)}${col(1)}</div>
-            ${meRow && !meRow[6] ? `<button class="swap" data-game-action="team">⇄ Takımımı değiştir (şu an ${TEAM[meRow[2]].ns})</button>` : ''}
+            ${meRow && !meRow[6] ? `<button class="swap" data-game-action="team">⇄ Takımımı değiştir</button>` : ''}
           </div>
           <div>
-            <div class="how">
-              <div><span class="k">🕹️</span><span><b>Solda sürükle: koş</b><small>Sonuna kadar itersen depar atarsın (yeşil çubuk biter)</small></span></div>
-              <div><span class="k">⚽</span><span><b>ŞUT: nişan al, basılı tut, bırak</b><small>Halka yeşildeyken bırak: en isabetli. Basılıyken parmağını yukarı kaydırırsan aşırtma: kaleci çıkmışsa üstünden. Gelen topa önceden basarsan ilk dokunuşta vurursun: kafa, vole</small></span></div>
-              <div><span class="k">🎯</span><span><b>PAS / ➶ ARA PAS</b><small>Pas en uygun arkadaşa gider, uzun basarsan havadan. Ara pas koşan arkadaşın önüne</small></span></div>
-              <div><span class="k">🌀</span><span><b>ÇALIM: yönle birlikte bas</b><small>İleri: makas · yana: topu yana çek · geri: topu çekip dön</small></span></div>
-              <div><span class="k">🦶</span><span><b>MÜDAHALE · 🦵 KAY · 🏃 BASKI</b><small>Müdahalede oyuncun topçuya kendi gider. Baskıyı basılı tut. Arkadaşında top varken İSTE</small></span></div>
-            </div>
             ${ctx.isHost ? `<div class="opt">
               <div class="r"><span>Süre</span><div class="cs">${(o.durs || [2, 3, 5]).map((d) => chip('dur', d, d + ' dk')).join('')}</div></div>
               <div class="r"><span>Kadro</span><div class="cs">${(o.sizes || [3, 4, 5]).map((d) => chip('size', d, d + '’e ' + d)).join('')}</div></div>
               <div class="r"><span>Botlar</span><div class="cs">${[0, 1, 2].map((d) => chip('diff', d, DIFF[d])).join('')}</div></div>
               <div class="r"><span>Hava</span><div class="cs">${[[1, '☀️ Açık'], [2, '🌧️ Yağmur'], [3, '❄️ Kar'], [0, '🎲 Rastgele']].map(([d, l]) => chip('wx', d, l)).join('')}</div></div>
-            </div>` : ''}
+            </div>` : '<p>Maç ayarlarını oda sahibi belirler. Hareket ve vuruş seçeneklerini Kontroller’den ayarlayabilirsin.</p>'}
           </div>
         </div>
-        <div class="cd"><span>Maç başlıyor</span><b data-cd></b></div>
-        ${ctx.isHost ? '<button class="kb btn" data-game-action="go">Hemen başla ▶</button>' : ''}
+        <div class="hs-foot"><div class="cd"><span>Maç başlıyor</span><b data-cd></b></div>
+        ${ctx.isHost ? '<button class="kb btn" data-game-action="go">Hemen başla ▶</button>' : ''}</div>
       </div>`;
     } else if (v.phase === 'play') key = 'play';
     else if (v.phase === 'final') {
@@ -5050,10 +5262,11 @@ Object.assign(Game.prototype, {
     if (key !== this.panelKey) {
       this.panelKey = key;
       const p = this.el.panel;
-      const sc = p.querySelector('.card') ? p.querySelector('.card').scrollTop : 0;
+      const sc = p.querySelector('.grid')?.scrollTop || 0;
+      if (this.el.settings.open && v.phase !== 'ready') this.el.settings.close();
       p.innerHTML = html;
       p.classList.toggle('on', !!html);
-      if (p.querySelector('.card')) p.querySelector('.card').scrollTop = sc;
+      if (p.querySelector('.grid')) p.querySelector('.grid').scrollTop = sc;
       this.cdEl = p.querySelector('[data-cd]');
       this.goBtn = p.querySelector('[data-game-action="go"]');
     }
@@ -5116,6 +5329,10 @@ Object.assign(Game.prototype, {
     window.removeEventListener('keydown', this.onKey);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);
+    document.removeEventListener('visibilitychange', this.onBlur);
+    window.removeEventListener('resize', this.onBlur);
+    clearTimeout(this.tipT);
+    clearTimeout(this.tkT);
     try {
       if (this.X && !this.X.gl.isContextLost()) {
         this.freeWorld();
@@ -5127,6 +5344,7 @@ Object.assign(Game.prototype, {
         this.X.gl.getExtension('WEBGL_lose_context')?.loseContext();
       }
     } catch { /* yok say */ }
+    if (this.el.settings.open) this.el.settings.close();
     this.el.wrap.remove();
     document.documentElement.style.overflow = this.prevOverflow || '';
   },
