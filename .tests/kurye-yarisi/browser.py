@@ -68,7 +68,9 @@ def control_layouts(page):
                     const meter = game.el.meter.getBoundingClientRect();
                     const separate = (a,b) => a.right + 8 <= b.left || a.left >= b.right + 8 ||
                         a.bottom + 8 <= b.top || a.top >= b.bottom + 8;
-                    return controls.length === 3 && meter.width > 0 && controls.every((a,i) =>
+                    const fits = [...game.el.wrap.querySelectorAll('.meter,.ky-charge,.ky-route,.r1')]
+                        .every(e => e.scrollWidth <= e.clientWidth + 1);
+                    return fits && controls.length === 3 && meter.width > 0 && controls.every((a,i) =>
                         a.width >= 48 && a.height >= 48 && a.left >= 0 && a.right <= innerWidth &&
                         a.bottom <= innerHeight && a.top >= 0 && separate(a,meter) &&
                         controls.every((b,j) => i === j || separate(a,b)));
@@ -108,6 +110,62 @@ def gestures(page):
     }""")
 
 
+def race_hud(page):
+    # Run the production physics for both turbo sources, including the halfway tick.
+    states = page.evaluate("""() => {
+        const { G:g, KY } = games['kurye-yarisi']._dbg();
+        const states = [];
+        const snapshot = () => {
+            g.hud(now);
+            const { total, remaining, charge, segs } = g.el;
+            const first = getComputedStyle(segs[0]).backgroundColor;
+            const last = getComputedStyle(segs.at(-1)).backgroundColor;
+            states.push([total.textContent, remaining.textContent, charge.textContent,
+                segs.filter(e => e.classList.contains('f')).length, first !== last]);
+        };
+        const original = g.track;
+        const track = g.track = {len: KY.LEN, items: [], obs: []};
+        const r = g.me = KY.runner(1, -1.9);
+        snapshot();
+        Object.assign(r, {d: 480.3, items: 19, meter: 9});
+        snapshot();
+        track.items.push({x:0, y:0.8, z:r.d});
+        const advance = ticks => {
+            for (let i = 0; i < ticks; i++) g.sim(g.view.startAt + (g.simT + 1.01 / 120) * 1000);
+            snapshot();
+        };
+        advance(1);
+        advance(60);
+        // A pad during a longer boost must not refill the visual gauge.
+        track.obs.push({...KY.SPEC.pad, k:'pad', id:0, z:r.d, x:0});
+        advance(96);
+        advance(157);
+        track.obs.push({...KY.SPEC.pad, k:'pad', id:1, z:r.d, x:0});
+        advance(1);
+        advance(108);
+        advance(109);
+        r.d = KY.LEN - 0.2;
+        snapshot();
+        r.done = true;
+        snapshot();
+        if (getComputedStyle(g.el.meter).display !== 'none') throw Error('Finish meter visible');
+        g.track = original;
+        g.me = null;
+        g.hud(now);
+        if (!g.el.items.hidden || getComputedStyle(g.el.meter).display !== 'none')
+            throw Error('Spectator sees personal counters');
+        return states;
+    }""")
+    assert states[0] == ['0', '1000 m', '0/10', 0, False], states
+    assert states[1] == ['19', '520 m', '9/10', 9, True], states
+    assert states[2][0] == '20'
+    assert [s[2:] for s in states[2:9]] == [
+        ['2,6 sn', 10, False], ['2,1 sn', 9, True], ['1,3 sn', 5, True], ['0/10', 0, False],
+        ['1,8 sn', 10, False], ['0,9 sn', 5, True], ['0/10', 0, False],
+    ], states
+    assert [s[1] for s in states[-2:]] == ['1 m', '0 m'], states
+
+
 def run(browser):
     page = browser.new_page(viewport={'width': 360, 'height': 740}, has_touch=True, reduced_motion='reduce')
     errors = []
@@ -119,7 +177,7 @@ def run(browser):
     page.evaluate("openGame('kurye-yarisi', {phase:'ready', racing:true})")
     page.wait_for_selector('#ky .card')
     assert page.evaluate("!!games['kurye-yarisi']._dbg().G.X") == GL
-    page.wait_for_function("""['ready', 'controls'].every(key =>
+    page.wait_for_function("""['ready', 'controls', 'hud'].every(key =>
         document.querySelector(`#ky.ky-courier link[href$="${key}.css"]`)?.sheet)""")
     if not GL:
         for width, height in [(320,568), (390,844), (568,320), (844,390), (360,740)]:
@@ -162,6 +220,7 @@ def run(browser):
         page.keyboard.press('ArrowUp')
     page.evaluate('now+=100')
     page.wait_for_function("games['kurye-yarisi']._dbg().G.me.air")
+    race_hud(page)
     close_game(page, 'kurye-yarisi')
     assert not errors, errors
 

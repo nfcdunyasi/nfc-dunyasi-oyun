@@ -5391,10 +5391,24 @@ class Game {
           <button class="ib so" data-act="sound" aria-label="Efektleri aç/kapat">${sfx.isMuted() ? '🔇' : '🔊'}</button>
           <button class="ib ex" aria-label="Oyunlardan çık" style="display:none">✕</button>
         </div>
-        <div class="bar"><div class="fill"></div><span class="flag">🏁</span></div>
+        <div class="ky-route">
+          <div class="ky-items" hidden><span aria-hidden="true">${FOOD_EMOJI[this.food[0]]}</span><b></b></div>
+          <div class="bar" aria-hidden="true"><div class="fill"></div></div>
+          <div class="ky-left">
+            <svg aria-hidden="true" viewBox="0 0 20 20" width="17" height="17" fill="currentColor">
+              <path d="M2 1h2v18H2zM4 2h14v12H4z"/><path fill="#161329" d="M4 2h5v4H4zm9 0h5v4h-5zM9 6h4v4H9zm-5 4h5v4H4zm9 0h5v4h-5z"/>
+            </svg><b></b>
+          </div>
+        </div>
       </div>
       <div class="note"></div><div class="toastk"></div><div class="tip"></div>
-      <div class="meter" style="display:none"><span class="ic">${FOOD_EMOJI[this.food[0]]}</span><div class="seg">${'<i></i>'.repeat(KY.NEED)}</div><span class="tb">TURBO</span></div>
+      <div class="meter" style="display:none">
+        <div class="ky-charge">
+          <svg aria-hidden="true" viewBox="0 0 16 20" width="15" height="18" fill="currentColor"><path d="M7 0h8l-5 7h6L4 20l2-9H0z"/></svg>
+          TURBO<b></b>
+        </div>
+        <div class="seg" aria-hidden="true">${'<i></i>'.repeat(KY.NEED)}</div>
+      </div>
       <div class="ctl off" role="group" aria-label="Sürüş kontrolleri" inert>
         <button type="button" class="cb l" aria-label="Sola">${arrow(-90)}</button>
         <button type="button" class="cb j" aria-label="Zıpla">${arrow(0)} ZIPLA</button>
@@ -5403,7 +5417,7 @@ class Game {
       <div class="msg"></div>
       <div class="panel"></div>`;
     // Diğer oyunlar da #ky kullanır. Bu stil sadece yarış açılırken yüklenir ve oyunla kaldırılır.
-    for (const sheet of ['ready', 'controls']) {
+    for (const sheet of ['ready', 'controls', 'hud']) {
       const style = document.createElement('link');
       style.rel = 'stylesheet';
       style.href = new URL(`./kuryeYarisi/${sheet}.css`, import.meta.url).href;
@@ -5414,6 +5428,7 @@ class Game {
     this.el = {
       wrap: w, cv: q('canvas'), lbls: q('.lbls'), fx: q('.fx'), vig: q('.vig'), pos: q('.pos'), posB: q('.pos b'), posS: q('.pos small'),
       tm: q('.tm'), ex: q('.ex'), bar: q('.bar'), fill: q('.bar .fill'), note: q('.note'), meter: q('.meter'), segs: [...w.querySelectorAll('.seg i')],
+      items: q('.ky-items'), total: q('.ky-items b'), remaining: q('.ky-left b'), charge: q('.ky-charge b'),
       ctl: q('.ctl'), bl: q('.cb.l'), bj: q('.cb.j'), br: q('.cb.r'), msg: q('.msg'), panel: q('.panel'), hud: q('.hud'), toastk: q('.toastk'), tip: q('.tip'),
     };
     this.dots = new Map();
@@ -5603,6 +5618,7 @@ class Game {
     this.me = v.racing ? KY.runner(mine0?.l ?? 1, Math.min(0, mine0?.d ?? 0)) : null;
     this.simT = 0;
     this.touches.clear();
+    this.turboSpanMs = 0;
     this.inp.l = 0; this.inp.r = 0; this.inp.j = 0;
     this.ghosts.forEach((g) => g.lbl?.remove());
     this.ghosts.clear();
@@ -5811,7 +5827,10 @@ class Game {
     const H = 1 / 120;
     let n = 0;
     while (this.simT + H <= el && n < 150) {
+      const prevTurbo = r.turbo;
       KY.step(r, this.track, H, this.inp);
+      // Mevcut turboyu uzatmayan hız pedi, sayacı yeniden doldurmasın.
+      if (r.turbo > prevTurbo) this.turboSpanMs = Math.round(r.turbo * 1000);
       this.simT += H;
       n += 1;
       if (r.ev.length) { const evs = r.ev.splice(0); evs.forEach((e) => this.onEvent(e, sNow)); }
@@ -6596,19 +6615,43 @@ class Game {
       d.style.left = `${clamp((s.f != null ? KY.LEN : s.d) / KY.LEN, 0, 1) * 100}%`;
     });
     this.dots.forEach((d, id) => { if (!seen.has(id)) { d.remove(); this.dots.delete(id); } });
-    if (r) this.el.fill.style.width = `${clamp(r.d / KY.LEN, 0, 1) * 100}%`;
+    // İzleyici liderin mesafesini takip eder, kişisel sayaçlar yalnızca yarışçıya aittir.
+    const distance = r ? (r.done ? KY.LEN : r.d) : (st[0]?.f != null ? KY.LEN : st[0]?.d ?? 0);
+    const progress = clamp(distance, 0, KY.LEN);
+    this.el.fill.style.width = `${progress / KY.LEN * 100}%`;
+    const remaining = Math.ceil(KY.LEN - progress);
+    if (remaining !== this.lastRemaining) {
+      this.lastRemaining = remaining;
+      this.el.remaining.textContent = `${remaining} m`;
+      this.el.remaining.setAttribute('aria-label', `Bitişe ${remaining} metre`);
+    }
+    if (this.el.items.hidden !== !r) this.el.items.hidden = !r;
+    if (r && r.items !== this.lastItems) {
+      this.lastItems = r.items;
+      this.el.total.textContent = r.items;
+      this.el.total.setAttribute('aria-label', `Toplanan ürün sayısı ${r.items}`);
+    }
     // turbo vinyeti
     const wantTb = !!r && r.turbo > 0 && !r.done;
     if (!this.flashing && wantTb !== !!this.vigTb) { this.vigTb = wantTb; this.el.vig.className = wantTb ? 'vig on tb' : 'vig'; }
-    // turbo sayacı
-    if (r) {
-      const hot = r.turbo > 0;
-      const fillN = hot ? Math.ceil((r.turbo / 2.6) * KY.NEED) : r.meter;
-      if (fillN !== this.meterN || hot !== this.meterHot) {
-        this.meterN = fillN; this.meterHot = hot;
-        this.el.meter.classList.toggle('hot', hot);
-        this.el.segs.forEach((s, i) => s.classList.toggle('f', i < fillN));
-      }
+    if (r && !r.done && racing) this.updateTurboMeter(r);
+  }
+
+  updateTurboMeter(r) {
+    // Fizik adımlarının yuvarlama farkı dilimi ve süreyi bir adım geciktirmesin.
+    const ms = Math.round(r.turbo * 1000);
+    const hot = ms > 0;
+    const value = hot ? Math.ceil(ms / 100) : r.meter;
+    if (value !== this.meterValue || hot !== this.meterHot) {
+      this.meterValue = value;
+      this.meterHot = hot;
+      this.el.meter.classList.toggle('hot', hot);
+      this.el.charge.textContent = hot ? fmtSec(value * 100) : `${value}/${KY.NEED}`;
+    }
+    const fillN = hot ? Math.ceil(KY.NEED * ms / (this.turboSpanMs || ms)) : r.meter;
+    if (fillN !== this.meterN) {
+      this.meterN = fillN;
+      this.el.segs.forEach((seg, i) => seg.classList.toggle('f', i < fillN));
     }
   }
 

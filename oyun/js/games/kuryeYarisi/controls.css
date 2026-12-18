@@ -63,18 +63,6 @@
   max-width: calc(100% - var(--ky-left) - var(--ky-right) - 2 * var(--ky-key) - 2 * var(--ky-gap));
   bottom: var(--ky-bottom);
 }
-#ky.ky-courier:is(.hand-r, .hand-l) .seg { min-width: 0; }
-@media (max-width: 410px) {
-  #ky.ky-courier:is(.hand-r, .hand-l) .meter.hot .tb {
-    position: absolute;
-    bottom: calc(100% + 4px);
-    left: 50%;
-    transform: translateX(-50%);
-    padding: 2px 8px;
-    border-radius: 8px;
-    background: #151125;
-  }
-}
 /* Yatayda yönler sol başparmakta, zıplama sağda. */
 @media (orientation: landscape), (min-width: 600px) {
   #ky.ky-courier.hand-2 .ctl { justify-content: flex-start; }
