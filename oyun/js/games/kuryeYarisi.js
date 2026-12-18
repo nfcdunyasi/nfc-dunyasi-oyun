@@ -6952,6 +6952,14 @@ class Game {
     return list.sort((p,q) => p.part - q.part);
   }
 
+  // Kutu ve neon halesi, ağaçlardan uzak aynı noktaya bağlanır.
+  signMount(L,s,a,end,lastSign) {
+    const mount=[a+.27,(a+end)/2,end-.27].find(d=>d-lastSign[s]>=3 &&
+      !L.trees.some(t=>t.s===s && Math.abs(t.d-d)<1.7*t.h+.1));
+    if (mount!==undefined) lastSign[s]=mount;
+    return mount;
+  }
+
   buildFronts(mb, world) {
     const list = this.frontList(world.L), offsets = [];
     const uv = (x, y, w, h) => [(x+1)/1024, (y+1)/512, (x+w-1)/1024, (y+h-1)/512];
@@ -6983,10 +6991,8 @@ class Game {
         facadeSign(mb, s, mid-.48, mid+.48, .18, 2.30, doorUV(3), .043);
 
         // Tabela ağaç taçlarına denk gelirse cephedeki başka bir boşluğa al.
-        const mount = [a+.27, mid, end-.27].find(d => d-lastSign[s] >= 3 &&
-          !world.L.trees.some(t => t.s === s && Math.abs(t.d-d) < 1.7*t.h+.1));
+        const mount = this.signMount(world.L,s,a,end,lastSign);
         if (mount === undefined) continue;
-        lastSign[s] = mount;
         // Kaldırımın üzerinde çift yüzlü ışıklı kutu ve duvar konsolları.
         const sign = uv((shop%16)*64, Math.floor(shop/16)*64, 64, 64);
         const side = fx(s), z = -mount+.07, x = 5.32*side;
@@ -7446,7 +7452,7 @@ class Game {
   releaseDistricts() {
     const D = this.districts;
     if (D && !this.lost) {
-      for (const m of [D.mesh,D.signs,D.sea,D.boat,D.buoy,D.tunnel,D.bridge,D.center,...D.stalls]) freeMesh(this.X,m);
+      for (const m of [D.mesh,D.signs,D.sea,D.boat,D.buoy,D.tunnel,D.bridge,D.center,D.neon?.mesh,...D.stalls]) freeMesh(this.X,m);
     }
     this.districts = null;
   }
@@ -7744,6 +7750,119 @@ class Game {
     return day;
   }
 
+  // Ay ışığı ve vitrinler yalnızca Kurye'nin gece yarışlarında etkin.
+  // Yağmurun ayrı gök ve sis ayarlarını, şimşek geçişini koru.
+  nightLighting(base,rain) {
+    if (base.night!==1) return base;
+    if (this.nightScene?.base!==base || this.nightScene.rain!==rain) {
+      this.nightScene={
+        ...base, base, rain,
+        top:rain ? base.top : '#080f32', hor:rain ? '#313958' : '#483970',
+        fog:rain ? '#27314c' : '#273559',
+        sky:rain ? [.24,.29,.45] : [.26,.33,.51],
+        gnd:[.16,.14,.24], sunC:[.34,.43,.72], lampC:[1.28,1.11,.84],
+        grade:{bloom:.74,th:.65,white:.16,sat:1.08,con:.10,vig:.46},
+      };
+    }
+    return this.nightScene;
+  }
+
+  neonColor(L,d,s,shop) {
+    if (d>=L.market.a && d<L.market.b) return shop%2 ? '#ff438b' : '#ffae42';
+    if (d>=L.center.a) return (shop+s)%2 ? '#b475ff' : '#29edff';
+    return s ? '#37e6ff' : '#fa678c';
+  }
+
+  // Sabit ışıklar tek bir eklemeli çizim tamponunda. Yakındaki zemin
+  // yansımaları şeritlerin dışında, derinlik testi duvarların arkasını örter.
+  buildNeon(mb,world) {
+    const {L}=world, {coast,bridge,center}=L;
+    const fronts=this.frontList(L), offsets=[], lastSign=[-Infinity,-Infinity];
+    const cyan='#23dffa', pink='#ff4f96', gold='#ffb550';
+    const pool=(x,y,d,w,l,color,power)=>{
+      mb.disc(x,y,-d,w,l,10,C(color,power),C(color,0));
+    };
+    const halo=(x,y,d,w,h,color,power)=>{
+      mb.push().T(x,y,-d,0,Math.PI/2);
+      pool(0,0,0,w,h,color,power);
+      mb.pop();
+    };
+    let index=0;
+    for (let i=world.first; i<=world.last; i++) {
+      offsets.push(mb.d.length/STRIDE.un);
+      const here=d=>d>=i*CH && d<(i+1)*CH;
+      while (index<fronts.length && fronts[index].part<=i) {
+        const {part,s,a,end,shop}=fronts[index++];
+        if (part!==i || shop<0) continue;
+        const d=(a+end)/2, k=fx(s), color=this.neonColor(L,d,s,shop);
+        const w=Math.min(3.68,(end-a-.6)/2);
+        // Tabela alt kenarı ile iki vitrin sütunu. Yazı açık kalır.
+        facadeQuad(mb,s,d-w,d+w,2.988,3.055,C(color,.97),.197);
+        for (const edge of [a+.22,end-.22]) {
+          facadeQuad(mb,s,edge-.034,edge+.034,.26,2.9,C(color,.79),.126);
+        }
+        pool(k*5.38,.157,d,1.36,w+.35,color,world.rain ? .23 : .32);
+        const mount=this.signMount(L,s,a,end,lastSign);
+        if (mount!==undefined) {
+          // Kutu yüzleri haleyi örter, simge ve yazı parlama altında kalmaz.
+          halo(k*5.32,4.63,mount,1.16,1.16,color,.55);
+          const x=k*5.32, z=.085-mount;
+          mb.quad([x-.51,4.10,z],[x+.51,4.10,z],[x+.51,4.16,z],[x-.51,4.16,z],C(color,.92));
+        }
+      }
+
+      // Deniz fenerinin merceği, rıhtım şeridi ve sudaki ışık izi.
+      if (here(96)) {
+        halo(-11.8,11.92,94.83,3.8,3.8,gold,.52);
+        pool(-11.8,-.37,85,2.75,9,gold,.34);
+      }
+      for (let d=Math.max(i*CH,coast.a); d<Math.min((i+1)*CH,coast.b); d+=8) {
+        const end=Math.min(d+8,(i+1)*CH,coast.b);
+        if (end>coast.pier-9.2 && d<coast.pier+9.2) continue;
+        mb.quad([-6.65,.96,-d],[-6.65,.96,-end],[-6.65,1.045,-end],[-6.65,1.045,-d],C(cyan,.8));
+      }
+
+      const start=Math.max(i*CH,bridge.a), end=Math.min((i+1)*CH,bridge.b);
+      for (const k of [-1,1]) {
+        const x=k*6.24, color=k<0 ? cyan : pink;
+        if (end>start) {
+          mb.quad([x,1.09,-start],[x,1.09,-end],[x,1.19,-end],[x,1.19,-start],C(color,.95));
+          for (let d=start+3; d<end; d+=7) pool(k*5.78,.159,d,.9,4,color,.34);
+        }
+        for (const d of [bridge.a+7,bridge.b-7]) {
+          if (!here(d)) continue;
+          for (const side of [-1,1]) {
+            const z=-d+side*1.03;
+            mb.quad([k*6,1.25,z],[k*6.18,1.25,z],[k*6.58,18.5,z],[k*6.4,18.5,z],C(color,.96));
+          }
+          halo(k*6.22,9,d-1.05,1.45,7,color,.39);
+          pool(k*9,-2.36,d,2.2,10,color,.38);
+        }
+      }
+      if (here(center.clock)) {
+        const z=-center.clock+2.86;
+        for (const y of [5.68,8.16,14.06]) {
+          mb.quad([8,y,z],[13.6,y,z],[13.6,y+.1,z],[8,y+.1,z],C(gold,.9));
+        }
+        halo(10.8,11,center.clock-2.47,4.4,4.4,gold,.27);
+        for (const d of [931,937,943,961,967,972]) pool(7.54,.16,d,1.5,2.7,cyan,.47);
+      }
+    }
+    offsets.push(mb.d.length/STRIDE.un);
+    return offsets;
+  }
+
+  drawNeon(world,dMin,dMax) {
+    if (world.tod.night!==1) return;
+    const D=this.districts;
+    if (!D.neon) {
+      const mb=new MB('un');
+      const offsets=this.buildNeon(mb,world);
+      D.neon={offsets,mesh:mb.build(this.X)};
+    }
+    this.drawSections(D.neon,world,dMin,dMax);
+  }
+
   daylightZones(L,d,day=true) {
     const {coast,bridge,tunnel}=L;
     const ease = v => {
@@ -7768,8 +7887,9 @@ class Game {
     const spd = r && !r.done ? r.v : 0;
     const fov = this.cameraMatrix(asp);
     const shift = this.lens || 0;
-    const camD=-c.z, day=tod.night===0;
+    const camD=-c.z, day=tod.night===0, night=tod.night===1;
     const {open,roof}=this.daylightZones(Wd.L,camD,day);
+    if (night) tod=this.nightLighting(tod,Wd.rain);
     if (day) tod=this.daylight(tod,open,roof);
     else if (roof>0) tod={...tod,lampC:tod.lampC.map(v=>v+.62*roof)};
     const lampOn = tod.lampC[0] > 0;
@@ -7930,8 +8050,20 @@ class Game {
     // yalnız yarış nesnelerine uygula ve bitince çizim durumunu geri al.
     const u=X.lit.u;
     if (day) gl.uniform3f(u.uGnd,.74,.69,.62);
+    if (night) {
+      // Koni ve paketlerin sürücüye bakan yüzleri farın dışında da görünür.
+      gl.uniform3f(u.uGnd,.72,.59,.55);
+      gl.uniform4f(u.uRim,.62,.74,1,.19);
+    }
     for (let k=0; k<dn; k++) {
-      if (day && k===sceneryStart) gl.uniform3fv(u.uGnd,tod.gnd);
+      if ((day || night) && k===sceneryStart) {
+        gl.uniform3fv(u.uGnd,tod.gnd);
+        if (night) gl.uniform4f(u.uRim,0,0,0,0);
+      }
+      if (night && k===bikeStart) {
+        gl.uniform3f(u.uGnd,.47,.42,.53);
+        gl.uniform4f(u.uRim,.35,.85,1,.34-.08*roof);
+      }
       if (day && k===bikeStart) {
         gl.uniform3f(u.uGnd,.72,.68,.62);
         gl.uniform4f(u.uRim,.72,.87,1,.17+.045*open-.05*roof);
@@ -7939,7 +8071,7 @@ class Game {
       const e=DL[k];
       drawMesh(X,e.mesh,e.m,e.tint,e.al,e.gw);
     }
-    if (day) {
+    if (day || night) {
       gl.uniform3fv(u.uGnd,tod.gnd);
       gl.uniform4f(u.uRim,0,0,0,0);
     }
@@ -7980,6 +8112,7 @@ class Game {
         if (ch?.wet) drawMesh(X, ch.wet, IDENT, ONE3, 0.85 + 0.1 * Math.sin(this.time * 7 + i));
       }
     }
+    if (night) this.drawNeon(Wd,dMin,dMax);
     const acc = K.acc;
     foodsVis.forEach((it) => { M.set(m, it.x, 0.03, -it.z, 0, 0, 0, 0.9, 1, 0.9); drawMesh(X, this.res.glow, m, acc, 0.45 + tod.night * 0.4); });
     // yolda duran araçların dörtlü flaşörleri (yanıp söner)
@@ -8004,7 +8137,7 @@ class Game {
     if (Wd.rain && this.drops) { const nr = this.fillRain(mt.V, spd); if (nr) drawDynamic(X, X.dyn2, this.pR, nr, false); }
     gl.depthMask(true);
     gl.disable(gl.BLEND);
-    postFX(X, W, H, Object.assign(tod.night > 0.6 ? { bloom: 0.9, th: 0.6, white: 0.25, sat: 1.1, con: 0.12, vig: 0.7 } : tod.night > 0.2 ? { bloom: 0.62, th: 0.72, white: 0.3, sat: 1.1, con: 0.14, vig: 0.6 } : {...tod.grade}, { rad: [0.5, 0.42, this.radK] }));
+    postFX(X, W, H, Object.assign(tod.night === .5 ? { bloom: 0.62, th: 0.72, white: 0.3, sat: 1.1, con: 0.14, vig: 0.6 } : {...tod.grade}, { rad: [0.5, 0.42, this.radK] }));
   }
 
   // WebGL olmayan cihazlarda da ön teker yukarı bakar, renk sürücüyü belirtir.
@@ -8509,6 +8642,67 @@ class Game {
     g.restore();
   }
 
+  drawNight2d(w,h,rw,originY,ppm) {
+    const {tod,L,fronts}=this.world;
+    if (tod.night!==1) return;
+    const g=this.g2, margin=(w-rw)/2;
+    const Y=d=>originY-d*ppm, from=(originY-h)/ppm, to=originY/ppm;
+    const edge=s=>w/2+fx(s)*rw/2;
+    const rect=(x,y,width,height,color)=>{
+      g.fillStyle=color;
+      g.fillRect(x,y,width,height);
+    };
+    const glow=(x,y,rx,ry,color)=>{
+      if (y+ry<0 || y-ry>h) return;
+      g.save();
+      g.translate(x,y); g.scale(rx,ry);
+      const light=g.createRadialGradient(0,0,0,0,0,1);
+      light.addColorStop(0,color); light.addColorStop(1,color.slice(0,7)+'00');
+      rect(-1,-1,2,2,light);
+      g.restore();
+    };
+    // Arka planı karart. Engel, paket, kurye ve HUD bu katmandan sonra çizilir.
+    g.save();
+    rect(0,0,w,h,'#01083380');
+    rect(0,0,margin,h,'#07113840');
+    rect(w-margin,0,margin,h,'#07113840');
+    g.globalCompositeOperation='lighter';
+    for (const {a,end,s,shop} of fronts) {
+      if (shop<0 || end<from-4 || a>to+4) continue;
+      const d=(a+end)/2, c=this.neonColor(L,d,s,shop);
+      const x=edge(s)+fx(s)*Math.min(margin*.68,rw*.17);
+      glow(x,Y(d),Math.min(70,margin+26),(end-a)*ppm*.7,c+'69');
+      rect(x-1.5,Y(end)+2,3,(end-a)*ppm-4,c+'ca');
+    }
+    const rail=(s,a,b,c,inset)=>{
+      if (a>to || b<from) return;
+      const x=edge(s)+fx(s)*inset;
+      rect(x-1.5,Y(b),3,(b-a)*ppm,c+'bf');
+      for (let d=a+3; d<b; d+=7) glow(x,Y(d),28,40,c+'66');
+    };
+    const {coast,bridge,tunnel,center}=L;
+    rail(0,coast.a,coast.pier-9.2,'#23dffa',Math.min(rw/4,margin*.69));
+    rail(0,coast.pier+9.2,coast.b,'#23dffa',Math.min(rw/4,margin*.69));
+    rail(0,bridge.a,bridge.b,'#23dffa',margin*.22);
+    rail(1,bridge.a,bridge.b,'#ff4f96',margin*.22);
+    for (const s of [0,1]) rail(s,tunnel.a,tunnel.b,'#1ccfcc',margin*.15);
+    glow(margin*.36,Y(96),42,44,'#ffbe49b0');
+    glow(w-margin/2,Y(center.clock),50,50,'#ffda82b8');
+    for (const lamp of L.lamps) {
+      if (lamp.d<from-9 || lamp.d>to+9) continue;
+      glow(edge(lamp.s)-fx(lamp.s)*rw*.15,Y(lamp.d),rw*.34,9*ppm,'#ffd88a40');
+    }
+    // Far şeridin kesirli konumunu izler. Yön değiştirirken sıçramaz.
+    if (this.me) {
+      const {d,x}=this.me;
+      const cx=w/2+x*rw/(3*KY.LANE_W);
+      g.beginPath(); g.rect(margin,0,rw,h); g.clip();
+      glow(cx,Y(d+7.2),rw*.215,8*ppm,'#ffe7b044');
+      glow(cx,Y(d+4.5),rw*.105,4*ppm,'#fff3c33b');
+    }
+    g.restore();
+  }
+
   draw2d() {
     const g = this.g2;
     const cv = this.el.cv;
@@ -8531,6 +8725,7 @@ class Game {
     this.drawFronts2d(w, h, rw, py + base * ppm, ppm);
     this.drawDistricts2d(w, h, rw, py + base * ppm, ppm);
     this.drawLandmarks2d(w,h,rw,py+base*ppm,ppm);
+    this.drawNight2d(w,h,rw,py+base*ppm,ppm);
     this.drawSidewalk2d(w, h, rw, py + base * ppm, ppm);
     g.textAlign = 'center'; g.textBaseline = 'middle';
     const EM = { cone: '🔶', barrier: '🚧', car: '🚗', van: '🚐', bus: '🚌', puddle: '💧', ramp: '⛰️', pad: '⚡' };

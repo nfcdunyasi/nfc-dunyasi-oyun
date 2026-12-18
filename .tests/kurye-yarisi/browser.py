@@ -252,6 +252,8 @@ def run(browser):
     assert page.evaluate(Path(__file__).with_name('daylight.js').read_text())
     print('OK daylight, shadow direction, tunnel transitions and headlight alignment')
     race_hud(page)
+    assert page.evaluate(Path(__file__).with_name('night.js').read_text())
+    print('OK night, neon clearance, headlight, rain, daylight isolation and buffer cleanup')
     close_game(page, 'kurye-yarisi')
     assert not errors, errors
 
