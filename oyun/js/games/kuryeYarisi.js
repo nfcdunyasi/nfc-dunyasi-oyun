@@ -5403,6 +5403,7 @@ class Game {
             <svg aria-hidden="true" viewBox="0 0 20 20" width="17" height="17" fill="currentColor">
               <path d="M2 1h2v18H2zM4 2h14v12H4z"/><path fill="#161329" d="M4 2h5v4H4zm9 0h5v4h-5zM9 6h4v4H9zm-5 4h5v4H4zm9 0h5v4h-5z"/>
             </svg><b></b>
+            <div class="ky-rear" hidden></div>
           </div>
         </div>
       </div>
@@ -5433,6 +5434,7 @@ class Game {
     this.el = {
       wrap: w, cv: q('canvas'), lbls: q('.lbls'), fx: q('.fx'), vig: q('.vig'), pos: q('.pos'), posB: q('.pos b'), posS: q('.pos small'),
       tm: q('.tm'), ex: q('.ex'), bar: q('.bar'), fill: q('.bar .fill'), note: q('.note'), meter: q('.meter'), segs: [...w.querySelectorAll('.seg i')],
+      rear: q('.ky-rear'),
       combo: q('.ky-combo'), chain: q('.ky-combo strong'), countdown: q('.ky-combo i'),
       items: q('.ky-items'), total: q('.ky-items b'), remaining: q('.ky-left b'), charge: q('.ky-charge b'),
       ctl: q('.ctl'), bl: q('.cb.l'), bj: q('.cb.j'), br: q('.cb.r'), msg: q('.msg'), panel: q('.panel'), hud: q('.hud'), toastk: q('.toastk'), tip: q('.tip'),
@@ -5769,7 +5771,10 @@ class Game {
     this.flying = 0;
     this.spin = 0;
     this.impact = null;
-    this.passSide = new Map();
+    this.passToastT = -Infinity;
+    clearTimeout(this.toastT);
+    this.el.toastk.classList.remove('on');
+    this.el.toastk.style.visibility = '';
     this.mark = 0;
     this.passI = 0;
     this.tipText = null;
@@ -5788,8 +5793,7 @@ class Game {
     this.camRoll = this.radK = this.shake = this.fovKick = 0;
   }
 
-  sample(v) {
-    const now = performance.now();
+  sample(v, now = performance.now()) {
     const seen = new Set();
     v.racers.forEach((x) => {
       if (this.me && x.id === this.ctx.me) { this.myServer = x; return; }
@@ -5799,6 +5803,15 @@ class Game {
         g = { id: x.id, d: x.d, sd: x.d, st: now, vEst: 0, x: KY.laneX(x.l), y: 0, vy: 0, a: x.a, h: x.h, spin: 0, l: x.l, off: ((x.c % 3) - 1) * 0.22, lbl: null };
         this.ghosts.set(x.id, g);
       }
+      // Bağlantı döndüğünde eski hızı yeni konuma taşımayalım.
+      if (g.on !== x.on || now - g.seen > 450 || Math.abs(g.sd - x.d) > 6 + Math.max(0,now-g.st)*.045) {
+        g.sd = g.d = x.d;
+        g.st = now;
+        g.vEst = 0;
+        g.duel = null;
+      }
+      g.seen = now;
+      if (g.sd === x.d && now-g.st > 300) g.vEst = 0;
       if (g.sd !== x.d) {
         const dt = (now - g.st) / 1000;
         if (dt > 0.03) { const est = clamp((x.d - g.sd) / dt, 0, 45); g.vEst = g.vEst ? lerp(g.vEst, est, 0.55) : est; }
@@ -6977,37 +6990,82 @@ class Game {
   }
 
   /* ---------- rakipler ---------- */
-  stepGhosts(dt) {
-    const now = performance.now();
+  // Çizimde öndeki kurye +1, arkadaki -1. Yan yana giderken son kesin sıra kalır.
+  crossing(g) {
     const me = this.me;
+    if (!me || me.done || !this.started || this.view?.phase !== 'race' ||
+        g.f != null || !g.on || !g.fresh) {
+      g.duel = null;
+      return 0;
+    }
+    const gap = g.d-me.d, time = this.simT;
+    const side = Math.abs(gap) >= .8 ? Math.sign(gap) : 0;
+    const d = g.duel;
+    // Ani ağ düzeltmesi, sekmeye geri dönüş ve yeni rakip sollama sayılmaz.
+    if (!d || Math.abs(gap-d.gap) > 6 || time-d.time > .35 || time < d.time) {
+      g.duel = {side,gap,time,since:null};
+      return 0;
+    }
+    d.time = time;
+    d.gap = gap;
+    if (!side || side === d.side || !d.side || time < 3) {
+      if (side) d.side = side;
+      d.since = null;
+      return 0;
+    }
+    // Yeni tarafta kalındığını en az bir yeni mesafe örneği doğrulasın.
+    if (d.since == null) { d.since = time; d.sample = g.seen; }
+    if (time-d.since < .12 || g.seen <= d.sample) return 0;
+    d.side = side;
+    d.since = null;
+    return -side;
+  }
+
+  stepGhosts(dt, now = performance.now()) {
+    const me = this.me;
+    let change = 0, rival = null, passes = 0;
     this.ghosts.forEach((g) => {
-      let tgt;
-      if (g.f != null) tgt = Math.max(g.sd, KY.LEN) + 14;
-      else tgt = Math.min(KY.LEN - 0.3, g.sd + g.vEst * Math.min((now - g.st) / 1000, 0.45));
-      g.d = Math.abs(tgt - g.d) > 25 ? tgt : damp(g.d, tgt, g.f != null ? 1.4 : 9, dt);
+      const age = clamp((now-g.st)/1000,0,.45);
+      const target = g.f != null ? Math.max(g.sd, KY.LEN)+14 :
+        Math.min(KY.LEN-.3, g.sd + (g.on ? g.vEst*age : 0));
+      // Sabit hızda sönümlemenin oluşturduğu birkaç metrelik gecikmeyi önle.
+      const advance = g.f == null && g.on ? clamp(target-g.d,0,g.vEst*dt) : 0;
+      g.d = Math.abs(target-g.d)>25 ? target : damp(g.d+advance,target,g.f!=null ? 1.4 : 9,dt);
       const prevX = g.x;
       g.x = damp(g.x, KY.laneX(g.l) + g.off, 11, dt);
       this.stepBikePose(g, prevX, dt);
       if (g.vy || g.y > 0) { g.vy -= KY.GRAV * dt; g.y += g.vy * dt; if (g.y <= 0) { g.y = 0; g.vy = 0; } }
       g.spin = Math.max(0, g.spin - dt * 1.1);
-      if (me && !me.done && g.f == null && this.started) {
-        const side = Math.sign(g.d - me.d);
-        const prev = this.passSide.get(g.id);
-        if (prev !== undefined && side !== prev && side !== 0 && Math.abs(g.d - me.d) < 4) {
-          if (Math.abs(g.x - me.x) < 3.5) this.snd.fx('pass', clamp((g.x - me.x) / 3, -1, 1));
-          const t2 = performance.now();
-          if (side < 0 && t2 - (this.passToastT || 0) > 1800 && this.simT > 3) { this.passToastT = t2; this.toastK(`💨 ${g.n} geride kaldı!`); }
-        }
-        this.passSide.set(g.id, side);
+      g.fresh = now-g.seen <= 450;
+      const passed = this.crossing(g);
+      if (passed) {
+        change += passed;
+        passes++;
+        rival = g;
       }
     });
+    if (!change || this.simT-this.passToastT < 1.1) return;
+    this.passToastT = this.simT;
+    const up = change > 0;
+    const message = passes > 1 ? (up ? `${change} sıra kazandın` : `${-change} sıra kaybettin`) :
+      (up ? `Solladın · ${rival.n}` : `${rival.n} seni geçti`);
+    if (Math.abs(rival.x-me.x) < 3.5) this.snd.fx('pass',clamp((rival.x-me.x)/3,-1,1));
+    this.snd.fx(up ? 'up' : 'down');
+    this.toastK((up ? '↑ ' : '↓ ') + message,1100);
   }
 
   standings() {
     const list = [];
     if (this.me) list.push({ id: this.ctx.me, d: this.me.d, f: this.me.done ? (this.myServer?.f ?? this.finishMs) : null, c: this.myServer?.c ?? 0, me: true });
-    this.ghosts.forEach((g) => list.push({ id: g.id, d: g.d, f: g.f, c: g.c, me: false }));
-    list.sort((a, b) => (a.f != null && b.f != null ? a.f - b.f : a.f != null ? -1 : b.f != null ? 1 : b.d - a.d));
+    this.ghosts.forEach((g) => {
+      const side = g.duel?.side;
+      // Yalnız ekrandaki sıralamayı sabitle. Konum çubuğu gerçek mesafeyi kullanır.
+      const order = this.me && !this.me.done && side != null ?
+        this.me.d + side*Math.max(.01,side*(g.d-this.me.d)) : g.d;
+      list.push({id:g.id, d:g.d, order, f:g.f, c:g.c, me:false});
+    });
+    list.sort((a,b) => a.f != null && b.f != null ? a.f-b.f :
+      a.f != null ? -1 : b.f != null ? 1 : (b.order ?? b.d)-(a.order ?? a.d));
     return list;
   }
 
@@ -9440,7 +9498,9 @@ class Game {
     this.drawProducts2d(r, X2, Y, h);
     this.ghosts.forEach((q) => {
       const y = Y(q.d);
-      if (y >= -30 && y <= h + 60) this.drawBike2d(q, X2(q.x), y, q.c);
+      q.screenX = X2(q.x);
+      q.screenY = y - q.y*6.24 - 19;
+      if (y >= -30 && y <= h + 60) this.drawBike2d(q, q.screenX, y, q.c);
     });
     if (r) this.drawBike2d(r, X2(r.x), py, this.myServer?.c ?? 0);
   }
@@ -9487,6 +9547,7 @@ class Game {
     }
     if (note !== this.noteText) { this.noteText = note; this.el.note.textContent = note; this.el.note.classList.toggle('on', !!note); }
     this.showCombo(racing ? r : null);
+    this.el.lbls.hidden = v.phase !== 'race';
     if (!showHud) return;
     // süre
     const raceMs = r && r.done ? this.finishMs : Math.max(0, sNow - v.startAt);
@@ -9494,10 +9555,11 @@ class Game {
     if (tt !== this.ttText) { this.ttText = tt; this.el.tm.textContent = tt || '🏁'; }
     // sıra
     const st = this.standings();
+    this.labels(st);
     const myIdx = st.findIndex((s) => s.me);
     const pos = myIdx + 1;
     if (r && pos !== this.place) {
-      if (this.place && el > 3 && !r.done) { this.snd.fx(pos < this.place ? 'up' : 'down'); this.el.pos.classList.add('pulse'); setTimeout(() => this.el.pos.classList.remove('pulse'), 220); }
+      if (this.place && el > 3 && !r.done && !this.motionPref?.matches) { this.el.pos.classList.add('pulse'); setTimeout(() => this.el.pos.classList.remove('pulse'), 220); }
       this.place = pos;
     }
     const pb = r ? `${pos}.` : '👀', ps = r ? `/${st.length}` : '';
@@ -9558,32 +9620,79 @@ class Game {
     }
   }
 
-  labels() {
-    const vis = new Set();
-    const L = [];
-    const c = this.cam;
-    const camD = -c.z;
-    const fwd = -c.tz >= camD;
-    this.ghosts.forEach((g) => {
-      if (!this.X || (fwd ? g.d < camD + 9 || g.d > camD + 75 : g.d > camD - 3 || g.d < camD - 75)) return;
-      const p = this.project(g.x, g.y + 2.25, -g.d);
-      if (!p || p[0] < 0 || p[0] > this.vw) return;
-      vis.add(g.id);
+  // 2B ve 3B aynı sıralamayı kullanır. Sadece en yakın üç adı yerleştir.
+  labels(st) {
+    const r = this.me;
+    const active = this.view.phase === 'race' && !r?.done;
+    const placed = [], candidates = [];
+    const w = this.vw, h = this.vh;
+    const width = clamp(Math.floor(w*.28),94,128);
+    const floor = h < 400 ? 88 : 100;
+    const alert = this.tipText || this.el.toastk.classList.contains('on');
+    let rear = null;
+    for (let i=0; i<st.length; i++) {
+      const g = this.ghosts.get(st[i].id);
+      if (!g) continue;
+      g.labelVisible = false;
+      if (!active || g.f != null || !g.on || !g.fresh) continue;
+      const gap = r ? g.d-r.d : 0;
+      if (r && gap < -.8) {
+        if (gap >= -12 && (!rear || g.d > rear.d)) rear = g;
+        continue;
+      }
+      if (r && (gap > 55 || (gap < 3 && Math.abs(g.x-r.x)<1.7))) continue;
+      const point = this.X ? this.project(g.x,g.y+2.25,-g.d) : [g.screenX,g.screenY];
+      if (!point || !Number.isFinite(point[0]) || point[0]<0 || point[0]>w ||
+          !Number.isFinite(point[1]) || point[1]<floor+24 || point[1]>h-65) continue;
+      candidates.push({g, rank:i+1, gap, point});
+    }
+    candidates.sort((a,b)=>r ? a.gap-b.gap : b.point[1]-a.point[1]);
+    for (const {g,rank,gap,point} of candidates) {
+      if (placed.length===3) break;
+      const x = Math.round(clamp(point[0],width/2+5,w-width/2-5));
+      let y = Math.round(point[1])-24;
+      while (placed.some(p=>Math.abs(x-p.x)<width+4 && Math.abs(y-p.y)<27)) y-=27;
+      // Üstteki ipuçları, kombo ve kalan mesafe daima okunur kalsın.
+      if (y<floor || (y<148 && (alert || x-width/2<72 || x+width/2>w-96))) continue;
+      placed.push({x,y});
       if (!g.lbl) {
         g.lbl = document.createElement('div');
-        g.lbl.className = 'lbl';
-        g.lbl.innerHTML = `<i style="background:${pcol(g.c)}"></i>${esc(g.n)}`;
+        g.lbl.className = 'ky-rival';
+        g.lbl.innerHTML = '<b></b><span></span><small></small>';
         this.el.lbls.appendChild(g.lbl);
       }
-      const dist = Math.abs(g.d - camD);
-      const sc = clamp(1.25 - dist / 70, 0.6, 1.1);
-      // Dış şeritte görünen rakibin adı ekran kenarında kesilmesin.
-      if (!g.lblW) g.lblW = g.lbl.offsetWidth || 70;
-      const inset = Math.min(this.vw / 2, g.lblW * sc / 2 + 5);
-      L.push({ o: g, x: clamp(p[0], inset, this.vw - inset), y: p[1], op: g.on ? 1 : 0.5, sc });
+      const label = g.lbl;
+      g.labelVisible = true;
+      if (label.hidden) label.hidden = false;
+      const [position,name,distance] = label.children;
+      const meters = r && gap>=1 ? Math.round(gap)+' m' : '';
+      if (position.textContent!==rank+'.') position.textContent = rank+'.';
+      if (name.textContent!==g.n) name.textContent = g.n;
+      if (distance.textContent!==meters) distance.textContent = meters;
+      if (g.labelColor!==g.c) {
+        g.labelColor = g.c;
+        label.style.setProperty('--rider',pcol(g.c));
+      }
+      label.classList.toggle('boost',!!g.tb);
+      label.style.width = width+'px';
+      label.style.transform = `translate(${x-width/2}px,${y}px)`;
+    }
+    this.ghosts.forEach(g=>{
+      if (g.lbl && !g.labelVisible && !g.lbl.hidden) g.lbl.hidden = true;
     });
-    placeLabels(L, 1);
-    this.ghosts.forEach((g) => { if (g.lbl && !vis.has(g.id)) g.lbl.style.display = 'none'; });
+    const warning = this.el.rear;
+    const visible = !!rear && !alert;
+    if (warning.hidden !== !visible) warning.hidden = !visible;
+    if (visible) {
+      const side = rear.x < r.x-1 ? 'sol' : rear.x > r.x+1 ? 'sağ' : 'orta';
+      if (warning.dataset.side!==side) warning.dataset.side = side;
+      const gap = Math.round(r.d-rear.d);
+      const text = `${gap} m`;
+      if (warning.textContent!==text) warning.textContent = text;
+      const desc = `${rear.n} ${gap} metre arkanda, ${side} şerit yönünde`;
+      if (warning.getAttribute('aria-label')!==desc) warning.setAttribute('aria-label',desc);
+      warning.style.setProperty('--rider',pcol(rear.c));
+    }
   }
 
   /* ---------- ağ ---------- */
@@ -9640,7 +9749,6 @@ class Game {
       if (r?.done && this.snd.eng && performance.now() - this.finishWall > 1500) this.snd.engine(false);
       this.net(sNow);
       this.draw(sNow);
-      this.labels();
       this.hud(sNow);
       this.emo.frame((pid) => this.emoAnchor(pid), (pid) => this.emoName(pid));
       // uyarlanır çözünürlük

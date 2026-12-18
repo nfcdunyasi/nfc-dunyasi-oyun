@@ -270,6 +270,8 @@ def run(browser):
     print('OK coast and bazaar, route integrity, gate clearance, boat motion and rendering state')
     assert page.evaluate(Path(__file__).with_name('daylight.js').read_text())
     print('OK daylight, shadow direction, tunnel transitions and headlight alignment')
+    assert page.evaluate(Path(__file__).with_name('rivals.js').read_text())
+    print('OK rival labels, rear direction, passing, network recovery and finish order')
     assert page.evaluate(Path(__file__).with_name('combo.js').read_text())
     print('OK product rings, combo, timeout, collision, best and turbo parity')
     assert page.evaluate(Path(__file__).with_name('traffic.js').read_text())

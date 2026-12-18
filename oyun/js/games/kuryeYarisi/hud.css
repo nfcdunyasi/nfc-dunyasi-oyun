@@ -151,3 +151,57 @@
 @media (max-width: 370px) {
   #ky.ky-courier .tip { font-size: 15px; padding-inline: 7px; }
 }
+
+/* Sıra ve mesafe için sabit alan bırak. Uzun isimler tek satırda kısalır. */
+#ky.ky-courier .ky-rival:not([hidden]),
+#ky.ky-courier .ky-rear:not([hidden]) {
+  display: flex;
+  position: absolute;
+  align-items: center;
+  height: 24px;
+  box-sizing: border-box;
+  border: 1px solid var(--edge,#ffffff9c);
+  border-radius: 9px;
+  background: #100e24ed;
+  box-shadow: 0 2px 0 #080919ad;
+  font-size: 12px;
+  font-weight: 800;
+  color: white;
+  line-height: 1;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+#ky.ky-courier .ky-rival:not([hidden]) {
+  left: 0;
+  top: 0;
+  gap: 4px;
+  padding: 2px 5px 2px 3px;
+  border-left: 4px solid var(--rider);
+}
+#ky.ky-courier .ky-rival b { color: #ffdf63; }
+#ky.ky-courier .ky-rival span { overflow: hidden; text-overflow: ellipsis; }
+#ky.ky-courier .ky-rival small { margin-left: auto; font-size: 11px; color: #d7ddf4; }
+#ky.ky-courier .ky-rival.boost { --edge: #59f5ff; box-shadow: 0 0 7px #59f5ff99; }
+#ky.ky-courier .ky-rival.boost small { color: #59f5ff; }
+#ky.ky-courier .ky-left { position: relative; }
+#ky.ky-courier .ky-rear {
+  top: calc(100% + 5px);
+  right: 0;
+  padding: 0 8px;
+  gap: 5px;
+}
+#ky.ky-courier .ky-rear::before {
+  content: "";
+  width: 15px;
+  height: 15px;
+  background: var(--rider);
+  clip-path: polygon(38% 0,62% 0,62% 55%,82% 35%,100% 53%,50% 100%,0 53%,18% 35%,38% 55%);
+}
+#ky.ky-courier .ky-rear[data-side="sol"]::before { transform: rotate(45deg); }
+#ky.ky-courier .ky-rear[data-side="sağ"]::before { transform: rotate(-45deg); }
+#ky.ky-courier .toastk {
+  box-sizing: border-box;
+  max-width: min(360px, calc(100vw - 152px));
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
