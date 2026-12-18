@@ -45,7 +45,7 @@ SETUP = """async () => {
 
 def close_game(page, game):
     page.evaluate("id => games[id].destroy()", game)
-    assert not page.locator('#ky').count(), game
+    assert not page.locator('#ky, link[href*="/kuryeYarisi/"]').count(), game
     assert page.evaluate("document.documentElement.style.overflow") == '', game
     page.evaluate("document.querySelector('main').replaceChildren()")
 
@@ -61,8 +61,29 @@ def run(browser):
     page.evaluate("openGame('kurye-yarisi', {phase:'ready', racing:true})")
     page.wait_for_selector('#ky .card')
     assert page.evaluate("!!games['kurye-yarisi']._dbg().G.X") == GL
-    page.tap('#ky [data-hand="l"]')
-    assert page.locator('#ky.hand-l').count() == 1
+    page.wait_for_function("!!document.querySelector('#ky.ky-courier link')?.sheet")
+    if not GL:
+        for width, height in [(320,568), (390,844), (568,320), (844,390), (360,740)]:
+            page.set_viewport_size({'width': width, 'height': height})
+            assert page.evaluate('''() => {
+                const items = document.querySelectorAll('.ky-ready, .ky-ready .k, .ky-start button');
+                const hands = [...document.querySelectorAll('.ky-ready [data-hand]')];
+                return items.length === 6 && [...items].every(e =>
+                    e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight)
+                    && hands.length === 3 && hands.every(e => e.offsetTop === hands[0].offsetTop);
+            }'''), (width, height)
+        page.evaluate("openGame('kurye-yarisi', {phase:'ready', racing:false}, false)")
+        assert not page.locator('#ky [data-hand], #ky [data-game-action="go"]').count()
+        page.evaluate("openGame('kurye-yarisi', {phase:'ready', racing:true, round:2})")
+        assert page.locator('#ky .ky-recap').count() == 1
+        assert not page.locator('#ky [data-game-action="go"]').count()
+        page.evaluate("openGame('kurye-yarisi', {phase:'ready', racing:true})")
+    for hand in ['2', 'r', 'l']:
+        page.tap(f'#ky [data-hand="{hand}"]')
+        assert page.locator(f'#ky.hand-{hand} [aria-pressed="true"][data-hand="{hand}"]').count() == 1
+    assert page.locator('#ky [data-cd]').inner_text() == '10'
+    page.evaluate('now=17000')
+    page.wait_for_selector('#ky .ky-ready', state='detached')
     page.evaluate("now=20100; openGame('kurye-yarisi', {phase:'race', racing:true})")
     page.touchscreen.tap(50, 500)
     page.evaluate('now=20300')

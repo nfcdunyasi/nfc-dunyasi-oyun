@@ -5375,7 +5375,7 @@ class Game {
     const w = document.createElement('div');
     w.id = 'ky';
     this.hand = handLoad();
-    w.classList.add('hand-' + this.hand);
+    w.classList.add('ky-courier', 'hand-' + this.hand);
     w.innerHTML = `
       <canvas aria-label="Kurye Yarışı 3D sahnesi"></canvas>
       <div class="lbls"></div><div class="fx"></div><div class="vig"></div>
@@ -5399,6 +5399,11 @@ class Game {
       </div>
       <div class="msg"></div>
       <div class="panel"></div>`;
+    // Diğer oyunlar da #ky kullanır. Bu stil sadece yarış açılırken yüklenir ve oyunla kaldırılır.
+    const style = document.createElement('link');
+    style.rel = 'stylesheet';
+    style.href = new URL('./kuryeYarisi/ready.css', import.meta.url).href;
+    w.appendChild(style);
     document.body.appendChild(w);
     const q = (s) => w.querySelector(s);
     this.el = {
@@ -5451,8 +5456,12 @@ class Game {
       this.hand = h;
       handSave(h);
       this.el.wrap.classList.add('hand-' + h);
-      this.panelKey = '';
-      this.panel();
+      // Kartı yeniden çizmeden seçimi güncelle, odak ve geri sayım korunsun.
+      for (const option of this.el.panel.querySelectorAll('[data-hand]')) {
+        const selected = option.dataset.hand === h;
+        option.classList.toggle('on', selected);
+        option.setAttribute('aria-pressed', String(selected));
+      }
     };
     this.el.panel.addEventListener('click', this.onHand);
     const pts = new Map();
@@ -5672,21 +5681,26 @@ class Game {
         // "Hemen başla" düğmesi son saniyelerde kartı yeniden çizmeden gizlenir (bkz. hud)
         const canGo = ctx.isHost && first;
         const fe = FOOD_EMOJI[this.food[0]];
-        key = `ready|${v.round}|${v.racers.map((r) => r.id + r.n).join(',')}|${canGo}|${this.hand}`;
-        html = `<div class="card">
-          <div class="tt">🛵 Kurye Yarışı</div>
-          <div class="sub">${v.round}/${v.rounds}. yarış · ${isRainy(v.tod || 0, v.seed) ? '🌧️ Yağmurlu gece' : `${tod.icon} ${tod.name}`} · ${v.racers.length} kurye</div>
-          <div class="sub">${esc(this.brand.slug === 'nfc' ? 'Sipariş yolda' : `${this.brand.name} siparişi yolda`)} — ilk teslim eden kazanır!</div>
-          ${first ? `<div class="how">
-            <div><span class="k">◀ ▶</span><span><b>Şerit değiştir</b><small>Butonlara bas, kaydır ya da ekranın sağına/soluna dokun</small></span></div>
-            <div><span class="k">⤒</span><span><b>Zıpla</b><small>Koni ve bariyerlerin üstünden atla</small></span></div>
-            <div><span class="k">${fe}</span><span><b>${KY.NEED} tane topla = TURBO 🔥</b><small>Turbodayken koni ve bariyerleri dağıtırsın</small></span></div>
-            <div><span class="k">🚗</span><span><b>Arabalara çarpma</b><small>Çarparsan yavaşlarsın, rampadan üstlerinden uçabilirsin</small></span></div>
-          </div>` : `<div class="how"><div><span class="k">◀ ▶</span><span><b>Şerit</b> · <b>⤒ zıpla</b> · <b>${fe}×${KY.NEED} = turbo</b></span></div></div>`}
+        key = `ready|${v.round}|${v.racers.map((r) => r.id + r.n).join(',')}|${canGo}|${v.racing}`;
+        const weather = isRainy(v.tod || 0, v.seed) ? '🌧️ Yağmurlu gece' : `${tod.icon} ${tod.name}`;
+        const layout = [['r', 'Sağ el'], ['l', 'Sol el'], ['2', 'İki el']].map(([h, label]) =>
+          `<button type="button" data-hand="${h}" aria-pressed="${h === this.hand}" class="${h === this.hand ? 'on' : ''}">${label}</button>`).join('');
+        html = `<div class="card ky-ready">
+          <div class="tt">Kurye Yarışı</div>
+          <div class="sub">Yarış ${v.round}/${v.rounds} · ${weather} · ${v.racers.length} kurye</div>
+          <div class="ky-goal">${this.brand.slug === 'nfc' ? 'Siparişi' : esc(this.brand.name) + ' siparişini'} ilk teslim eden kazanır!</div>
+          ${first && v.racing ? `<div class="how">
+            <div><span class="k" aria-hidden="true"><svg width="28" height="18" viewBox="0 0 28 18" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3 2 9l6 6m12-12 6 6-6 6M2 9h24"/></svg></span><span><b>Şerit değiştir</b><small>Sağa veya sola kaydır ya da dokun.</small></span></div>
+            <div><span class="k" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"><path d="M4 9l6-6 6 6M10 3v14"/></svg></span><span><b>Zıpla</b><small>Yukarı kaydır, koni ve bariyerleri aş.</small></span></div>
+            <div><span class="k" aria-hidden="true">${fe}</span><span><b>${KY.NEED} ${this.food.length === 1 ? FOOD_NAME[this.food[0]] : 'ürün'} = Turbo</b><small>Konileri ve bariyerleri dağıt.</small></span></div>
+            <div><span class="k" aria-hidden="true">🚗</span><span><b>Araçlardan kaç</b><small>Rampadan uçup üstlerinden geç.</small></span></div>
+          </div>` : v.racing ? `<div class="ky-recap">Şerit değiştir · Zıpla · ${fe} × ${KY.NEED} = Turbo</div>` : ''}
           <div class="who">${chips(v.racers)}</div>
-          ${v.racing ? `<div class="elsec" role="group" aria-label="Düğme yerleşimi"><span>🎮 Düğmeler:</span>${[['r', '✋ Sağ el'], ['l', '🤚 Sol el'], ['2', '👐 İki el']].map(([h, t]) => `<button data-hand="${h}" class="${this.hand === h ? 'on' : ''}">${t}</button>`).join('')}</div>` : ''}
-          <div class="cd"><span>${v.racing ? 'Yarış başlıyor' : 'Bu yarışı izleyeceksin'}</span><b data-cd></b></div>
-          ${canGo ? '<button class="kb btn" data-game-action="go">Hemen başla ▶</button>' : ''}
+          ${v.racing ? `<div class="elsec" role="group" aria-label="Düğme yerleşimi">${layout}</div>` : ''}
+          <div class="ky-start">
+            <div class="cd"><span>${v.racing ? 'Başlıyor' : 'İzleyicisin'}</span><b data-cd></b></div>
+            ${canGo ? '<button class="kb btn" data-game-action="go">Hemen başla</button>' : ''}
+          </div>
         </div>`;
         low = true;
       } else key = 'count';
