@@ -117,3 +117,37 @@
     bottom: calc(var(--ky-bottom) + var(--ky-key) + 76px);
   }
 }
+
+/* Seri uzadığında üstteki mesafe çubuğu ve düğmeler yer değiştirmesin. */
+#ky.ky-courier .ky-items { position: relative; }
+#ky.ky-courier .ky-combo:not([hidden]) {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 0;
+  width: 54px;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 4px 0 0;
+  overflow: hidden;
+  border: 1px solid currentColor;
+  border-radius: 10px;
+  background: var(--ky-panel);
+  color: #69efff;
+  font-size: 10px;
+  line-height: 1;
+  letter-spacing: .04em;
+  box-shadow: 0 2px 0 #100f20;
+}
+#ky.ky-courier .ky-combo.gold { color: #ffdb51; }
+#ky.ky-courier .ky-combo strong { font-size: 20px; font-weight: 900; }
+#ky.ky-courier .ky-combo i {
+  width: 100%;
+  height: 4px;
+  margin-top: 2px;
+  transform-origin: left;
+  background: currentColor;
+}
+@media (max-width: 370px) {
+  #ky.ky-courier .tip { font-size: 15px; padding-inline: 7px; }
+}

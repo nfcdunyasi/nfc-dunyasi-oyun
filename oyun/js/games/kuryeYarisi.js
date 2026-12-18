@@ -5394,7 +5394,10 @@ class Game {
           <button class="ib ex" aria-label="Oyunlardan çık" style="display:none">✕</button>
         </div>
         <div class="ky-route">
-          <div class="ky-items" hidden><span aria-hidden="true">${FOOD_EMOJI[this.food[0]]}</span><b></b></div>
+          <div class="ky-items" hidden>
+            <span aria-hidden="true">${FOOD_EMOJI[this.food[0]]}</span><b></b>
+            <div class="ky-combo" hidden><strong></strong>KOMBO<i aria-hidden="true"></i></div>
+          </div>
           <div class="bar" aria-hidden="true"><div class="fill"></div></div>
           <div class="ky-left">
             <svg aria-hidden="true" viewBox="0 0 20 20" width="17" height="17" fill="currentColor">
@@ -5430,6 +5433,7 @@ class Game {
     this.el = {
       wrap: w, cv: q('canvas'), lbls: q('.lbls'), fx: q('.fx'), vig: q('.vig'), pos: q('.pos'), posB: q('.pos b'), posS: q('.pos small'),
       tm: q('.tm'), ex: q('.ex'), bar: q('.bar'), fill: q('.bar .fill'), note: q('.note'), meter: q('.meter'), segs: [...w.querySelectorAll('.seg i')],
+      combo: q('.ky-combo'), chain: q('.ky-combo strong'), countdown: q('.ky-combo i'),
       items: q('.ky-items'), total: q('.ky-items b'), remaining: q('.ky-left b'), charge: q('.ky-charge b'),
       ctl: q('.ctl'), bl: q('.cb.l'), bj: q('.cb.j'), br: q('.cb.r'), msg: q('.msg'), panel: q('.panel'), hud: q('.hud'), toastk: q('.toastk'), tip: q('.tip'),
     };
@@ -5769,6 +5773,7 @@ class Game {
     this.mark = 0;
     this.passI = 0;
     this.tipText = null;
+    this.combo = null;
     const mine = v.racers?.find((x) => x.id === this.ctx.me);
     if (this.me && mine && v.phase !== 'ready') {
       if (mine.f != null) { this.me.done = true; this.me.d = KY.LEN; this.me.ft = mine.f / 1000; this.finishMs = mine.f; this.finishWall = -1e9; }
@@ -5860,7 +5865,7 @@ class Game {
           ${first && v.racing ? `<div class="how">
             <div><span class="k" aria-hidden="true"><svg width="28" height="18" viewBox="0 0 28 18" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3 2 9l6 6m12-12 6 6-6 6M2 9h24"/></svg></span><span><b>Şerit değiştir</b><small>Sağa veya sola kaydır ya da dokun.</small></span></div>
             <div><span class="k" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"><path d="M4 9l6-6 6 6M10 3v14"/></svg></span><span><b>Zıpla</b><small>Yukarı kaydır, koni ve bariyerleri aş.</small></span></div>
-            <div><span class="k" aria-hidden="true">${fe}</span><span><b>${KY.NEED} ${this.food.length === 1 ? FOOD_NAME[this.food[0]] : 'ürün'} = Turbo</b><small>Konileri ve bariyerleri dağıt.</small></span></div>
+            <div><span class="k" aria-hidden="true">${fe}</span><span><b>${KY.NEED} ${this.food.length === 1 ? FOOD_NAME[this.food[0]] : 'ürün'} = Turbo</b><small>Kombo için 1,6 sn içinde tekrar topla.</small></span></div>
             <div><span class="k" aria-hidden="true">🚗</span><span><b>Araçlardan kaç</b><small>Rampadan uçup üstlerinden geç.</small></span></div>
           </div>` : v.racing ? `<div class="ky-recap">Şerit değiştir · Zıpla · ${fe} × ${KY.NEED} = Turbo</div>` : ''}
           <div class="who">${chips(v.racers)}</div>
@@ -5881,6 +5886,7 @@ class Game {
       html = `<div class="card">
         <div class="tt">${title}</div>
         <div class="sub">${v.round}/${v.rounds}. yarışın sonuçları${meR?.t ? ` · ${FOOD_EMOJI[this.food[0]]} ${meR.it} topladın · 💥 ${meR.h} çarpma` : ''}</div>
+        ${meR?.t && this.combo?.best >= 2 ? `<div class="sub ky-best">En uzun kombo · ${this.combo.best} ürün</div>` : ''}
         <ol class="res">${v.results.map((r) => `<li class="${r.id === ctx.me ? 'me' : ''}"><span class="pl">${r.t ? medal(r.place) : '·'}</span><i style="background:${pcol(r.c)}"></i><span class="nm">${esc(r.nickname)}</span><span class="t">${r.t ? fmtSec(r.t) : 'yolda kaldı'}</span><span class="p">+${r.pts}</span></li>`).join('')}</ol>
         <div class="cd"><span>${v.last ? 'Genel sonuçlar' : 'Sonraki yarış'}</span><b data-cd></b></div>
         ${ctx.isHost ? `<button class="kb btn" data-game-action="next">${v.last ? 'Sonuçlara geç ▶' : 'Sonraki yarış ▶'}</button>` : ''}
@@ -6096,6 +6102,37 @@ class Game {
     return dip ? (.27 + dip - z*mm[9])/mm[5] : .27;
   }
 
+  // Seri yarış saatine bağlıdır. Sunucu puanı ve turbo eşiği değişmez.
+  comboLeft(r) {
+    const c = this.combo;
+    if (!c || c.hits !== r.hits) return 0;
+    const elapsedMs = Math.round((r.t - c.last) * 1000);
+    return clamp(1 - elapsedMs / 1600, 0, 1);
+  }
+
+  collectProduct(r) {
+    const count = this.comboLeft(r) > 0 ? this.combo.count + 1 : 1;
+    this.combo = { count, last: r.t, hits: r.hits, best: Math.max(count, this.combo?.best || 0) };
+  }
+
+  showCombo(r) {
+    const left = r && !r.done && this.combo?.count >= 2 ? this.comboLeft(r) : 0;
+    const { combo, chain, countdown } = this.el;
+    if (combo.hidden !== !left) combo.hidden = !left;
+    if (!left) return;
+    const count = String(this.combo.count);
+    if (chain.textContent !== count) {
+      chain.textContent = count;
+      combo.classList.toggle('gold', this.combo.count >= 5);
+    }
+    // Hareket kısıtlıysa süre çubuğu yerine sabit bir rozet kullan.
+    const size = this.motionPref?.matches ? 1 : Math.ceil(left * 48) / 48;
+    if (size !== this.comboSize) {
+      this.comboSize = size;
+      countdown.style.transform = `scaleX(${size})`;
+    }
+  }
+
   onEvent(e, sNow, prevVy = 0) {
     const r = this.me;
     const [name, arg] = e.split(':');
@@ -6124,10 +6161,13 @@ class Game {
       case 'item': {
         const it = this.track.items[+arg];
         const kind = this.food[it.id % this.food.length];
+        this.collectProduct(r);
         this.snd.fx('item', r.meter);
+        if (!this.X || this.motionPref?.matches) break;
         this.burst(it.x, it.y, -it.z, 12, hexRGB(this.brand.accentHex), 3.5, 0.09, true, 0.5, 4, -r.v * 0.85);
         this.burst(it.x, it.y, -it.z, 5, [1, 1, 1], 2.5, 0.06, true, 0.35, 4, -r.v * 0.85);
-        this.floatText(`+${FOOD_EMOJI[kind]}`, it.x, it.y + 0.6, -it.z);
+        this.floatText(`+${FOOD_EMOJI[kind]}`, it.x, it.y + 0.6, -it.z,
+          this.combo.count >= 5 ? '#ffdf60' : '#fff');
         break;
       }
       case 'turbo':
@@ -6477,6 +6517,49 @@ class Game {
         add:false, grav:-.4, drag:1, puff:true });
     }
   }
+  productHeight(it) {
+    return this.motionPref?.matches ? it.y : it.y + Math.sin(this.time * 3 + it.id) * .1;
+  }
+
+  // Altın halka yerden alınabilir, turkuaz ok zıplama gerektirir.
+  // Şablonları yalnız bir kez üret, saydam işaretlerle aynı tamponu kullan.
+  productShape(high) {
+    const points = [];
+    const quad = (a,b,c,d) => points.push(...a,...b,...c,...a,...c,...d);
+    const point = (angle,r) => [Math.cos(angle)*r,Math.sin(angle)*r];
+    for (let i=0; i<20; i++) {
+      if (high && (i===4 || i===5)) continue;
+      const a = i * Math.PI/10, b = (i+1) * Math.PI/10;
+      quad(point(a,.64),point(b,.64),point(b,.58),point(a,.58));
+    }
+    if (high) {
+      for (const side of [-1,1]) {
+        quad([0,.82],[.27*side,.6],[.27*side,.47],[0,.69]);
+      }
+    }
+    return new Float32Array(points);
+  }
+
+  fillProducts(items, count) {
+    const A = this.pA;
+    let pos = count*7;
+    for (const it of items) {
+      const distance = Math.abs(this.cam.z + it.z);
+      if (distance >= 40) continue;
+      const high = it.y >= 1.8;
+      const shape = high ? (this.jumpRing ||= this.productShape(true)) :
+        (this.roadRing ||= this.productShape(false));
+      if (pos + shape.length/2*7 > A.length) break;
+      const y = this.productHeight(it), alpha = Math.min(.9, (40-distance)/29);
+      for (let i=0; i<shape.length; i+=2) {
+        A[pos++] = it.x + shape[i]; A[pos++] = y + shape[i+1]; A[pos++] = -it.z;
+        A[pos++] = high ? .22 : 1; A[pos++] = high ? .94 : .79;
+        A[pos++] = high ? 1 : .12; A[pos++] = alpha;
+      }
+    }
+    return pos/7;
+  }
+
   hazardLight(o) {
     if (this.motionPref?.matches) return .85;
     // Dörtlüler araç içinde eşzamanlı. Komşu araçlar aynı anda kararmasın.
@@ -8301,8 +8384,8 @@ class Game {
       if (it.z < itemMin || it.z > dMax) continue;
       if (r && r.got.has(it.id)) continue;
       const kind = this.food[it.id % this.food.length];
-      const bob = Math.sin(this.time * 3 + it.id) * 0.1;
-      M.set(m, it.x, it.y + bob, -it.z, this.time * 2.2 + it.id, 0.25, 0, 1.15);
+      const turn = this.motionPref?.matches ? .5 : this.time * 2.2 + it.id;
+      M.set(m, it.x, this.productHeight(it), -it.z, turn, 0.25, 0, 1.15);
       put(m, this.res.food[kind]);
       foodsVis.push(it);
     }
@@ -8479,7 +8562,8 @@ class Game {
     gl.uniform3fv(X.un.u.uTint, ONE3);      // son ışık çiziminin rengi parçacıkları boyamasın
     drawDynamic(X, X.dyn, this.pB, nb, true);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    drawDynamic(X, X.dyn2, this.pA, this.fillTraffic(obsVis,na), false);
+    const trafficEnd = this.fillTraffic(obsVis,na);
+    drawDynamic(X, X.dyn2, this.pA, this.fillProducts(foodsVis,trafficEnd), false);
     if (Wd.rain && this.drops) { const nr = this.fillRain(mt.V, spd); if (nr) drawDynamic(X, X.dyn2, this.pR, nr, false); }
     gl.depthMask(true);
     gl.disable(gl.BLEND);
@@ -9281,6 +9365,33 @@ class Game {
     g.restore();
   }
 
+  drawProducts2d(r, X2, Y, h) {
+    const g = this.g2;
+    g.save();
+    g.font = '15px system-ui';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineWidth = 2;
+    for (const it of this.track.items) {
+      if (r?.got.has(it.id)) continue;
+      const y = Y(it.z);
+      if (y < -16 || y > h+16) continue;
+      const x = X2(it.x), high = it.y >= 1.8;
+      g.strokeStyle = high ? '#46edff' : '#ffd448';
+      g.fillStyle = '#141831';
+      g.beginPath(); g.arc(x,y,10,0,2*Math.PI); g.fill(); g.stroke();
+      if (high) {
+        g.beginPath();
+        for (const side of [-1,1]) {
+          g.moveTo(x+side*14,y+3); g.lineTo(x+side*18,y-2); g.lineTo(x+side*22,y+3);
+        }
+        g.stroke();
+      }
+      g.fillStyle = '#fff';
+      g.fillText(FOOD_EMOJI[this.food[it.id % this.food.length]],x,y);
+    }
+    g.restore();
+  }
+
   draw2d() {
     const g = this.g2;
     const cv = this.el.cv;
@@ -9318,7 +9429,7 @@ class Game {
     }
     this.drawContact2d(X2, Y);
     g.font = '20px system-ui';
-    this.track.items.forEach((it) => { if (r && r.got.has(it.id)) return; const y = Y(it.z); if (y < -30 || y > h + 30) return; g.fillText(FOOD_EMOJI[this.food[it.id % this.food.length]], X2(it.x), y); });
+    this.drawProducts2d(r, X2, Y, h);
     this.ghosts.forEach((q) => {
       const y = Y(q.d);
       if (y >= -30 && y <= h + 60) this.drawBike2d(q, X2(q.x), y, q.c);
@@ -9367,6 +9478,7 @@ class Game {
       note = `✅ ${pl}. sırada teslim ettin · ${fmtSec(this.finishMs)} — diğerleri bekleniyor…`;
     }
     if (note !== this.noteText) { this.noteText = note; this.el.note.textContent = note; this.el.note.classList.toggle('on', !!note); }
+    this.showCombo(racing ? r : null);
     if (!showHud) return;
     // süre
     const raceMs = r && r.done ? this.finishMs : Math.max(0, sNow - v.startAt);
