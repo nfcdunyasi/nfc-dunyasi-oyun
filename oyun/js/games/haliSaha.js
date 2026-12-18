@@ -1479,6 +1479,27 @@ const STYLE_HS = `
 #ky.hs .tm li.bot{opacity:.76}
 #ky.hs .tm ul{grid-template-columns:minmax(0,1fr)}
 #ky.hs .tm li span{overflow:hidden;text-overflow:ellipsis}
+/* Küçük ekranda sonuçlar kayarken skor ve maç sonu düğmeleri sabit kalır. */
+#ky.hs .panel.hs-results{z-index:10}
+#ky.hs .fin-head{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-shrink:0}
+#ky.hs .fin-head .score{margin:0;font-size:30px;white-space:nowrap}
+#ky.hs .fin-body{min-height:0;overflow:auto;touch-action:pan-y pan-x;overscroll-behavior:contain;padding:2px 3px 7px}
+#ky.hs .fin-summary{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.16fr);gap:12px;align-items:start}
+#ky.hs .fin-summary .stx{margin:0;width:100%;max-width:none;padding:8px 9px}
+#ky.hs .fin-body table.st th{position:sticky;top:-2px;z-index:1;background:#f2e6d9;color:#443f4f;opacity:1;padding-block:5px}
+#ky.hs .fin-body table.st td.n{padding-left:8px}
+#ky.hs .fin-summary .sh{gap:7px;letter-spacing:.02em;text-align:center}
+#ky.hs .fin-summary .best{overflow-wrap:anywhere}
+#ky.hs .fin .hs-foot .kb{flex:1}
+@media(max-width:620px){
+ #ky.hs .fin-head .score{font-size:22px;gap:6px}
+ #ky.hs .fin-head .score i{font-size:12px;padding:3px 7px}
+ #ky.hs .fin-summary{grid-template-columns:minmax(0,1fr);gap:6px}
+}
+@media(max-width:470px){
+ #ky.hs .fin-head{flex-direction:column;gap:2px}
+ #ky.hs .fin .hs-foot .kb{font-size:13px}
+}
 #ky.hs .hs-foot{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-shrink:0;border-top:1px solid #18203530;padding-top:8px}
 #ky.hs .hs-foot .cd{margin:0;justify-content:start;font-size:14px}
 #ky.hs .hs-foot .kb{margin:0;width:46%;min-height:44px;padding:6px;border-width:3px;font-size:16px}
@@ -2492,25 +2513,49 @@ class Ath {
     this.air = 0.012 * r * Math.max(0, Math.sin(t * 7 + this.ph));
     this.kk = 12;
   }
-  // kaleci uçuşu: sx yerel yan (+1 = +x), k 0..1, hy topun yüksekliği, after: yere düştü
-  dive(sx, k, hy, after) {
-    const g = this.g;
-    this.rest();
-    this.ground = 0;
-    const high = clamp((hy - 0.6) / 1.4, 0, 1);
-    const roll = after ? 1.48 : (1.4 - 0.55 * high) * k;
-    const L = 1.12;
-    const py = after ? 0.2 : Math.max(0.22, hy - L * Math.cos(roll));
-    g[Q.rr] = -sx * roll;
-    g[Q.lift] = (py - 0.97) * (after ? 1 : k);
-    g[Q.ox] = -sx * L * Math.sin(roll) * 0.8 * (after ? 1 : k);
+  // Üstüne gelen top: yerde diz kırıp kapatır, yüksekte iki elini birlikte kaldırır.
+  blockShot(k, hy, t) {
+    this.keeper(1, false, t);
+    const high = sst(1.15, 1.95, hy), low = 1 - sst(BR, 1.04, hy);
+    const bend = low * k, stretch = high * k;
     for (let j = 0; j < 2; j++) {
-      this.arm(j, -2.75 * (after ? 1 : k), 0.3, 0, 0.12, 0);
-      this.leg(j, 0.08, 0.05, 0.1, j ? 0.18 : 0.45, 0.3);
+      this.leg(j, -0.57 - bend * 0.56 + stretch * 0.44, 0.18 + bend * 0.14,
+        0.22, 0.98 + bend * 0.96 - stretch * 0.78, -0.25 - bend * 0.27);
+      this.arm(j, -0.8 - k * (0.42 + 1.47 * high - 0.16 * low),
+        0.48 - k * 0.35, 0.35 - k * 0.47, 1 - k * (0.52 + high * 0.32), -0.2);
+    }
+    this.g[Q.st] += bend * 0.5 - stretch * 0.23;
+    this.g[Q.ht] -= bend * 0.22;
+    this.air = Math.max(0, hy - 2.02) * stretch;
+    this.kk = 28;
+  }
+  // Yan kurtarışta uzanma, iniş ve toparlanma aynı top saatine bağlı.
+  dive(sx, k, hy, recovery) {
+    this.rest();
+    const land = sst(0, 0.45, recovery), up = sst(0.42, 1, recovery);
+    const high = clamp((hy - 0.6) / 1.4, 0, 1);
+    const roll = lerp((1.4 - 0.55 * high) * k, 1.48, land);
+    const L = 1.12;
+    const py = lerp(Math.max(0.22, hy - L * Math.cos(roll)), 0.2, land);
+    const g = this.g;
+    this.ground = 0;
+    g[Q.rr] = -sx * roll;
+    g[Q.lift] = (py - 0.97) * k;
+    g[Q.ox] = -sx * L * Math.sin(roll) * 0.8 * k;
+    for (let j = 0; j < 2; j++) {
+      this.arm(j, -2.75 * k + land * 0.65, 0.3, 0, 0.12 + land * 0.42, 0);
+      this.leg(j, 0.08 - land * 0.28, 0.05, 0.1, (j ? 0.18 : 0.45) + land * 0.38, 0.3);
     }
     g[Q.st] = 0.06; g[Q.sr] = -sx * 0.12 * k;
     g[Q.ht] = -0.08;
-    this.kk = after ? 10 : 16;
+    if (up > 0) {
+      this.tA.set(g);
+      this.keeper(1, false, 0);
+      this.mixTo(this.tA, 1 - up);
+      this.ground = up > 0.96 ? 1 : 0;
+      this.air = 0;
+    }
+    this.kk = 24;
   }
   // Tek sıçrayış, havada yumruk, iki dizle iniş. Zaman gol anına bağlı.
   fistPump(t) {
@@ -3490,7 +3535,7 @@ class Game {
     this.view = v;
     if (v && this.emo) this.emo.sync(v.emo, ctx.serverNow());
     if (!v) return;
-    this.el.ex.style.display = ctx.isHost ? '' : 'none';
+    this.el.ex.style.display = ctx.isHost && v.phase !== 'final' ? '' : 'none';
     if (v.T) this.syncRoster(v);
     if (prev && prev.phase !== 'play' && v.phase === 'play') this.evSeen = 0;
     this.surface = v.surface || 0;
@@ -3989,13 +4034,18 @@ class Game {
       }
       // kaleci uçuşu: plan topla aynı saatte çizilir (eller topa tam değsin)
       if (e.kp) {
-        const pl = this.kp[e.team];
         const act = this.actSeg;
-        if (pl && act && pl.seg === act.id && tb >= pl.t0 - 30 && tb <= pl.t1 + 900) {
+        let pl = this.kp[e.team];
+        // Top çelindiğinde yeni yol başlar. Eski uzanış yalnız o kurtarışın inişinde sürer.
+        const last = e.dive?.pl;
+        const landing = act?.k === 'parry' && act.by === i && last?.t1 === act.t0;
+        if (landing) pl = last;
+        const duration = pl?.recovery ?? 280;
+        if (pl && (landing || pl.seg === act?.id) && tb >= pl.t0 - 30 && tb <= pl.t1 + duration) {
           const k = clamp((tb - pl.t0) / Math.max(60, pl.t1 - pl.t0), 0, 1), q = k * k * (3 - 2 * k);
           x = pl.x0 + (clamp(pl.x, -HX, HX) - pl.x0) * q * 0.6;
           z = pl.z0 + (pl.z - pl.z0) * q;
-          e.dive = { pl, k, after: tb > pl.t1 };
+          e.dive = { pl, k, recovery: clamp((tb - pl.t1) / Math.max(1, duration), 0, 1) };
         } else e.dive = null;
       }
       const sm = 1 - Math.exp(-dt * 22);
@@ -4577,11 +4627,15 @@ Object.assign(Game.prototype, {
       const lateral = sp > 0.15 ? (sf * e.vx - cf * e.vz) / sp : 0;
       let look = 1, onFeet = false;
       if (e.kp && e.dive) {
-        const pl = e.dive.pl, k = e.dive.after ? 1 : sst(0, 1, e.dive.k);
-        const dz = Math.sign(pl.z - pl.z0) || 1;
-        const big = Math.abs(pl.z - pl.z0) > 0.7 || pl.y > 1.6;
-        if (big) { a.dive(-dz * Math.sign(Math.cos(e.rf) || 1), k, pl.y, e.dive.after); look = 0.4; }
-        else { a.keeper(1, k > 0.85 && pl.r === 'catch', t); if (pl.y > 1.3) a.air = Math.max(a.air, (pl.y - 1.25) * k * 0.8); }
+        const { pl, recovery } = e.dive;
+        const k = sst(0, 1, e.dive.k);
+        if (Math.abs(pl.z - pl.z0) > 0.7) {
+          const side = Math.sign(pl.z - pl.z0) * -Math.sign(Math.cos(e.rf) || 1);
+          a.dive(side, k, pl.y, recovery); look = 0.4;
+        } else {
+          const response = pl.t1 <= pl.t0 && pl.r === 'miss' ? 0 : k * (1 - sst(0, 1, recovery));
+          a.blockShot(response, pl.y, t);
+        }
       } else if (e.airK && (tNow - e.airAt) > -450 && (tNow - e.airAt) < 560) {
         // havadan vuruş: kafa (sıçrayarak) ya da vole
         const ta = (tNow - e.airAt) / 1000;
@@ -5526,14 +5580,16 @@ Object.assign(Game.prototype, {
         stx = `<div class="stx"><div class="sh"><span class="t0">${TEAM[0].ns}</span><span>MAÇ İSTATİSTİKLERİ</span><span class="t1">${TEAM[1].ns}</span></div>${R.map(([l, a, b, f]) => { const t = a + b, w0 = t > 0 ? (a / t) * 100 : 50; return `<div class="sr"><b>${f ? f(a) : a}</b><span>${l}</span><b class="r">${f ? f(b) : b}</b><div class="bar"><i class="t0" style="width:${w0.toFixed(1)}%"></i><i class="t1" style="width:${(100 - w0).toFixed(1)}%"></i></div></div>`; }).join('')}</div>`;
       }
       html = `<div class="card hsr fin">
-        <div class="tt" style="text-align:center">${title}</div>
-        <div class="score"><i class="t0">${TEAM[0].ns}</i>${sc[0]} – ${sc[1]}<i class="t1">${TEAM[1].ns}</i></div>
+        <div class="fin-head"><div class="tt">${title}</div>
+        <div class="score"><i class="t0">${TEAM[0].ns}</i>${sc[0]} – ${sc[1]}<i class="t1">${TEAM[1].ns}</i></div></div>
+        <div class="fin-body"><div class="fin-summary"><div>
         ${gl ? `<ul class="gls">${gl}</ul>` : '<div class="hint">Gol çıkmadı</div>'}
         ${v.mvp ? `<div class="best">⭐ Maçın yıldızı: <b>${name(v.mvp.n)}</b>${v.mvp.rt ? ` · puan <b>${v.mvp.rt.toFixed(1)}</b>` : ''} · ${v.mvp.g} gol, ${v.mvp.a} asist</div>` : ''}
-        ${stx}
-        <div style="overflow-x:auto"><table class="st"><tr><th style="text-align:left">Oyuncu</th><th>Puan</th><th>Gol</th><th>Asist</th><th>Şut</th><th>Pas</th><th>Top kapma</th><th>Kurtarış</th></tr>
-        ${rows.map(([r]) => `<tr class="t${r.team}${r.id === meId ? ' me' : ''}"><td class="n">${r.num ? `<b style="opacity:.6">${r.num}</b> ` : ''}${name(r.nickname)}${r.bot ? ' 🤖' : ''}${r.yc ? ' <i class="yc"></i>' : ''}</td><td>${r.rt != null ? `<span class="rt${r.rt >= 8 ? ' hi' : r.rt < 6 ? ' lo' : ''}">${r.rt.toFixed(1)}</span>` : ''}</td><td>${r.g}</td><td>${r.a}</td><td>${r.sh}</td><td>${r.pa ? `${r.pc}/${r.pa}` : ''}</td><td>${r.tk}</td><td>${r.sv || ''}</td></tr>`).join('')}</table></div>
-        ${ctx.isHost ? '<button class="kb btn" data-game-action="restart">Tekrar oyna 🔁</button><button class="kb alt btn" data-act="exit-game">← Oyunlara dön</button>' : `<p class="hint">Yeni maçı ${esc(ctx.hostName)} başlatacak.</p>`}
+        </div>${stx}</div>
+        <table class="st"><tr><th style="text-align:left">Oyuncu</th><th>Puan</th><th>Gol</th><th>Asist</th><th>Şut</th><th>Pas</th><th>Top kapma</th><th>Kurtarış</th></tr>
+        ${rows.map(([r]) => `<tr class="t${r.team}${r.id === meId ? ' me' : ''}"><td class="n">${r.num ? `<b style="opacity:.6">${r.num}</b> ` : ''}${name(r.nickname)}${r.bot ? ' 🤖' : ''}${r.yc ? ' <i class="yc"></i>' : ''}</td><td>${r.rt != null ? `<span class="rt${r.rt >= 8 ? ' hi' : r.rt < 6 ? ' lo' : ''}">${r.rt.toFixed(1)}</span>` : ''}</td><td>${r.g}</td><td>${r.a}</td><td>${r.sh}</td><td>${r.pa ? `${r.pc}/${r.pa}` : ''}</td><td>${r.tk}</td><td>${r.sv || ''}</td></tr>`).join('')}</table>
+        </div>
+        <div class="hs-foot">${ctx.isHost ? '<button class="kb btn" data-game-action="restart">Tekrar oyna 🔁</button><button class="kb alt btn" data-act="exit-game">← Oyunlara dön</button>' : `<p class="hint">Yeni maçı ${esc(ctx.hostName)} başlatacak.</p>`}</div>
       </div>`;
     }
     if (key !== this.panelKey) {
@@ -5543,6 +5599,8 @@ Object.assign(Game.prototype, {
       if (this.el.settings.open && v.phase !== 'ready') this.el.settings.close();
       p.innerHTML = html;
       p.classList.toggle('on', !!html);
+      p.classList.toggle('hs-results', v.phase === 'final');
+      if (v.phase === 'final') this.emo?.toggle(false);
       if (p.querySelector('.grid')) p.querySelector('.grid').scrollTop = sc;
       this.cdEl = p.querySelector('[data-cd]');
       this.goBtn = p.querySelector('[data-game-action="go"]');
