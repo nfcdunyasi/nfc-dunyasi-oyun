@@ -395,6 +395,7 @@ const KEEPER = [{ hex: '#c7f03c', dark: '#6f9a12', trim: '#1e2a10', short: '#1e2
 const HAIR_FIX = { cap: 'short', beanie: 'short' };
 // krampon: [ana, şerit, taban] — oyuncuya göre değişir (marka yok)
 const BOOTS = [['#15161b', '#f2f2ee', '#f2f2ee'], ['#f4f4f0', '#15161b', '#1c1d22'], ['#e9f53a', '#15161b', '#15161b'], ['#ff6a2a', '#15161b', '#f4f4f0'], ['#2457ff', '#f4f4f0', '#f4f4f0'], ['#15161b', '#ff3b5c', '#ff3b5c'], ['#c9ccd2', '#2457ff', '#1c1d22']];
+const bootsOf = (look, c, num) => BOOTS[(look & 7) - 1] || BOOTS[(c * 5 + num) % BOOTS.length];
 const angLerp = (a, b, t) => { let d = ((b - a + Math.PI) % TAU + TAU) % TAU - Math.PI; return a + d * t; };
 const sst = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const hsh = (a, b) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -1584,6 +1585,8 @@ const STYLE_HS = `
 #ky.hs .rpb i{position:absolute;top:0;left:0;width:100%;height:3px;background:#71f9d6;transform-origin:0 0}
 #ky.hs .next-ko{display:none}
 #ky.hs.celebration:not(.rpl) .next-ko:not(:empty){display:block;position:absolute;bottom:calc(env(safe-area-inset-bottom,0px) + 16px);left:50%;transform:translateX(-50%);border-radius:5px;background:#07162bf2;color:#eef7ff;font-weight:800;font-size:13px;padding:6px 12px;pointer-events:none;white-space:nowrap}
+#ky.hs .sb .clk[data-mode]{font-size:13px;line-height:1;padding:2px 6px}
+#ky.hs .sb .clk[data-mode]::before{content:attr(data-mode);font-size:10px;font-weight:800}
 #ky.hs .sb .clk.urgent{color:#fff;background:#bc2836}
 /* Tek bilgi şeridi. Başlama düdüğü ve ipuçları topun üzerini kapatmaz. */
 #ky.hs .feed{position:absolute;top:calc(49px + env(safe-area-inset-top,0px));left:calc(12px + env(safe-area-inset-left,0px));right:calc(12px + env(safe-area-inset-right,0px));display:flex;justify-content:center;align-items:center;pointer-events:none;color:#fff;text-align:center}
@@ -1628,15 +1631,40 @@ const STYLE_HS = `
 #ky.hs .card.hsr{display:flex;flex-direction:column;overflow:hidden;padding:12px 14px;gap:10px}
 #ky.hs .hsr .grid{margin:0;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;align-items:start;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 #ky.hs .hsr .top{align-items:center}
+#ky.hs .hsr .top .ex{box-shadow:none}
+#ky.hs .hsr .top .ex.arm{font-size:12px;padding:0 6px}
+@media(max-width:730px){
+ #ky.hs .hsr .top{gap:5px}
+ #ky.hs .hsr .top .ex{height:35px;min-width:35px}
+ #ky.hs .hsr .top .rule{max-width:44%}
+ #ky.hs .top .sub{display:none}
+}
+@media(max-width:560px){
+ #ky.hs .hsr .top .tune{padding:5px 7px}
+}
 #ky.hs .top .sub{margin:0;font-size:12px}
 #ky.hs .tune{margin-left:auto;font-size:13px;font-weight:800;border:2px solid var(--ink);padding:7px 12px;border-radius:14px;background:white}
 #ky.hs .hsr .opt{margin:0;gap:7px}
 #ky.hs .opt .r>span{min-width:42px}
 #ky.hs .opt .cs{flex:1}
 #ky.hs .opt button{flex:1;min-height:35px;padding:4px 6px;white-space:nowrap;border-radius:12px}
-#ky.hs .opt .r:last-child .cs{display:grid;grid-template-columns:1fr 1fr}
+#ky.hs .opt .weather .cs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+#ky.hs .opt .weather button{font-size:11px;padding:2px 0}
+#ky.hs .hsr .rule{font-size:12px;line-height:1.32;max-width:47%;font-weight:700}
+@media(max-width:780px){
+ #ky.hs .opt .weather button{font-size:16px}
+ #ky.hs .weather .wx-word{display:none}
+}
+@media(max-width:540px){
+ #ky.hs .hsr .top .rule{order:3;max-width:100%}
+}
 #ky.hs .tm li.bot{opacity:.76}
 #ky.hs .tm ul{grid-template-columns:minmax(0,1fr)}
+@media(max-height:410px){
+ #ky.hs .hsr .tm ul{gap:1px;margin-top:3px}
+ #ky.hs .hsr .tm{padding-block:5px}
+ #ky.hs .hsr .swap{margin-top:4px}
+}
 #ky.hs .tm li span{overflow:hidden;text-overflow:ellipsis}
 /* Küçük ekranda sonuçlar kayarken skor ve maç sonu düğmeleri sabit kalır. */
 #ky.hs .panel.hs-results{z-index:10}
@@ -1670,6 +1698,14 @@ const STYLE_HS = `
 #ky.hs .hs-controls select{background:#263750;color:#fff;font:inherit;border-radius:10px;padding:8px;min-width:44%}
 #ky.hs .hs-controls p{font-size:13px;line-height:1.45;color:#cfdbea;margin:8px 0 0}
 #ky.hs .hs-controls b{color:#ffda5a}
+#ky.hs .hs-controls header{position:sticky;top:-14px;z-index:1;background:#101c30;padding:6px 0}
+#ky.hs .hs-controls .gear:not([hidden]){display:grid;grid-template-columns:72px 1fr;align-items:center;gap:12px;background:#071323;border-radius:14px;padding:8px 12px;margin-bottom:8px}
+#ky.hs .gear label:first-child{border:0}
+#ky.hs .gear select{min-width:58%;max-width:65%}
+#ky.hs .kit-sample{display:grid;gap:5px;justify-items:center}
+#ky.hs .kit-sample strong{display:grid;place-items:center;width:66px;height:62px;color:white;font-size:25px;font-weight:900;text-shadow:0 1px 4px #000a;clip-path:polygon(0 16%,34% 0,40% 9%,60% 9%,66% 0,100% 16%,90% 40%,78% 35%,78% 100%,22% 100%,22% 35%,10% 40%)}
+#ky.hs .kit-sample i{width:44px;height:15px;border-radius:4px 100% 5px 3px;border-bottom:3px solid;box-shadow:0 0 0 1px #fff6}
+@media(max-width:400px){#ky.hs .hs-controls .gear:not([hidden]){gap:4px;padding:6px}#ky.hs .gear select{font-size:12px;padding:6px 2px}}
 @media(max-width:720px),(max-height:360px){
  #ky.hs .card.hsr{padding:8px 10px;gap:6px;border-radius:18px}
  #ky.hs .hsr .grid{gap:7px}
@@ -1690,6 +1726,9 @@ const STYLE_HS = `
  #ky.hs .opt button{min-height:30px}
  #ky.hs .hsr .opt{gap:3px}
  #ky.hs .hsr .tune{padding:5px 12px}
+ #ky.hs .hsr .rule{font-size:11px;line-height:1.2}
+ #ky.hs .tm li{line-height:16px}
+ #ky.hs .tm li em{height:16px}
 }
 @media(max-width:540px){
  #ky.hs .hsr .grid{grid-template-columns:minmax(0,1fr)}
@@ -1712,6 +1751,7 @@ const HS_ICONS = {
   call: 'M4 9l5 5V4m4 7V2m4 10V5m4 5v5q-1 7-8 7-4 0-7-5l-4-5z',
 };
 const hsIcon = key => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${HS_ICONS[key]}"/></svg>`;
+const modeName = target => target === 1 ? 'İlk gol' : target === 3 ? '3 gol' : 'Klasik';
 const HS_PREFS = 'nfcd:hali-saha:controls:v1';
 function injectHS() {
   if (document.getElementById('hs-style')) return;
@@ -2040,7 +2080,19 @@ function athCanvas(o) {
   if (o.casual) { g.globalAlpha = 0.12; g.fillStyle = K.dark; g.fillRect(0, 118, 256, 10); }
   else if (o.keeper) { g.globalAlpha = 0.18; g.strokeStyle = K.dark; g.lineWidth = 4; for (let x = -140; x < 400; x += 12) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x + 64, 128); g.stroke(); } }
   else if (o.ref) { g.globalAlpha = 0.5; g.fillStyle = K.trim; g.fillRect(0, 100, 256, 3); }
-  else if (o.team === 1) { g.globalAlpha = 0.3; g.fillStyle = K.trim; for (let x = 2; x < 256; x += 8) g.fillRect(x, 0, 1, 128); }
+  else if (o.pattern === 1) {
+    g.globalAlpha = 0.72; g.fillStyle = K.dark;
+    for (let x = 8; x < 256; x += 32) g.fillRect(x, 0, 16, 128);
+  } else if (o.pattern === 2) {
+    g.globalAlpha = 0.78; g.fillStyle = K.dark;
+    for (let y = 10; y < 128; y += 24) g.fillRect(0, y, 256, 11);
+  } else if (o.pattern === 3) {
+    g.globalAlpha = 0.86; g.fillStyle = K.dark;
+    for (let x = -64; x < 256; x += 128) {
+      g.beginPath(); g.moveTo(x - 12, 0); g.lineTo(x + 16, 0);
+      g.lineTo(x + 144, 128); g.lineTo(x + 116, 128); g.fill();
+    }
+  } else if (o.team === 1) { g.globalAlpha = 0.3; g.fillStyle = K.trim; for (let x = 2; x < 256; x += 8) g.fillRect(x, 0, 1, 128); }
   else { g.globalAlpha = 0.2; g.fillStyle = K.dark; for (let y = 12; y < 128; y += 14) g.fillRect(0, y, 256, 6); }
   g.restore();
   if (!o.casual) {
@@ -2924,7 +2976,7 @@ class Game {
         <button class="ib tune-live" aria-label="Kontroller">⚙</button>
         <button class="ib mu ${sfx.isMusicOn() ? '' : 'opacity-50'}" data-act="music" aria-label="Müziği aç/kapat">🎵</button>
         <button class="ib so" data-act="sound" aria-label="Efektleri aç/kapat">${sfx.isMuted() ? '🔇' : '🔊'}</button>
-        <button class="ib ex" aria-label="Oyunlardan çık" style="display:none">✕</button></div></div>
+        <button class="ib ex" aria-label="Oyunlara dön" style="display:none">✕</button></div></div>
       <div class="sb" style="visibility:hidden"><div class="tn t0"><span>KIR</span></div><div class="sc s0">0</div><div class="clk">0:00</div><div class="sc s1">0</div><div class="tn t1"><span>MAV</span></div></div>
       <div class="feed" role="status" aria-live="polite">
         <div class="headline"></div><div class="ptag">PAS GELİYOR</div>
@@ -2948,8 +3000,16 @@ class Game {
         <button type="button" aria-label="Tekrarı geç">Geç ▸▸</button></div>
       <div class="next-ko"></div>
       <div class="panel"></div>
-      <dialog class="hs-controls" aria-label="Halı Saha kontrolleri">
-        <header>Kontroller<button type="button">Tamam</button></header>
+      <dialog class="hs-controls" aria-label="Halı Saha ayarları">
+        <header>Halı Saha ayarları<button type="button">Tamam</button></header>
+        <div class="gear" hidden>
+          <div class="kit-sample" aria-hidden="true"><strong></strong><i></i></div>
+          <div>
+            <label>Forma<select name="pattern"><option value="0">Takım</option><option value="1">Çubuklu</option><option value="2">Enine</option><option value="3">Çapraz</option></select></label>
+            <label>Krampon<select name="boot">${['Otomatik','Siyah','Beyaz','Limon','Turuncu','Mavi','Mercan','Gümüş'].map((n, i) => `<option value="${i}">${n}</option>`).join('')}</select></label>
+          </div>
+        </div>
+        <label>Görüntü<select name="quality"><option value="auto">Otomatik</option><option value="eco">Pil tasarrufu</option></select></label>
         <label>Hareket kolu<select name="hand"><option value="right">Solda</option><option value="left">Sağda (solak)</option></select></label>
         <label>Hassasiyet<select name="sensitivity"><option value="0.8">Düşük</option><option value="1" selected>Normal</option><option value="1.25">Yüksek</option></select></label>
         <label>Tuş boyutu<select name="size"><option value="0.88">Küçük</option><option value="1" selected>Normal</option><option value="1.14">Büyük</option></select></label>
@@ -2995,6 +3055,8 @@ class Game {
     const selects = [...settings.querySelectorAll('select')];
     const apply = () => {
       const prefs = Object.fromEntries(selects.map(el => [el.name, el.value]));
+      this.look = (Number(prefs.pattern) << 3) | Number(prefs.boot);
+      this.eco = prefs.quality === 'eco';
       this.lefty = prefs.hand === 'left';
       this.sensitivity = Number(prefs.sensitivity);
       w.classList.toggle('lefty', this.lefty);
@@ -3006,12 +3068,30 @@ class Game {
       for (const el of selects) if ([...el.options].some(o => o.value === prefs[el.name])) el.value = prefs[el.name];
     } catch { /* gizli sekmede varsayılanlar */ }
     apply();
+    const gear = settings.querySelector('.gear');
+    this.previewLook = () => {
+      const e = this.ents[this.meI];
+      gear.hidden = !(this.view?.phase === 'ready' && this.view.opt?.target != null && e && !e.bot);
+      if (gear.hidden) return;
+      const team = TEAM[e.team], shirt = gear.querySelector('strong'), boot = gear.querySelector('i');
+      const pattern = this.look >> 3;
+      const angle = [e.team ? 90 : 0, 90, 0, 135][pattern], width = pattern === 3 ? 30 : pattern ? 7 : 2;
+      shirt.textContent = e.num;
+      shirt.style.background = `repeating-linear-gradient(${angle}deg, ${team.hex} 0 ${width}px, ${team.dark} ${width}px ${width * 2}px)`;
+      const [base, stripe, sole] = bootsOf(this.look, e.c, e.num);
+      boot.style.background = `linear-gradient(115deg, ${base} 32%, ${stripe} 32% 42%, ${base} 42%)`;
+      boot.style.borderColor = sole;
+    };
     settings.addEventListener('change', () => {
+      const oldLook = this.look;
       const prefs = apply();
+      this.previewLook();
+      if (!gear.hidden && this.look !== oldLook) this.sendQ('look', { code: this.look });
       try { localStorage.setItem(HS_PREFS, JSON.stringify(prefs)); } catch { /* yalnız bu maç */ }
     });
     const openSettings = () => {
       this.onBlur();
+      this.previewLook();
       settings.showModal();
       settings.scrollTop = 0;
     };
@@ -3697,13 +3777,18 @@ class Game {
   update(root, ctx) {
     this.ctx = ctx;
     if (root && root.dataset.hs !== '1') { root.dataset.hs = '1'; root.innerHTML = '<p class="py-16 text-center">⚽</p>'; }
-    const v = ctx.view;
+    let v = ctx.view;
     const prev = this.view;
+    // Kadrosuz paket yalnızca aynı maçın doğrulanmış kadrosuyla işlenir.
+    if (v?.phase === 'play' && !v.T && v.rv != null) {
+      if (!prev?.T || prev.rv !== v.rv || prev.startAt !== v.startAt) return;
+      v = { ...v, T: prev.T };
+    }
     this.view = v;
     if (v && this.emo) this.emo.sync(v.emo, ctx.serverNow());
     if (!v) return;
     this.el.ex.style.display = ctx.isHost && v.phase !== 'final' ? '' : 'none';
-    if (v.T) this.syncRoster(v);
+    if (v.T && (v.T !== prev?.T || v.me !== prev?.me)) this.syncRoster(v);
     if (prev && prev.phase !== 'play' && v.phase === 'play') this.evSeen = 0;
     this.surface = v.surface || 0;
     if (v.phase === 'play') this.ingest(v);
@@ -3721,10 +3806,12 @@ class Game {
     this.rKey = key;
     const old = new Map(this.ents.map((e) => [e.id + '|' + e.team + '|' + e.c + '|' + e.num + '|' + e.kp, e]));
     const used = new Set();
-    this.ents = v.T.map(([id, n, team, c, num, kp, bot], i) => {
+    this.ents = v.T.map(([id, n, team, c, num, kp, bot, look = 0], i) => {
       const k = id + '|' + team + '|' + c + '|' + num + '|' + kp;
       const e = old.get(k) || { id, team, c, num, kp, av: null, mm: null, x: 0, z: 0, f: team ? Math.PI : 0, vx: 0, vz: 0, st: 0, kickAt: -1e9, kickPw: 0, slide: null, lblN: '' };
       used.add(e);
+      if (e.mm && (e.look !== look || e.n !== n)) this.freeEnt(e);
+      e.look = look;
       e.n = n; e.bot = !!bot; e.i = i;
       return e;
     });
@@ -3732,6 +3819,7 @@ class Game {
     this.meI = v.me;
     const me = this.ents[this.meI];
     this.myTeam = me ? me.team : 0;
+    if (this.el.settings.open) this.previewLook();
     this.cam.side = this.myTeam === 1 ? -1 : 1;
     this.el.lbls.innerHTML = '';
     this.ents.forEach((e) => { e.lbl = null; });
@@ -3753,6 +3841,14 @@ class Game {
   }
   ingest(v) {
     this.syncClock(v);
+    this.lastStateAt = performance.now();
+    // Bağlantı kesildiğinde yapay zekâ hareket etmiş olabilir. Eski konumu geri gönderme.
+    if (this.me.ctl && v.ctl === 0) {
+      this.sentOnce = false; this.lastMove = null; this.tipShown = false;
+      this.onBlur();
+      this.me.slide = this.me.wind = this.me.skill = this.pred = null;
+      this.snaps.length = 0;
+    }
     if (v.P) {
       this.snaps.push({ t: v.srv || this.srvNow(), P: v.P, sl: v.sl });
       if (this.snaps.length > 24) this.snaps.shift();
@@ -3927,7 +4023,8 @@ class Game {
     this.gmT = setTimeout(() => {
       if (this.dead) return;
       this.el.gmsg.textContent = ''; this.el.gfx.textContent = '';
-      if (v.cl > 0 && !v.gg) this.el.nextKO.textContent = `Santra · ${TEAM[1 - team].ns}`;
+      if (v.gg || (v.opt.target && v.sc[team] >= v.opt.target)) this.el.nextKO.textContent = 'Galibiyet golü';
+      else if (v.cl > 0) this.el.nextKO.textContent = `Santra · ${TEAM[1 - team].ns}`;
     }, 3200);
     this.snd.fx('goal');
     vibrate(mine ? [40, 40, 80] : 30);
@@ -3945,6 +4042,8 @@ class Game {
     try { this.snd.music(v.phase === 'ready' || v.phase === 'final' ? 'idle' : null); } catch { /* yok say */ }
     if (v.phase === 'ready') {
       this.sendQ('physics', { version: 3 });
+      if (v.opt?.target != null && (v.T?.[v.me]?.[7] || 0) !== this.look) this.sendQ('look', { code: this.look });
+      this.lastMove = null; this.sentOnce = false;
       this.evSeen = -1; this.snaps = []; this.seg = null; this.pred = null;
       this.el.gmsg.innerHTML = ''; this.el.gfx.innerHTML = ''; this.endReplay();
       clearTimeout(this.gmT);
@@ -3978,7 +4077,7 @@ class Game {
       return `<section class="lineup t${t}"><h3><i></i>${TEAM[t].ns.toLocaleUpperCase('tr')}</h3><ol class="ilu">${rows}</ol></section>`;
     };
     const sky = ['Açık', 'Yağmur', 'Kar'][this.weather()];
-    el.innerHTML = `<div class="ihd"><b>NFC DÜNYASI ARENA</b><span>${v.N}’e ${v.N}</span><span>${v.opt.dur} dk</span><span>${sky}</span></div>${side(0)}${side(1)}`;
+    el.innerHTML = `<div class="ihd"><b>NFC DÜNYASI ARENA</b><span>${v.N}’e ${v.N}</span><span>${v.opt.dur} dk${v.opt.target ? " · " + modeName(v.opt.target) : ""}</span><span>${sky}</span></div>${side(0)}${side(1)}`;
     this.snd.fx('intro');
   }
   toastK(text, ms = 1500) {
@@ -4007,10 +4106,10 @@ class Game {
     if (am) { const l = Math.hypot(am[0], am[1]); if (l > 0.05) { const w = am[2], q = clamp(l / 0.6, 0.35, l > 6 ? 1 : 0.88); ix = lerp(ix, (am[0] / l) * q, w); iz = lerp(iz, (am[1] / l) * q, w); } else if (am[2] >= 1) { ix *= 0.2; iz *= 0.2; } }
     let inMag = Math.min(1, Math.hypot(ix, iz));
     // sunucu senin yerine oynuyorsa (bağlantı / bekleme) konumu sunucudan al; dokununca geri devral
-    if (!m.ctl && inMag < 0.05 && !this.sentOnce) {
-      const e = this.ents[this.meI];
-      m.x = e.rx; m.z = e.rz; m.f = e.rf; m.vx = 0; m.vz = 0;
-      return;
+    if (!m.ctl && !this.sentOnce) {
+      const p = v.P?.[this.meI];
+      if (p) { m.x = p[0]; m.z = p[1]; m.f = p[2]; m.vx = 0; m.vz = 0; }
+      if (inMag < 0.05 && !this.press && !this.mark && !m.wind && !m.slide && !this.passHold && !this.charge) return;
     }
     const sub = v.sub;
     if (sub === 'intro') { m.vx = 0; m.vz = 0; return; }
@@ -4181,14 +4280,21 @@ class Game {
     if (!this.playing()) return;
     const m = this.me;
     const [ix, iz] = this.inputVec();
-    const active = m.ctl || Math.hypot(ix, iz) > 0.05 || this.sentOnce;
-    if (!active) return;
+    const active = m.ctl || this.sentOnce || Math.hypot(ix, iz) > 0.05 || this.press || this.mark || m.wind || m.slide || this.passHold || this.charge;
+    if (!active || performance.now() - this.lastStateAt > 1200) return;
     this.sendT += dt;
     if (this.sendT < 0.066) return;
+    const r2 = (x) => Math.round(x * 100) / 100;
+    const flags = (m.slide ? 1 : 0) | (m.wind ? 2 | (m.wind.kind !== 'pass' ? 4 : 0) : 0) | (m.ks ? 8 : 0);
+    const d = [r2(m.x), r2(m.z), r2(m.f), r2(m.vx), r2(m.vz), flags];
+    const c = Date.now(), rv = this.view.rv, prev = this.lastMove;
+    // Hareketsizken bağlantıyı ve saat ölçümünü canlı tut. İlk hareketi geciktirme.
+    if (!flags && !d[3] && !d[4] && prev && prev.rv === rv && prev.rs === this.view.rs &&
+        c >= prev.c && c - prev.c < 400 && d.every((x, i) => x === prev.d[i])) return;
     this.sendT = 0;
     this.sentOnce = true;
-    const r2 = (x) => Math.round(x * 100) / 100;
-    this.sendQ('p', { d: [r2(m.x), r2(m.z), r2(m.f), r2(m.vx), r2(m.vz), (m.slide ? 1 : 0) | (m.wind ? 2 | (m.wind.kind !== 'pass' ? 4 : 0) : 0) | (m.ks ? 8 : 0)], c: Date.now() });
+    this.lastMove = { d, c, rv, rs: this.view.rs };
+    this.sendQ('p', { d, c, rv });
   }
 
   /* ---------- diğerleri (yumuşatılmış) ---------- */
@@ -4724,7 +4830,7 @@ Object.assign(Game.prototype, {
   },
   stepFans(dt) {
     this.stepCrowd(dt);
-    if (!this.fans || !this.fans.length || this.q?.lv >= 3) return;
+    if (!this.fans || !this.fans.length || this.eco || this.q?.lv >= 3) return;
     const t = this.time, B = this.ball, gA = (performance.now() - (this.goalAt || -1e9)) / 1000, v = this.view;
     const goal = v && v.phase === 'play' && v.sub === 'goal' && gA < 5;
     for (const f of this.fans) {
@@ -4829,8 +4935,8 @@ Object.assign(Game.prototype, {
     const st = masa().styleOf(e.c);
     const kit = Object.assign({}, kit0, { shortT: kit0.trim, sockT: kit0.trim });
     const lowQ = !!(this.q && this.q.lv >= 4);
-    const geo = athGeo({ skin: st.skin, hairS: st.hairS, hairC: st.hairC, kit, keeper: e.kp, glove: kit0.glove, boot: BOOTS[(e.c * 5 + e.num) % BOOTS.length], q: lowQ ? 0.7 : 1 });
-    const cv = athCanvas({ kit, keeper: e.kp, team: e.team, num: e.num, name: String(e.n || '').replace(/\s*[\u{1F916}\u{1F9E4}]\s*$/u, ''), sponsor: (this.brand && this.brand.name) || 'NFC DÜNYASI', skin: st.skin, hairC: st.hairC, hairS: st.hairS, seed: e.c * 13 + e.num, hi: !lowQ });
+    const geo = athGeo({ skin: st.skin, hairS: st.hairS, hairC: st.hairC, kit, keeper: e.kp, glove: kit0.glove, boot: bootsOf(e.look, e.c, e.num), q: lowQ ? 0.7 : 1 });
+    const cv = athCanvas({ kit, pattern: e.look >> 3, keeper: e.kp, team: e.team, num: e.num, name: String(e.n || '').replace(/\s*[\u{1F916}\u{1F9E4}]\s*$/u, ''), sponsor: (this.brand && this.brand.name) || 'NFC DÜNYASI', skin: st.skin, hairC: st.hairC, hairS: st.hairS, seed: e.c * 13 + e.num, hi: !lowQ });
     e.mm = this.athR.make(geo, cv);
     return e.mm;
   },
@@ -5033,7 +5139,7 @@ Object.assign(Game.prototype, {
     while (R.length > 2 && now - R[0].t > 3600) R.shift();
   },
   startReplay(team) {
-    if (window.__hsNoReplay || !this.rec || this.rec.length < 20) return;
+    if (window.__hsNoReplay || !this.rec || this.rec.length < 5) return;
     const g = performance.now();
     this.rp = { team, g, at: g + 3900, frames: null, k: 0, strike: this.lastStrike };
   },
@@ -5047,7 +5153,9 @@ Object.assign(Game.prototype, {
       if (now < rp.g + 600) return false;
       const F = (this.rec || []).filter((f) => f.t >= rp.g - 2100 && f.t <= rp.g + 500);
       this.rec = [];
-      if (F.length < 12) { this.rp = null; return false; }
+      // Düşük kare hızında da ara pozları hesapla. Uzun kesinti veya eksik gol anını gösterme.
+      if (F.length < 6 || F[0].t > rp.g - 800 || F[F.length - 1].t < rp.g - 150 ||
+          F.some((f, i) => i > 0 && f.t - F[i - 1].t > 650)) { this.rp = null; return false; }
       rp.frames = F; rp.t0 = F[0].t; rp.t1 = F[F.length - 1].t;
       rp.gx = Math.sign(F[F.length - 1].b[0]) || 1;
     }
@@ -5253,7 +5361,8 @@ Object.assign(Game.prototype, {
   },
   resize() {
     const cv = this.el.cv, w = this.vw || 1, h = this.vh || 1;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2) * this.scale;
+    const density = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = this.eco ? Math.min(1.2, density * Math.min(this.scale, 0.8)) : density * this.scale;
     const W = Math.max(2, Math.round(w * dpr)), H = Math.max(2, Math.round(h * dpr));
     if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
     return [W, H, w / h];
@@ -5307,6 +5416,9 @@ Object.assign(Game.prototype, {
     if (!this.W) this.buildWorld(seed);
     if (this.res.img && this.adsImg !== this.res.img) this.makeAds();
     const gl = X.gl, W = this.W;
+    // Yalnız 3B sahnenin maliyetini düşür. Arayüz ve dokunma alanları CSS pikselinde kalır.
+    X.shdOff = this.eco || this.q?.shd === 0;
+    X.postOff = this.eco || this.q?.post === 0;
     const [Wp, Hp, asp] = this.resize();
     const tod = this.skyOf();
     const c = this.cam, mt = this.mats;
@@ -5372,7 +5484,7 @@ Object.assign(Game.prototype, {
       R.begin(F, tod, { l: fl, lc: [sc[0] * 0.3, sc[1] * 0.3, sc[2] * 0.3], rim: [0.55, 0.62, 0.78, 0.26], fogR: [fogA, fogB], sunC: [sc[0] * 0.82, sc[1] * 0.82, sc[2] * 0.82] });
       this.ents.forEach((e) => { if (e.av && e.rx !== undefined) R.draw(this.entMesh(e), e.av); });
       if (this.ref && v.phase === 'play') R.draw(this.ref.mm, this.ref.a);
-      if (this.fans && (this.q?.lv ?? 0) < 3) for (const f of this.fans) if ((both || f.s !== (c.side || 1)) && !f.a.fresh) R.draw(f.mm, f.a);
+      if (this.fans && !this.eco && (this.q?.lv ?? 0) < 3) for (const f of this.fans) if ((both || f.s !== (c.side || 1)) && !f.a.fresh) R.draw(f.mm, f.a);
       R.end();
     }
     if (W.crowd.length && this.tex.crowd) {
@@ -5394,7 +5506,7 @@ Object.assign(Game.prototype, {
         gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 36, 0);
         gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 36, 12);
         gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 36, 28);
-        gl.drawArrays(gl.TRIANGLES, 0, this.q?.lv >= 3 ? cw.low : cw.n);
+        gl.drawArrays(gl.TRIANGLES, 0, this.eco || this.q?.lv >= 3 ? cw.low : cw.n);
       }
       X.lastBuf = null; X.cur = null;
     }
@@ -5433,6 +5545,7 @@ Object.assign(Game.prototype, {
         if (e.rx === undefined) return;
         const h = e.av ? clamp(e.av.headPos()[1], 0.5, 2) : 1.8, px = e.av ? e.av.x : e.rx, pz = e.av ? e.av.z : e.rz;
         M.set(m, px, 0.012, pz, 0, 0, 0, 0.5, 1, 0.5); drawMesh(X, this.res.shadow, m, ONE3, 0.42);
+        if (this.eco || this.q?.lv >= 4) return;
         for (const L of FL) {
           const hl = Math.hypot(L[0], L[2]), len = (h * hl) / L[1], dx = -L[0] / hl, dz = -L[2] / hl;
           M.set(m, px + dx * len * 0.5, 0.013, pz + dz * len * 0.5, Math.atan2(-dz, dx), 0, 0, len * 0.55 + 0.25, 1, 0.26);
@@ -5533,7 +5646,7 @@ Object.assign(Game.prototype, {
   },
   // yağmur çizgileri + zemin halkaları (alfa harmanlı, derinlik yazmaz)
   drawRain(F, tod) {
-    const X = this.X, gl = X.gl, lv = (this.q && this.q.lv) || 0;
+    const X = this.X, gl = X.gl, lv = Math.max(this.eco ? 4 : 0, this.q?.lv || 0);
     if (!this.rainB || this.rainB.lv !== lv) {
       if (this.rainB) { gl.deleteBuffer(this.rainB.r.b); gl.deleteBuffer(this.rainB.s.b); }
       this.rainB = { lv, r: rainBuf(gl, lv >= 3 ? 700 : 1500), s: rainBuf(gl, lv >= 3 ? 160 : 360) };
@@ -5558,7 +5671,7 @@ Object.assign(Game.prototype, {
   },
   // kar taneleri (alfa harmanlı, derinlik yazmaz): kamera hedefi çevresindeki kutuda süzülür
   drawSnow(F, tod) {
-    const X = this.X, gl = X.gl, lv = (this.q && this.q.lv) || 0;
+    const X = this.X, gl = X.gl, lv = Math.max(this.eco ? 4 : 0, this.q?.lv || 0);
     if (!this.snowB || this.snowB.lv !== lv) {
       if (this.snowB) gl.deleteBuffer(this.snowB.r.b);
       this.snowB = { lv, r: rainBuf(gl, lv >= 3 ? 1100 : 2600) };
@@ -5637,6 +5750,9 @@ Object.assign(Game.prototype, {
       const run = v.sub === 'live' || v.sub === 'ko' || v.sub === 'fk';
       const s = matchSeconds(v, this.srvNow()), txt = (v.gg ? '⚡ ' : '') + matchTime(s);
       if (el.clk.textContent !== txt) el.clk.textContent = txt;
+      const mode = !v.gg && v.opt.target ? modeName(v.opt.target) : '';
+      if (mode && el.clk.dataset.mode !== mode) el.clk.dataset.mode = mode;
+      else if (!mode && el.clk.dataset.mode) delete el.clk.dataset.mode;
       el.clk.classList.toggle('gg', !!v.gg);
       el.clk.classList.toggle('urgent', !v.gg && s > 0 && s <= 10);
       if (run && s <= 5 && s > 0 && s !== this.lastBeep && !v.gg) { this.lastBeep = s; this.snd.fx('beep'); }
@@ -5714,7 +5830,7 @@ Object.assign(Game.prototype, {
     // pas geliyor
     const pt = performance.now() - this.ptAt < 1600 && this.playing() && !this.iOwn();
     el.ptag.classList.toggle('on', !!pt);
-    if (play && !this.tipShown && this.meI >= 0 && v.sub === 'live') { this.tipShown = true; this.chipTip = false; this.tip('Depar için tam sürükle · Şutu yeşilde bırak', 3200); }
+    if (play && !this.tipShown && this.meI >= 0 && v.sub === 'live') { this.tipShown = true; this.chipTip = false; this.tip(this.me.ctl || this.sentOnce ? 'Depar için tam sürükle · Şutu yeşilde bırak' : 'Kontrolü almak için hareket kolunu sürükle', 3200); }
     // maçta bir kez: topla kaleye yaklaşırken rakip kaleci çizgiden çıkmışsa aşırtmayı hatırlat
     if (play && !this.chipTip && v.sub === 'live' && this.iOwn()) {
       const dir = HS.dirOf(this.myTeam), gx = dir * HX, m = this.me, kp = this.ents.find((e) => e.kp && e.team !== this.myTeam && e.rx !== undefined);
@@ -5815,13 +5931,13 @@ Object.assign(Game.prototype, {
     if (v.phase === 'loading') html = '<div class="card"><div class="tt">⚽ Saha hazırlanıyor…</div></div>';
     else if (v.phase === 'ready') {
       const T = v.T || [];
-      key = `ready|${JSON.stringify([o.dur, o.size, o.diff, o.wx, v.N])}|${JSON.stringify(T)}|${v.me}|${ctx.isHost}`;
-      const chip = (k, val, lab) => `<button class="${o[k] === val ? 'on' : ''}" data-game-action="opt" data-payload='${JSON.stringify({ k, v: val })}'>${lab}</button>`;
+      key = `ready|${JSON.stringify([o.dur, o.size, o.diff, o.wx, o.target, v.N])}|${JSON.stringify(T)}|${v.me}|${ctx.isHost}`;
+      const chip = (k, val, lab) => `<button class="${o[k] === val ? 'on' : ''}" aria-pressed="${o[k] === val}" aria-label="${lab}" data-game-action="opt" data-payload='${JSON.stringify({ k, v: val })}'>${k === 'wx' ? lab.replace(' ', '<span class="wx-word"> ') + '</span>' : lab}</button>`;
       const col = (t) => `<div class="tm t${t}"><b><i></i>${TEAM[t].ns}</b><ul>${T.map((p, i) => [p, i]).filter(([p]) => p[2] === t).map(([p, i]) => `<li class="${p[6] ? 'bot' : ''}${i === v.me ? ' me' : ''}"><em>${p[4]}</em><span>${p[5] ? '🧤 ' : ''}${name(p[1])}${p[6] && !p[5] ? ' 🤖' : ''}</span></li>`).join('')}</ul></div>`;
       const meRow = T[v.me];
       const DIFF = ['Kolay', 'Orta', 'Zor'];
       html = `<div class="card hsr">
-        <div class="top"><div class="tt">⚽ Halı Saha</div><div class="sub">${o.dur} dk · ${v.N}'e ${v.N} + kaleciler · botlar ${DIFF[o.diff] || ''}</div><button class="tune" data-hs="controls">⚙ Kontroller</button></div>
+        <div class="top"><div class="tt">⚽ Halı Saha</div>${o.target ? `<div class="rule">${o.target === 1 ? 'İlk golü atan kazanır. Süre golsüz biterse altın gol oynanır.' : '3 gole ulaşan ya da süre bitince önde olan kazanır. Eşitlikte altın gol oynanır.'}</div>` : `<div class="sub">${o.dur} dk · ${v.N}'e ${v.N} + kaleciler · botlar ${DIFF[o.diff] || ''}</div>`}<button class="tune" data-hs="controls">⚙ Ayarlar</button></div>
         <div class="grid">
           <div>
             <div class="teams">${col(0)}${col(1)}</div>
@@ -5832,8 +5948,9 @@ Object.assign(Game.prototype, {
               <div class="r"><span>Süre</span><div class="cs">${(o.durs || [2, 3, 5]).map((d) => chip('dur', d, d + ' dk')).join('')}</div></div>
               <div class="r"><span>Kadro</span><div class="cs">${(o.sizes || [3, 4, 5]).map((d) => chip('size', d, d + '’e ' + d)).join('')}</div></div>
               <div class="r"><span>Botlar</span><div class="cs">${[0, 1, 2].map((d) => chip('diff', d, DIFF[d])).join('')}</div></div>
-              <div class="r"><span>Hava</span><div class="cs">${[[1, '☀️ Açık'], [2, '🌧️ Yağmur'], [3, '❄️ Kar'], [0, '🎲 Rastgele']].map(([d, l]) => chip('wx', d, l)).join('')}</div></div>
-            </div>` : '<p>Maç ayarlarını oda sahibi belirler. Hareket ve vuruş seçeneklerini Kontroller’den ayarlayabilirsin.</p>'}
+              <div class="r weather"><span>Hava</span><div class="cs">${[[1, '☀️ Açık'], [2, '🌧️ Yağmur'], [3, '❄️ Kar'], [0, '🎲 Rastgele']].map(([d, l]) => chip('wx', d, l)).join('')}</div></div>
+              ${o.target != null ? `<div class="r"><span>Mod</span><div class="cs">${[0, 1, 3].map(d => chip('target', d, modeName(d))).join('')}</div></div>` : ''}
+            </div>` : `<p><b>${modeName(o.target)} · ${o.dur} dk</b><br>Maç ayarlarını oda sahibi belirler.</p>`}
           </div>
         </div>
         <div class="hs-foot"><div class="cd"><span>Maç başlıyor</span><b data-cd></b></div>
@@ -5858,7 +5975,9 @@ Object.assign(Game.prototype, {
       html = `<div class="card hsr fin">
         <div class="fin-head"><div class="tt">${title}</div>
         <div class="score"><i class="t0">${TEAM[0].ns}</i>${sc[0]} – ${sc[1]}<i class="t1">${TEAM[1].ns}</i></div></div>
-        <div class="fin-body"><div class="fin-summary"><div>
+        <div class="fin-body">
+        ${o.target ? `<div class="hint">${modeName(o.target)} · ${sc.includes(o.target) ? 'Hedefe ulaşıldı' : o.dur + ' dk'}</div>` : ''}
+        <div class="fin-summary"><div>
         ${gl ? `<ul class="gls">${gl}</ul>` : '<div class="hint">Gol çıkmadı</div>'}
         ${v.mvp ? `<div class="best">⭐ Maçın yıldızı: <b>${name(v.mvp.n)}</b>${v.mvp.rt ? ` · puan <b>${v.mvp.rt.toFixed(1)}</b>` : ''} · ${v.mvp.g} gol, ${v.mvp.a} asist</div>` : ''}
         </div>${stx}</div>
@@ -5874,6 +5993,10 @@ Object.assign(Game.prototype, {
       const sc = p.querySelector('.grid')?.scrollTop || 0;
       if (this.el.settings.open && v.phase !== 'ready') this.el.settings.close();
       p.innerHTML = html;
+      // Hazırlık panelinin arkasında kalan çıkış düğmesini başlığa taşı.
+      const ready = v.phase === 'ready';
+      this.el.hud.style.visibility = v.phase === 'play' ? '' : 'hidden';
+      (ready ? p.querySelector('.top') : this.el.hud.querySelector('.r1')).append(this.el.ex);
       p.classList.toggle('on', !!html);
       p.classList.toggle('hs-results', v.phase === 'final');
       if (v.phase === 'final') this.emo?.toggle(false);
