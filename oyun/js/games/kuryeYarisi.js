@@ -5759,7 +5759,7 @@ class Game {
     this.myServer = null;
     this.flying = 0;
     this.spin = 0;
-    this.wob = 0;
+    this.impact = null;
     this.passSide = new Map();
     this.mark = 0;
     this.passI = 0;
@@ -5952,7 +5952,7 @@ class Game {
     const H = 1 / 120;
     let n = 0;
     while (this.simT + H <= el && n < 150) {
-      const prevTurbo = r.turbo, prevX = r.x;
+      const prevTurbo = r.turbo, prevX = r.x, prevVy = r.vy;
       KY.step(r, this.track, H, this.inp);
       this.stepBikePose(r, prevX, H);
       if (r.turbo > 0 || this.turboCount) this.sampleTurbo(r);
@@ -5960,7 +5960,7 @@ class Game {
       if (r.turbo > prevTurbo) this.turboSpanMs = Math.round(r.turbo * 1000);
       this.simT += H;
       n += 1;
-      if (r.ev.length) { const evs = r.ev.splice(0); evs.forEach((e) => this.onEvent(e, sNow)); }
+      if (r.ev.length) { const evs = r.ev.splice(0); evs.forEach((e) => this.onEvent(e, sNow, prevVy)); }
     }
   }
 
@@ -6011,7 +6011,56 @@ class Game {
     }
   }
 
-  onEvent(e, sNow) {
+  // Tepki yalnız çizimde kullanılır. İnişten bir adım önceki düşüş hızı,
+  // normal zıplama ve rampanın süspansiyona farklı yük bindirmesini sağlar.
+  contact(kind, power, side = 0) {
+    const r = this.me;
+    if (this.motionPref?.matches) { this.impact = null; return; }
+    const wet = this.world.rain && !this.underRoof(r.d);
+    this.impact = { kind, power, side, wet, at:this.simT, x:r.x, d:r.d };
+    if (kind !== 'jump' && kind !== 'ramp' && kind !== 'land') return;
+    if (!this.X) return;
+    const count = Math.ceil(power * (this.scale < .7 ? 5 : 9));
+    for (let i = 0; i < count && this.parts.length < 679; i++) {
+      for (let sign = -1; sign <= 1; sign += 2) {
+        const life = .2 + .17*Math.random();
+        this.parts.push({ x:r.x + sign*.12, y:.065, z:-r.d+.52,
+          vx:sign*(1.6 + 4*power*Math.random()), vy:1 + power*Math.random()*2.7,
+          vz:-r.v*(.42 + Math.random()*.32), grav:13, drag:1.5, life, max:life,
+          s:wet ? .045 : .11, r:wet ? .4 : .82, g:.76, b:wet ? 1 : .63,
+          add:wet, puff:!wet });
+      }
+    }
+  }
+
+  // Eğimi yere yakınken sınırla. Çarpışma yönü boş şeridi izler.
+  rideMotion(rider) {
+    const pose = this.bikePose(rider);
+    pose.pitch = pose.dip = pose.deflect = 0;
+    if (this.motionPref?.matches || rider.done || this.view?.phase !== 'race') return pose;
+    if (rider.y > 0) {
+      const limit = Math.min(.32, rider.y * 1.15);
+      pose.pitch = clamp(rider.vy*.031, -limit, limit);
+    }
+    const hit = this.impact;
+    if (!hit || rider !== this.me) return pose;
+    const t = this.simT - hit.at;
+    if (t < 0 || t >= .48) return pose;
+    const k = hit.power * (1-t/.48)**2;
+    if (hit.side) pose.deflect = hit.side * .41 * k * Math.sin(17*t);
+    if (!rider.air && (hit.side || hit.kind === 'land')) {
+      pose.dip = .14 * k * Math.sin(21*t);
+      pose.pitch = -pose.dip * (hit.side ? .76 : .32);
+    }
+    return pose;
+  }
+
+  wheelHeight(mm, dip, z) {
+    // mm gövdenin dönüşünü de içerir. Teker merkezi zeminden 27 cm yukarıda kalır.
+    return dip ? (.27 + dip - z*mm[9])/mm[5] : .27;
+  }
+
+  onEvent(e, sNow, prevVy = 0) {
     const r = this.me;
     const [name, arg] = e.split(':');
     const px = r.x, py = r.y, pz = -r.d;
@@ -6020,9 +6069,22 @@ class Game {
         this.snd.fx('lane', (KY.laneX(r.lane) - r.x) * 0.25);
         this.burst(px, 0.15, pz + 0.6, 4, [0.75, 0.72, 0.68], 1.2, 0.12, false, 0.5, 6, -r.v * 0.7);
         break;
-      case 'jump': this.snd.fx('jump'); this.burst(px, 0.1, pz + 0.4, 6, [0.8, 0.78, 0.72], 1.5, 0.13, false, 0.45, 6, -r.v * 0.7); break;
-      case 'land': this.snd.fx('land'); this.burst(px, 0.1, pz, 8, [0.8, 0.78, 0.72], 2.2, 0.14, false, 0.45, 6, -r.v * 0.7); this.shake = Math.max(this.shake, 0.12); break;
-      case 'ramp': this.snd.fx('ramp'); this.msg('UÇUŞ! 🚀', 'mid cyan'); this.fovKick = Math.max(this.fovKick, 6); break;
+      case 'jump': case 'ramp': {
+        this.snd.fx(name);
+        this.contact(name, name === 'jump' ? .38 : .62);
+        if (name === 'ramp') {
+          this.msg('UÇUŞ! 🚀', 'mid cyan');
+          if (!this.motionPref?.matches) this.fovKick = Math.max(this.fovKick, 6);
+        }
+        break;
+      }
+      case 'land': {
+        const power = clamp(-prevVy / 12, .4, 1);
+        this.snd.fx('land');
+        this.contact(name, power);
+        if (!this.motionPref?.matches) this.shake = Math.max(this.shake, .24*power);
+        break;
+      }
       case 'item': {
         const it = this.track.items[+arg];
         const kind = this.food[it.id % this.food.length];
@@ -6043,16 +6105,36 @@ class Game {
       case 'cone': case 'bonk': case 'smash': {
         const o = this.track.obs[+arg];
         this.knockOut(o, name === 'smash' ? 1.6 : 1);
-        if (name === 'smash') { this.snd.fx('smash'); this.burst(o.x, 0.6, -o.z, 16, [1, 0.6, 0.15], 6, 0.1, true, 0.5, 6, -r.v * 0.6); }
-        else { this.snd.fx(name); this.shake = Math.max(this.shake, 0.35); vibrate(name === 'cone' ? 35 : 55); this.wob = 1; this.flash('hit'); this.burst(o.x, 0.6, -o.z, 10, o.k === 'cone' ? [1, 0.45, 0.05] : [0.9, 0.2, 0.2], 4, 0.1, false, 0.6, 6, -r.v * 0.5); }
+        const smash = name === 'smash', cone = name === 'cone';
+        this.snd.fx(name);
+        this.contact(name, smash ? .8 : cone ? .42 : .72, smash ? 0 : Math.sign(o.x-px) || 1);
+        if (!smash) {
+          vibrate(cone ? 35 : 55);
+          if (!this.motionPref?.matches) {
+            this.shake = Math.max(this.shake, cone ? .23 : .37);
+            this.flash('hit', cone ? 180 : 280);
+          } else this.toastK(cone ? 'Koniye çarptın' : 'Bariyere çarptın', 750);
+        }
+        if (this.X && !this.motionPref?.matches) {
+          const color = smash ? [1,.64,.13] : cone ? [1,.45,.05] : [.9,.2,.2];
+          this.burst(o.x, .55, -o.z, smash ? 16 : 10, color, smash ? 6 : 4, .1, smash, .48, 9, -r.v*.5);
+        }
         break;
       }
       case 'crash': {
         const o = this.track.obs[+arg];
-        this.snd.fx('crash'); this.shake = 0.9; vibrate([70, 40, 70]); this.spin = 1; this.flash('hit', 600);
+        this.snd.fx('crash'); vibrate([70, 40, 70]);
+        this.contact(name, 1, Math.sign(px - KY.laneX(r.lane)) || 1);
+        this.spin = .4;
         this.msg('ÇARPTIN! 💥', 'red');
-        this.burst(px, 0.9, -(o.z - o.l), 26, [1, 0.75, 0.2], 7, 0.08, true, 0.55, 12);
-        this.burst(px, 0.6, -(o.z - o.l), 12, [0.5, 0.5, 0.5], 3, 0.18, false, 0.9);
+        if (!this.motionPref?.matches) {
+          this.shake = .55;
+          this.flash('hit', 320);
+          if (this.X) {
+            this.burst(px, .64, -(o.z-o.l), 24, [1,.68,.15], 6, .075, true, .42, 14);
+            this.burst(px, .36, -(o.z-o.l), 8, [.52,.52,.54], 3, .14, false, .55);
+          }
+        }
         break;
       }
       case 'finish': {
@@ -6071,8 +6153,29 @@ class Game {
   }
 
   knockOut(o, power) {
-    const side = o.x - this.me.x || (Math.random() - 0.5);
-    this.knock.set(o.id, { t: 0, x: o.x, y: 0, z: -o.z, vx: Math.sign(side) * (3 + Math.random() * 3) * power, vy: (4 + Math.random() * 2.5) * power, vz: -(6 + Math.random() * 6) * power, rx: 0, rz: 0, wx: (Math.random() * 10 + 6) * power, wz: (Math.random() - 0.5) * 14 });
+    const side = Math.sign(o.x-this.me.x) || (o.id%2 ? -1 : 1);
+    const cone = o.k === 'cone';
+    this.knock.set(o.id, { at:this.simT, t:0, x:o.x, y:0, z:-o.z, x0:o.x, d:o.z,
+      vx:side*(cone ? 4.2 : 3.1)*power, vy:(cone ? 5 : 3.6)*power,
+      speed:Math.min(14,this.me.v*.45 + 4)*power, rx:0, rz:0 });
+  }
+
+  // Savrulan engel ilk temastan sonra bir kez seker, sonra durur.
+  stepKnocks() {
+    for (const k of this.knock.values()) {
+      if (k.t >= 1.8) continue;
+      const t = k.t = this.motionPref?.matches ? 1.8 : this.simT - k.at;
+      const first = k.vy / 9;
+      const u = Math.min(t, first*1.3);
+      const flight = u < first ? u : u-first;
+      const vy = u < first ? k.vy : k.vy*.3;
+      const slide = (1-Math.exp(-1.8*u))/1.8;
+      k.y = Math.max(0, (vy-9*flight)*flight);
+      k.x = k.x0 + k.vx*slide;
+      k.z = -k.d - k.speed*slide;
+      k.rx = 2*Math.PI*u/(first*1.3);
+      k.rz = -Math.sign(k.vx)*k.rx*.25;
+    }
   }
 
   /* ---------- parçacıklar ---------- */
@@ -8081,7 +8184,7 @@ class Game {
       if (o.z + o.l < dMin || o.z - o.l > dMax) continue;
       const kn = this.knock.get(o.id);
       if (kn) {
-        if (kn.t > 1.8) continue;
+        if (kn.t >= 1.8 || this.motionPref?.matches) continue;
         M.set(m, kn.x, kn.y, kn.z, kn.rz * 0.3, kn.rx, kn.rz);
       } else {
         M.set(m, o.x, 0, -o.z);
@@ -8127,29 +8230,30 @@ class Game {
       if (g.d < (fwd ? Math.max(dMin, camD + 4.2) : dMin) || g.d > dMax) return;
       // kameramla benim aramda, aynı hizadaki hayalet görüşümü kapatmasın
       if (fwd && r && !r.done && c.mode === 'chase' && g.d < r.d + 1.6 && Math.abs(g.x - r.x) < 1.7) return;
-      const pose = this.bikePose(g);
-      const yaw = pose.yaw + (g.spin > 0 ? (1 - g.spin) * Math.PI * 2 : 0);
-      scoots.push({ x: g.x, y: g.y, d: g.d, yaw, pitch: clamp(g.vy * 0.03, -0.25, 0.3), pose, ci: g.c, tb: g.tb, me: false, alpha: g.on ? 1 : 0.5 });
+      const pose = this.rideMotion(g);
+      const yaw = pose.yaw + (g.spin > 0 && !this.motionPref?.matches ? (1 - g.spin) * Math.PI * 2 : 0);
+      scoots.push({ x:g.x, y:g.y, d:g.d, yaw, pose, ci:g.c, tb:g.tb, me:false, alpha:g.on ? 1 : .5 });
     });
     if (r) {
-      const pose = this.bikePose(r);
-      const yaw = pose.yaw + (this.spin > 0 ? (1 - this.spin) * Math.PI * 2 : Math.sin(this.time * 32) * 0.22 * this.wob);
-      scoots.push({ x: r.x, y: r.y, d: r.d, yaw, pitch: clamp(r.vy * 0.032, -0.28, 0.32), pose, ci: this.myServer?.c ?? 0, tb: r.turbo > 0, me: true, alpha: 1 });
+      const pose = this.rideMotion(r);
+      scoots.push({ x:r.x, y:r.y, d:r.d, yaw:pose.yaw + pose.deflect, pose, ci:this.myServer?.c ?? 0, tb:r.turbo > 0, me:true, alpha:1 });
     }
     const sm = this.smats || (this.smats = []);
     // başlangıçta beklerken sürücüler sol ayağını yere koyar, motor hafifçe sola yatar
     const stopped = this.view?.phase === 'ready';
     scoots.forEach((s, i) => {
       const mm = sm[i] || (sm[i] = new Float32Array(16));
-      M.set(mm, s.x, s.y, -s.d, s.yaw, s.pitch, stopped ? 0.09 : s.pose.roll);
+      M.set(mm, s.x, s.y - s.pose.dip, -s.d, s.yaw, s.pose.pitch, stopped ? 0.09 : s.pose.roll);
       s.m = mm;
       const far = !s.me && Math.abs(s.d - camD) > 20;
       put(mm, this.res.scooter(s.ci, far, stopped));
       if (!far) this.putBikeKit(put, mm, s.pose);
       // tekerlekler gidilen yola göre döner (r = 0.27 m)
       const wa = -((s.d / 0.27) % (Math.PI * 2));
-      M.set(mt.b, 0, 0.27, -0.7, s.pose.steer, wa); M.mul(mt.c, mm, mt.b); put(mt.c, this.res.wheel(true, far));
-      M.set(mt.b, 0, 0.27, 0.6, 0, wa); M.mul(mt.c, mm, mt.b); put(mt.c, this.res.wheel(false, far));
+      const front = this.wheelHeight(mm, s.pose.dip, -.7);
+      const rear = this.wheelHeight(mm, s.pose.dip, .6);
+      M.set(mt.b, 0, front, -0.7, s.pose.steer, wa); M.mul(mt.c, mm, mt.b); put(mt.c, this.res.wheel(true, far));
+      M.set(mt.b, 0, rear, 0.6, 0, wa); M.mul(mt.c, mm, mt.b); put(mt.c, this.res.wheel(false, far));
       if (s.tb && (!s.me || !r.done)) {
         const flame = this.motionPref?.matches ? .92 : 1.1 + .15*Math.sin(this.time*23 + i);
         M.set(mt.b, 0.218, 0.414, 0.93, 0, 0, 0, flame);
@@ -8334,8 +8438,34 @@ class Game {
     g.restore();
   }
 
+  drawContact2d(X, Y) {
+    const hit = this.impact;
+    if (!hit || this.motionPref?.matches || !this.me || this.me.done) return;
+    const t = (this.simT - hit.at) / .38;
+    if (t < 0 || t >= 1) return;
+    const g = this.g2;
+    const road = hit.kind === 'land' || hit.kind === 'jump' || hit.kind === 'ramp';
+    const radius = 12 + hit.power * (1-(1-t)**2)*36;
+    g.save();
+    g.translate(X(hit.x), Y(hit.d) + (road ? 11 : -13));
+    g.globalAlpha = 1-t;
+    g.strokeStyle = road ? (hit.wet ? '#94ebff' : '#ffe9bc') : '#ffb428';
+    g.lineWidth = 2;
+    g.lineCap = 'round';
+    g.beginPath();
+    if (road) g.ellipse(0,0,radius,radius*.46,0,0,2*Math.PI);
+    for (let i=0; i<12; i++) {
+      const angle = i*Math.PI/6, x = Math.cos(angle), y = Math.sin(angle)*(road ? .55 : 1);
+      const length = (i%2 ? 6 : 12)*hit.power;
+      g.moveTo(x*(radius+3), y*(radius+3));
+      g.lineTo(x*(radius+3+length), y*(radius+3+length));
+    }
+    g.stroke();
+    g.restore();
+  }
+
   drawBike2d(rider, x, y, ci) {
-    const g = this.g2, pose = this.bikePose(rider), mine = rider === this.me;
+    const g = this.g2, pose = this.rideMotion(rider), mine = rider === this.me;
     const paint = pcol(ci), ink = '#101523', size = mine ? 1 : 0.78;
     if (!this.bikePaths) {
       this.bikePaths = {
@@ -8353,10 +8483,14 @@ class Game {
     g.save();
     g.translate(x, y);
     g.scale(size, size);
+    const height = clamp(rider.y/3,0,1);
     g.fillStyle = '#070a1566';
-    g.beginPath(); g.ellipse(1, 3, 12, 19, -pose.roll, 0, 2 * Math.PI); g.fill();
+    g.globalAlpha *= 1 - height*.54;
+    g.beginPath(); g.ellipse(1, 3, 12-height*4, 19-height*5, -pose.roll, 0, 2 * Math.PI); g.fill();
+    g.globalAlpha = 1;
     g.translate(0, -rider.y * 8);
-    g.rotate(-pose.roll);
+    g.rotate(-pose.roll - pose.deflect);
+    if (!this.motionPref?.matches) g.scale(1+height*.17, 1+height*.17-pose.dip-pose.pitch*.18);
     g.lineJoin = g.lineCap = 'round';
     g.fillStyle = g.strokeStyle = ink;
     g.fillRect(-3, -19, 6, 40);
@@ -8988,7 +9122,20 @@ class Game {
     g.textAlign = 'center'; g.textBaseline = 'middle';
     const EM = { cone: '🔶', barrier: '🚧', car: '🚗', van: '🚐', bus: '🚌', puddle: '💧', ramp: '⛰️', pad: '⚡' };
     g.font = '26px system-ui';
-    this.track.obs.forEach((o) => { const y = Y(o.z); if (y < -40 || y > h + 40 || this.knock.has(o.id)) return; g.fillText(EM[o.k] || '■', X2(o.x), y); });
+    this.track.obs.forEach(o => {
+      const k = this.knock.get(o.id);
+      const y = k ? Y(-k.z) - k.y*12 : Y(o.z);
+      if (y < -40 || y > h+40) return;
+      if (!k) { g.fillText(EM[o.k] || '■', X2(o.x), y); return; }
+      if (k.t >= 1.8 || this.motionPref?.matches) return;
+      g.save();
+      g.translate(X2(k.x), y);
+      g.rotate(-k.rz);
+      g.globalAlpha = clamp((1.8-k.t)*2,0,1);
+      g.fillText(EM[o.k], 0, 0);
+      g.restore();
+    });
+    this.drawContact2d(X2, Y);
     g.font = '20px system-ui';
     this.track.items.forEach((it) => { if (r && r.got.has(it.id)) return; const y = Y(it.z); if (y < -30 || y > h + 30) return; g.fillText(FOOD_EMOJI[this.food[it.id % this.food.length]], X2(it.x), y); });
     this.ghosts.forEach((q) => {
@@ -9180,8 +9327,7 @@ class Game {
       this.milestones();
       this.stepGhosts(dt);
       this.spin = Math.max(0, (this.spin || 0) - dt * 1.1);
-      this.wob = Math.max(0, (this.wob || 0) - dt * 2.2);
-      this.knock.forEach((k) => { k.t += dt; k.vy -= 18 * dt; k.x += k.vx * dt; k.y = Math.max(0, k.y + k.vy * dt); k.z += k.vz * dt; k.rx += k.wx * dt; k.rz += k.wz * dt; });
+      this.stepKnocks();
       this.stepParts(dt);
       this.stepCam(dt, sNow);
       if (this.rainOn) this.stepRain(dt);
