@@ -2384,10 +2384,10 @@ class Ath {
   mixTo(A, t) { const g = this.g; for (let i = 0; i < NQ; i++) g[i] += (A[i] - g[i]) * t; }
   ch(b, par, ry, rx, rz) { const o = BOFF[b]; M.set(this.T, o[0], o[1], o[2], ry, rx, rz); M.mul(this.W[b], this.W[par], this.T); }
   // yumuşatma + ileri kinematik + ayak basma (yerdeyken en alçak taban/diz noktası y = 0) + deri matrisleri
-  solve(dt) {
+  solve(dt, impact = 0) {
     const p = this.p, g = this.g;
     if (this.fresh) { p.set(g); this.fresh = false; }
-    else { const k = 1 - Math.exp(-this.kk * Math.min(dt, 0.1)); for (let i = 0; i < NQ; i++) p[i] += (g[i] - p[i]) * k; }
+    else { const k = 1 - (1 - impact) * Math.exp(-this.kk * Math.min(dt, 0.1)); for (let i = 0; i < NQ; i++) p[i] += (g[i] - p[i]) * k; }
     this.fk();
   }
   // ileri kinematik + ayak basma + deri matrisleri (p olduğu gibi kullanılır: tekrar oynatımı da bunu çağırır)
@@ -2431,6 +2431,23 @@ class Ath {
       Sm[o + 14] = w[14] - (w[2] * j[0] + w[6] * j[1] + w[10] * j[2]);
       Sm[o + 15] = 1;
     }
+  }
+  // Pozu topun dış yüzeyine yaklaştır. Yalnız çizim iskeleti ve tekrar kaydı etkilenir.
+  reachBall(x, y, z, bones, h, d, weight) {
+    let best = Infinity, dx, dy, dz;
+    for (const i of bones) {
+      const w = this.W[i];
+      const a = x - (w[12] + h * w[4] + d * w[8]);
+      const b = y - (w[13] + h * w[5] + d * w[9]);
+      const c = z - (w[14] + h * w[6] + d * w[10]);
+      const dist = Math.hypot(a, b, c);
+      if (dist < best) { best = dist; dx = a; dy = b; dz = c; }
+    }
+    if (best <= BR) return;
+    const k = weight * Math.min(0.34, best - BR) / best;
+    this.x += dx * k; this.z += dz * k;
+    this.air = Math.max(this.ground ? 0 : -0.06, this.air + dy * k);
+    this.fk();
   }
   headPos() { const w = this.W[3]; return [w[12] + w[4] * 0.2, w[13] + w[5] * 0.2, w[14] + w[6] * 0.2]; }
   // başı hedefe çevir (dünya yönü); boyun sınırları içinde
@@ -2514,6 +2531,27 @@ class Ath {
     this.kk = 9;
   }
   // vuruş: tr = vuruş anına göre zaman (sn; − önce), W geri çekiş süresi, pw 0..1, kind pass/shot/lob, j vuran ayak
+  // Destek kramponunu dünya koordinatında tut. Gövde ilerlerken diz ve kalça açılır.
+  plantKick(j, tr, vx, vz) {
+    if (tr < -0.075 || tr >= 0.16) { this.plant = null; return; }
+    const side = j ? 1 : -1, yaw = this.yaw + this.g[Q.pw];
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    let p = this.plant;
+    if (!p || p.j !== j || tr < p.tr - 0.04) {
+      const lead = clamp(-tr, 0, 0.065);
+      p = this.plant = { j, x: this.x + vx * lead + 0.19 * side * c + 0.09 * s,
+        z: this.z + vz * lead - 0.19 * side * s + 0.09 * c };
+    }
+    p.tr = tr;
+    const dx = p.x - this.x, dz = p.z - this.z;
+    const reach = clamp(s * dx + c * dz, -0.42, 0.42);
+    const lateral = clamp(c * dx - s * dz - 0.095 * side, -0.24, 0.24);
+    const drop = Math.min(0.854, Math.sqrt(0.87 ** 2 - reach ** 2 - lateral ** 2));
+    const w = 1 - sst(0.055, 0.16, tr);
+    this.tA.set(this.g);
+    this.plantLeg(j, reach, drop, lateral * 0.51, 0);
+    this.mixTo(this.tA, 1 - w);
+  }
   kick(tr, W, pw, kind, j = 0) {
     const g = this.g, o = 1 - j, s = j ? 1 : -1;
     this.rest();
@@ -2528,13 +2566,13 @@ class Ath {
     const pass = kind === 'pass', lob = kind === 'lob';
     const back = (pass ? 0.4 : 0.55) + 0.35 * pw, kn = pass ? 1.0 : lob ? 1.3 : 1.45 + 0.4 * pw;
     const thru = pass ? -0.6 : lob ? -1.2 : -(0.95 + 0.45 * pw);
-    const fx = pass ? -0.12 : 0.55;
+    const fx = pass ? -0.08 : 0.1;
     let hp, hk, hf, ct, lean = pass ? 0.08 : lob ? -0.1 : 0.06;
     if (tr < -0.075) { const u = sst(-W, -0.075, tr); hp = lerp(0.05, back, u); hk = lerp(0.3, kn, u); hf = lerp(0, fx, u); ct = 0.25 * u; }
-    else if (tr < 0) { const u = sst(-0.075, 0, tr); hp = lerp(back, -0.32, u); hk = lerp(kn, 0.4, u); hf = fx; ct = lerp(0.25, -0.05, u); }
-    else { const u = sst(0, 0.12, tr), u2 = sst(0.16, 0.45, tr); hp = lerp(lerp(-0.32, thru, u), -0.08, u2); hk = lerp(lerp(0.4, 0.12, u), 0.25, u2); hf = lerp(fx, 0, u2); ct = lerp(-0.05, -0.3 * pw - 0.08, u) * (1 - u2); lean += 0.05 * (1 - u2); }
-    const tw = pass ? 0.85 * (1 - sst(0.1, 0.3, tr)) : 0.06;
-    this.leg(j, hp, pass ? 0.16 : 0.07, tw, hk, hf);
+    else if (tr < 0) { const u = sst(-0.075, 0, tr); hp = lerp(back, -0.64, u); hk = lerp(kn, 0.67, u); hf = fx - 0.38 * Math.sin(u * Math.PI); ct = lerp(0.25, -0.05, u); }
+    else { const u = sst(0, 0.12, tr), u2 = sst(0.16, 0.45, tr); hp = lerp(lerp(-0.64, thru, u), -0.08, u2); hk = lerp(lerp(0.67, 0.12, u), 0.25, u2); hf = lerp(fx, 0, u2); ct = lerp(-0.05, -0.3 * pw - 0.08, u) * (1 - u2); lean += 0.05 * (1 - u2); }
+    const tw = pass ? 0.54 * (1 - sst(0.1, 0.3, tr)) : 0.06;
+    this.leg(j, hp, pass ? -0.26 : -0.095, tw, hk, hf);
     this.leg(o, -0.3, 0.07, 0.12, 0.42, -0.06);
     this.arm(o, -0.25, 0.75 + 0.45 * pw, 0.2, 0.45, 0.1);
     this.arm(j, 0.35 - 0.6 * sst(-0.04, 0.14, tr), 0.3 + 0.2 * pw, 0, 0.5, 0.1);
@@ -2548,12 +2586,12 @@ class Ath {
   header(ts, hy) {
     const g = this.g;
     this.rest();
-    const J = clamp((hy - 1.5) / 0.95, 0, 1) * 0.62;                        // gereken sıçrama (m)
+    const J = clamp(hy - 1.53, 0, 0.87);                        // gereken sıçrama (m)
     const fl = (ts + 0.02) / 0.27, air = J * Math.max(0, 1 - fl * fl);       // kalkış −0.29, tepe −0.02, iniş +0.25
     const inAir = J > 0.02 ? sst(-0.31, -0.25, ts) * (1 - sst(0.2, 0.27, ts)) : 0;
     const crouch = J > 0.02 ? Math.max(sst(-0.45, -0.33, ts) * (1 - sst(-0.31, -0.26, ts)), sst(0.22, 0.27, ts) * (1 - sst(0.34, 0.5, ts))) : 0.35 * sst(-0.3, -0.1, ts) * (1 - sst(0.1, 0.35, ts));
-    const bow = sst(-0.3, -0.06, ts) * (1 - sst(-0.03, 0.03, ts));         // geriye gerilme
-    const snap = sst(-0.03, 0.05, ts) * (1 - sst(0.16, 0.42, ts));          // öne kapanma
+    const bow = sst(-0.3, -0.09, ts) * (1 - sst(-0.08, 0, ts));         // geriye gerilme
+    const snap = sst(-0.07, 0, ts) * (1 - sst(0.16, 0.42, ts));          // öne kapanma
     this.air = air;
     for (let j = 0; j < 2; j++) {
       const up = j === 0 ? 1 : 0.55;
@@ -2563,7 +2601,8 @@ class Ath {
     }
     g[Q.st] = 0.08 * crouch - 0.24 * bow + 0.3 * snap;
     g[Q.ct] = -0.2 * bow + 0.22 * snap;
-    g[Q.ht] = -0.38 * bow + 0.5 * snap;
+    g[Q.ht] = -0.38 * bow + 0.35 * snap;
+    g[Q.pt] = 0.055 * snap;
     this.kk = 34;
   }
   // vole: tr temasa göre zaman (sn), hy topun yüksekliği, pw güç, j vuran ayak.
@@ -2574,7 +2613,9 @@ class Ath {
     const sd = sst(0.68, 1.05, hy);                                          // 0 önden, 1 yandan
     const env = sst(-0.28, -0.16, tr) * (1 - sst(0.28, 0.52, tr));
     const A = [0.3, 0.25 + 0.55 * sd, 0, 1.75, 0.55];                        // geri çekiş: kalça geride, diz kırık
-    const B = [-(0.95 + 0.4 * pw) * (1 - 0.3 * sd), 0.2 + 1.0 * sd, 0.15 * sd, 0.22, 0.62];   // temas
+    // Dizin açılma açısını top yüksekliği belirler, güç savrulmayı değiştirir.
+    const height = clamp((hy - 0.45) / 0.8, 0, 1);
+    const B = [-1.38 - 0.56 * height, 0.05 + 0.17 * sd, 0.08 * sd, 0.77 - 0.36 * height, 0.7];
     const C = [-(1.25 + 0.3 * pw) * (1 - 0.35 * sd), 0.15 + 0.75 * sd, 0.55 * sd, 0.45, 0.4];  // savrulma
     let L;
     if (tr < -0.08) L = A;
@@ -2585,7 +2626,7 @@ class Ath {
     this.arm(o, -0.3 * env, 0.25 + 1.0 * env, 0.1, 0.4, 0.05);
     this.arm(j, 0.15 * env, 0.25 + (0.7 + 0.3 * sd) * env, 0, 0.55, 0.05);
     const hit = sst(-0.05, 0.04, tr) * (1 - sst(0.2, 0.45, tr));
-    g[Q.rr] = s * 0.42 * sd * env;                                           // gövde vuran ayağın tersine yatar
+    g[Q.rr] = s * 0.24 * sd * env;                                           // gövde vuran ayağın tersine yatar
     g[Q.st] = (-0.12 - 0.08 * sd) * env + 0.1 * hit; g[Q.ct] = -0.05 * env + 0.08 * hit;
     g[Q.cw] = -s * 0.3 * hit; g[Q.pw] = -s * 0.2 * hit;
     g[Q.ht] = 0.3 * env;
@@ -2740,6 +2781,7 @@ class Ath {
     }
     this.g[Q.st] += bend * 0.5 - stretch * 0.23;
     this.g[Q.ht] -= bend * 0.22;
+    this.g[Q.oz] -= k * (0.46 - 0.22 * high - 0.08 * low);
     this.air = Math.max(0, hy - 2.02) * stretch;
     this.kk = 28;
   }
@@ -2919,6 +2961,7 @@ class Game {
     this.ball = { x: 0, y: BR, z: 0, vx: 0, vy: 0, vz: 0, ox: 0, oy: 0, oz: 0, key: '', R: [1, 0, 0, 0, 1, 0, 0, 0, 1], spin: 0, trail: [] };
     this.B6 = [0, 0, 0, 0, 0, 0];
     this.evSeen = -1;
+    this.contactEvents = [];
     this.parts = [];
     this.flashes = [];
     this.netHits = [null, null];
@@ -3225,6 +3268,7 @@ class Game {
     };
     this.onBlur = () => {
       this.snd.syncMute();
+      this.contactEvents.length = 0;
       this.keys.clear();
       this.quickPass = null;
       unmark();
@@ -3524,6 +3568,7 @@ class Game {
     const stick = kind === 'thru' ? this.inputVec() : null;
     if (mode !== 'heel') m.f = Math.atan2(aim[1], aim[0]);
     m.wind = { at: now + W, kind, p, plase, chip, mode, aim, target, stick };
+    m.contactPoint = null;
     m.kickAt = now + W; m.kickK = chip ? 'lob' : kind === 'thru' ? 'pass' : kind; m.kickPw = chip ? 0.62 : kind === 'shot' ? (plase ? 0.6 : clamp(0.4 + p * 0.6, 0.45, 1)) : kind === 'lob' ? 0.7 : 0.45;
   }
   aimDir() {
@@ -3549,6 +3594,7 @@ class Game {
     const seg = { id: -1, t0: t, s: shot, own: -1, by: this.meI, k: kind };
     this.pred = { kind: 'kick', k: kind, seg, base: this.seg ? this.seg.id : 0, at: performance.now() };
     this.ptrk.set(seg, this.surface);
+    m.contactPoint = shot; m.airK = null;
     m.kickAt = now; m.kickPw = pw; m.kickK = kind === 'clear' ? 'shot' : kind; m.noTouch = now + 320;
     m.f = Math.atan2(S[5], S[3]);
     const sp = Math.hypot(S[3], S[4], S[5]);
@@ -3724,7 +3770,8 @@ class Game {
     this.pred = { kind: 'kick', k: 'shot', seg, base: this.seg ? this.seg.id : 0, at: performance.now() };
     this.ptrk.set(seg, this.surface);
     const lat = Math.cos(m.f) * (bz - m.z) - Math.sin(m.f) * (bx - m.x);
-    m.airAt = now; m.airK = kind; m.airY = hy; m.airPw = p; m.airJ = lat > 0 ? 1 : 0;
+    m.contactPoint = first;
+    m.airAt = now; m.airK = kind; m.airY = hy; m.airPw = p; m.airJ = lat > 0 ? 0 : 1;
     if (kind === 'ft') { m.airK = null; m.kickAt = now; m.kickK = 'shot'; m.kickPw = clamp(0.5 + p * 0.5, 0.5, 1); } else m.kickAt = -1e9;
     m.noTouch = now + 320;
     m.f = Math.atan2(S[5], S[3]);
@@ -3928,6 +3975,7 @@ class Game {
     }
     if (v.rs !== this.rs) {
       this.rs = v.rs;
+      this.ballT = this.leadIn = this.saveSound = null;
       const p = v.P && v.P[this.meI];
       if (p) { Object.assign(this.me, { x: p[0], z: p[1], f: p[2], vx: 0, vz: 0, slide: null }); }
       this.pred = null;
@@ -3964,17 +4012,32 @@ class Game {
         if (Math.hypot(b[3], b[5]) > 2.2 || b[1] > 0.45) { e.rcvAt = B.t0; e.rcvH = b[1]; e.rcvS = Math.cos(e.rf) * (b[2] - e.rz) - Math.sin(e.rf) * (b[0] - e.rx) > 0 ? 1 : -1; }
       }
     }
+    // Paket görüntüden önce gelirse önceki yol temas karesine kadar sürer.
+    // Giriş ve müdahale tahmini her zaman en yeni sunucu yolunu kullanır.
+    const save = B.k === 'parry' || B.k === 'catch';
+    this.leadIn = null;
+    if (prev && B.t0 > prev.t0 && (save || (B.by !== this.meI && KICKS[B.k] > 0))) {
+      this.leadIn = { seg: prev, trk: prev.s ? this.trk : null };
+      if (prev.s && B.s) this.trk = new HS.Track();
+    }
+    if (save) {
+      const e = this.ents[B.by], pl = this.kp[e?.team];
+      if (e && pl?.t1 === B.t0 && pl.seg === prev?.id) e.savePlan = pl;
+    }
     this.seg = B;
     if (B.s) this.trk.set(B, this.surface);
     if (B.s && B.by >= 0 && B.by !== this.meI && KICKS[B.k] > 0) {
       const e = this.ents[B.by];
       if (e) {
+        e.contactAt = B.t0;
+        e.contactPoint = B.s;
         const pw = B.k === 'shot' ? clamp(Math.hypot(B.s[3], B.s[4], B.s[5]) / 27, 0.45, 1) : KICKS[B.k];
         if (B.s[1] >= 0.45 && !e.kp) {
           // havadan vuruş (kafa / vole): temas anı yolun başı
           const lat = Math.cos(e.rf) * (B.s[2] - e.rz) - Math.sin(e.rf) * (B.s[0] - e.rx);
-          e.airAt = B.t0; e.airK = B.s[1] > HS.REACH_Y ? 'hd' : 'vo'; e.airY = B.s[1]; e.airPw = pw; e.airJ = lat > 0 ? 1 : 0; e.kickAt = -1e9;
+          e.airAt = B.t0; e.airK = B.s[1] > HS.REACH_Y ? 'hd' : 'vo'; e.airY = B.s[1]; e.airPw = pw; e.airJ = lat > 0 ? 0 : 1; e.kickAt = -1e9;
         } else {
+          e.airK = null;
           const chip = B.k === 'shot' && B.s[4] > 5 && Math.hypot(B.s[3], B.s[5]) < 16.8;   // aşırtma: kaşıkla vurur
           e.kickAt = B.t0; e.kickK = B.k === 'clear' ? 'shot' : chip ? 'lob' : B.k; e.kickPw = chip ? 0.62 : pw;
         }
@@ -4008,7 +4071,14 @@ class Game {
     const pan = pos ? (2 * pos[0] / this.vw - 1) : this.cam.side * x / HX;
     this.snd.fx(name, power, clamp(pan * 0.84, -0.84, 0.84));
   }
-  onEvent(type, a) {
+  // Yerel vuruş anında duyulur. Uzak ses ve tepkiyi topun gösterildiği kareye sakla.
+  onEvent(type, a, ready = false) {
+    const seg = this.seg, save = type === 'sv';
+    if (!ready && seg && seg.by === a[0] && (save ? seg.k === a[1] :
+        a[0] !== this.meI && KICKS[seg.k] > 0 && ['k', 'vo', 'hd', 'ft'].includes(type))) {
+      this.contactEvents.push({ type, a, at: seg.t0 });
+      return;
+    }
     const me = this.meI, nm = (i) => (this.ents[i] ? this.ents[i].n.replace(/\s*[\u{1F916}\u{1F9E4}]\s*$/u, '') : '');
     if (type === 'k') {
       const [i, kind, sp] = a;
@@ -4024,7 +4094,7 @@ class Game {
       const [i, r] = a;
       this.saveAt = performance.now();
       if (performance.now() - (this.shotAt || -1e9) < 2400) this.react = { i: this.shotBy ?? -1, at: performance.now() + 200 };
-      this.pitchFx('save');
+      if (this.saveSound !== seg?.id || seg?.by !== i) this.pitchFx('save');
       if (r !== 'smother') this.toastK(r === 'catch' ? `🧤 ${esc(nm(i))} tuttu!` : `🧤 Kurtarış! ${esc(nm(i))}`);
       this.shake = Math.max(this.shake, 0.18);
     } else if (type === 'fo') {
@@ -4132,6 +4202,8 @@ class Game {
       if (v.opt?.target != null && (v.T?.[v.me]?.[7] || 0) !== this.look) this.sendQ('look', { code: this.look });
       this.lastMove = null; this.sentOnce = false;
       this.evSeen = -1; this.snaps = []; this.seg = null; this.pred = null;
+      this.contactEvents.length = 0;
+      this.ballT = this.leadIn = this.saveSound = null;
       this.el.gmsg.innerHTML = ''; this.el.gfx.innerHTML = ''; this.endReplay();
       clearTimeout(this.gmT);
       this.el.nextKO.textContent = '';
@@ -4332,8 +4404,9 @@ class Game {
           if (q[1] < 0.45 || (q[1] <= HS.REACH_Y && t > 0.22)) continue;
           const px = m.x + m.vx * t, pz = m.z + m.vz * t;
           if (this.firstReach(q, px, pz)) {
+            m.contactPoint = q.slice(0, 3);
             m.airAt = now + t * 1000; m.airK = q[1] > HS.REACH_Y ? 'hd' : 'vo'; m.airY = q[1]; m.airPw = fp;
-            m.airJ = Math.cos(m.f) * (q[2] - pz) - Math.sin(m.f) * (q[0] - px) > 0 ? 1 : 0;
+            m.airJ = Math.cos(m.f) * (q[2] - pz) - Math.sin(m.f) * (q[0] - px) > 0 ? 0 : 1;
             break;
           }
         }
@@ -4385,21 +4458,57 @@ class Game {
   }
 
   /* ---------- diğerleri (yumuşatılmış) ---------- */
-  stepEnts(dt) {
+  // Top, vuran oyuncu, kaleci ve ses aynı görüntü zamanını kullanır.
+  stepContact(dt) {
+    const now = this.srvNow(), B = this.ball;
+    const d = this.playing() ? Math.hypot(B.x - this.me.x, B.z - this.me.z) : 99;
+    const t = now - INTERP * sst(3, 11, d);
+    let tb = Math.max(t, Math.min(this.ballT ?? t, now));
+    if (this.leadIn && tb >= this.seg.t0) this.leadIn = null;
+    const A = this.leadIn && !this.pred ? this.leadIn : this.activeSeg(tb);
+    // İki kare arasındaki teması bir kez tam başlangıç konumunda göster.
+    // Kalan birkaç milisaniyeyi sonraki 100 ms içinde geri kazan.
+    const path = A?.seg;
+    if (path && this.actSeg?.id !== path.id) {
+      const age = tb - path.t0;
+      const hit = KICKS[path.k] > 0 || path.k === 'parry' || path.k === 'catch';
+      this.hitDelay = hit && age > 0 && age < dt * 1000 ? age : 0;
+    }
+    if (path && this.hitDelay) {
+      tb -= this.hitDelay * (1 - sst(this.hitDelay, this.hitDelay + 100, tb - path.t0));
+    }
+    this.ballT = tb = Math.max(tb, Math.min(this.ballT ?? tb, now));
+    this.actSeg = path;
+    this.stepEnts(dt, now);
+    if (A) this.stepBall(dt, now, A);
+    // Sunucu çelmeyi önceden bildirmişse ikinci paket için bekleme.
+    const s = this.seg;
+    if (s?.nx && s.nx.id === A?.seg.id && s.k === 'shot' && this.saveSound !== s.nx.id &&
+        this.ents[s.by]?.team !== this.ents[s.nx.by]?.team && tb - s.nx.t < 200) {
+      this.saveSound = s.nx.id;
+      this.pitchFx('save');
+    }
+    while (this.contactEvents.length && this.contactEvents[0].at <= tb) {
+      const ev = this.contactEvents.shift();
+      if (tb - ev.at < 200) this.onEvent(ev.type, ev.a, true);
+    }
+  }
+  stepEnts(dt, now) {
     const S = this.snaps;
     if (!S.length) return;
-    const now = this.srvNow(), rt = now - INTERP;
+    const rt = now - INTERP;
     let a = S[0], b = null;
     for (let k = S.length - 1; k >= 0; k--) { if (S[k].t <= rt) { a = S[k]; b = S[k + 1] || null; break; } }
     const u = b ? clamp((rt - a.t) / Math.max(1, b.t - a.t), 0, 1) : 0;
     const ext = b ? 0 : clamp((rt - a.t) / 1000, 0, 0.14);
-    const tb = this.ballT || now;
+    const tb = this.ballT;
     for (let i = 0; i < this.ents.length; i++) {
       const e = this.ents[i], pa = a.P[i], pb = b ? b.P[i] : null;
       if (!pa) continue;
       if (i === this.meI && this.playing() && (this.me.ctl || this.sentOnce)) {
         const m = this.me;
         e.rx = m.x; e.rz = m.z; e.rf = m.f; e.vx = m.vx; e.vz = m.vz; e.st = (m.slide ? 1 : 0) | (m.trip > now ? 4 : 0);
+        e.contactPoint = m.contactPoint;
         e.slide = m.slide; e.kickAt = m.kickAt; e.kickPw = m.kickPw; e.kickK = m.kickK; e.tkAt = m.tkAt || 0;
         e.airAt = m.airAt || -1e9; e.airK = m.airK; e.airY = m.airY; e.airPw = m.airPw; e.airJ = m.airJ; e.sk = m.skill;
         e.rcvAt = m.rcvAt || -1e9; e.rcvH = m.rcvH; e.rcvS = m.rcvS;
@@ -4410,7 +4519,7 @@ class Game {
       else { x = pa[0] + pa[3] * ext; z = pa[1] + pa[4] * ext; f = pa[2]; vx = pa[3]; vz = pa[4]; }
       e.st = (pb || pa)[5] | 0;
       if (e.st & 8) {
-        if (!e.wasW) { e.wasW = true; const sh = !!(e.st & 16); e.kickAt = rt + (sh ? 125 : 70); e.kickK = sh ? 'shot' : 'pass'; e.kickPw = sh ? 0.85 : 0.45; }
+        if (!e.wasW && !(e.contactAt >= rt - 100)) { e.wasW = true; const sh = !!(e.st & 16); e.kickAt = rt + (sh ? 125 : 70); e.kickK = sh ? 'shot' : 'pass'; e.kickPw = sh ? 0.85 : 0.45; }
       } else e.wasW = false;
       if (e.st & 128) { if (!e.wasT) { e.wasT = true; e.kickAt = rt + 290; e.kickK = 'throw'; e.kickPw = 0.4; } } else e.wasT = false;
       // kayma: başlangıç bilgisi gelir, yol hesaplanır
@@ -4429,20 +4538,21 @@ class Game {
       if (e.kp) {
         const act = this.actSeg;
         let pl = this.kp[e.team];
-        // Top çelindiğinde yeni yol başlar. Eski uzanış yalnız o kurtarışın inişinde sürer.
-        const last = e.dive?.pl;
-        const landing = act?.k === 'parry' && act.by === i && last?.t1 === act.t0;
-        if (landing) pl = last;
+        // Onay paketinde plan silinse de iki yolun birleştiği anda eller topa yetişmeli.
+        const last = e.savePlan || e.dive?.pl || pl;
+        const landing = (act?.k === 'parry' || act?.k === 'catch') && act.by === i && last?.t1 === act.t0;
+        if (landing || (!pl && last?.seg === act?.id)) pl = last;
+        else if (e.savePlan && tb >= e.savePlan.t1) e.savePlan = null;
         const duration = pl?.recovery ?? 280;
         if (pl && (landing || pl.seg === act?.id) && tb >= pl.t0 - 30 && tb <= pl.t1 + duration) {
-          const k = clamp((tb - pl.t0) / Math.max(60, pl.t1 - pl.t0), 0, 1), q = k * k * (3 - 2 * k);
+          const k = clamp((tb - pl.t0) / Math.max(1, pl.t1 - pl.t0), 0, 1), q = k * k * (3 - 2 * k);
           x = pl.x0 + (clamp(pl.x, -HX, HX) - pl.x0) * q * 0.6;
           z = pl.z0 + (pl.z - pl.z0) * q;
           e.dive = { pl, k, recovery: clamp((tb - pl.t1) / Math.max(1, duration), 0, 1) };
         } else e.dive = null;
       }
       const sm = 1 - Math.exp(-dt * 22);
-      if (e.rx === undefined || Math.hypot(x - e.rx, z - e.rz) > 4) { e.rx = x; e.rz = z; e.rf = f; }
+      if (e.dive || e.rx === undefined || Math.hypot(x - e.rx, z - e.rz) > 4) { e.rx = x; e.rz = z; e.rf = f; }
       else { e.rx += (x - e.rx) * sm; e.rz += (z - e.rz) * sm; e.rf = angLerp(e.rf, f, sm); }
       e.vx = vx; e.vz = vz;
     }
@@ -4462,17 +4572,8 @@ class Game {
     }
     return { seg: s, trk: s.s ? this.trk : null };
   }
-  stepBall(dt) {
-    const B = this.ball, now = this.srvNow();
-    // uzaktaki top, uzaktaki oyuncularla aynı (geriden) saatte; yakındaki top şimdiki saatte
-    const dMe = this.playing() ? Math.hypot(B.x - this.me.x, B.z - this.me.z) : 99;
-    const w = sst(3, 11, dMe);
-    const tb = now - INTERP * w;
-    this.ballT = tb;
-    const A = this.activeSeg(tb);
-    if (!A) return;
-    const s = A.seg;
-    this.actSeg = s;
+  stepBall(dt, now, A) {
+    const B = this.ball, tb = this.ballT, s = A.seg;
     let x, y, z, vx = 0, vy = 0, vz = 0;
     if (s.own >= 0) {
       const o = s.own === this.meI && this.playing() ? { x: this.me.x, z: this.me.z, f: this.me.f, vx: this.me.vx, vz: this.me.vz } : (() => { const e = this.ents[s.own]; return e ? { x: e.rx, z: e.rz, f: e.rf, vx: e.vx, vz: e.vz } : null; })();
@@ -4485,6 +4586,10 @@ class Game {
       let mode = 'dr';
       if (hold) {
         x = o.x + Math.cos(o.f) * 0.28; z = o.z + Math.sin(o.f) * 0.28; y = 1.05; vx = o.vx; vz = o.vz; this.drib = null; mode = 'hold';
+        if (s.k === 'catch' && e.dive) {
+          const { pl, recovery } = e.dive, u = sst(0, 0.85, recovery);
+          x = lerp(pl.x, x, u); y = lerp(pl.y, y, u); z = lerp(pl.z, z, u);
+        }
         const tk = (now - INTERP - e.kickAt) / 1000;
         if (e.kickK === 'throw' && e.av && e.av.W && tk > -0.32 && tk < 0.02) { const W = e.av.W[BN.hd[1]]; x = W[12] + W[4] * -0.09; y = Math.max(BR, W[13] + W[5] * -0.09); z = W[14] + W[6] * -0.09; }
       }
@@ -4561,6 +4666,10 @@ class Game {
     this.bMode = this.bModeN;
     if (B.key !== key) {
       if (B.key) { B.ox = B.x - x; B.oy = B.y - y; B.oz = B.z - z; if (Math.hypot(B.ox, B.oy, B.oz) > 6) { B.ox = 0; B.oy = 0; B.oz = 0; } }
+      // Temasta önceki top yolunun artığı vuruşu geriye çekmesin.
+      if ((KICKS[s.k] || s.k === 'parry' || s.k === 'catch') && Math.abs(tb - s.t0) < 60) {
+        B.ox = B.oy = B.oz = 0;
+      }
       B.key = key;
     }
     const k = Math.exp(-dt * 14);
@@ -5061,7 +5170,9 @@ Object.assign(Game.prototype, {
       e.spP = sp;
       a.x = e.rx; a.z = e.rz; a.yaw = yaw;
       const tNow = me ? now : rt;
-      const tk = (tNow - e.kickAt) / 1000;
+      const hitTime = !me && (e.wasW || e.contactAt === e.kickAt) ? this.ballT : tNow;
+      const airTime = !me && e.contactAt === e.airAt ? this.ballT : tNow;
+      const tk = (hitTime - e.kickAt) / 1000;
       const kind = e.kickK || 'pass';
       const WD = (WIND[kind] || 100) / 1000;
       const owner = !!(this.actSeg && this.actSeg.own === i);
@@ -5072,10 +5183,11 @@ Object.assign(Game.prototype, {
       const cf = Math.cos(e.rf), sf = Math.sin(e.rf);
       const forward = sp > 0.15 ? (cf * e.vx + sf * e.vz) / sp : 1;
       const lateral = sp > 0.15 ? (sf * e.vx - cf * e.vz) / sp : 0;
-      let look = 1, onFeet = false;
+      let look = 1, onFeet = false, impact = 0, plant = false, airStrike = false;
       if (e.kp && e.dive) {
         const { pl, recovery } = e.dive;
         const k = sst(0, 1, e.dive.k);
+        if (pl.r !== 'miss') impact = sst(0.68, 1, k) * (1 - sst(0.1, 0.38, recovery));
         if (Math.abs(pl.z - pl.z0) > 0.7) {
           const side = Math.sign(pl.z - pl.z0) * -Math.sign(Math.cos(e.rf) || 1);
           a.dive(side, k, pl.y, recovery); look = 0.4;
@@ -5083,9 +5195,11 @@ Object.assign(Game.prototype, {
           const response = pl.t1 <= pl.t0 && pl.r === 'miss' ? 0 : k * (1 - sst(0, 1, recovery));
           a.blockShot(response, pl.y, t);
         }
-      } else if (e.airK && (tNow - e.airAt) > -450 && (tNow - e.airAt) < 560) {
+      } else if (e.airK && (airTime - e.airAt) > -450 && (airTime - e.airAt) < 560) {
         // havadan vuruş: kafa (sıçrayarak) ya da vole
-        const ta = (tNow - e.airAt) / 1000;
+        const ta = (airTime - e.airAt) / 1000;
+        airStrike = true;
+        impact = sst(-0.06, 0, ta) * (1 - sst(0.035, 0.12, ta));
         if (e.airK === 'hd') { a.header(ta, e.airY || 1.6); look = ta < 0.04 ? 1 : 0.35; }
         else { a.volley(ta, e.airY || 0.8, e.airPw || 0.7, e.airJ || 0); look = 0.6; }
       } else if (e.kickAt > 0 && tk > -WD && tk < 0.5 && kind === 'throw') { a.throwB(tk, WD); look = 0.5; }
@@ -5096,7 +5210,16 @@ Object.assign(Game.prototype, {
           e.kickJ = Math.abs(side) > 0.045 && dBall < 1.1 ? (side > 0 ? 0 : 1) : (Math.cos(a.gait) < 0 ? 0 : 1);
         }
         e.kickStamp = e.kickAt;
+        impact = sst(-0.085, -0.04, tk) * (1 - sst(0.055, 0.15, tk));
+        // Yakında top gecikmesizdir. Koşanın vuruşunu eski konumunda bırakma.
+        if (!me && e.contactAt === e.kickAt && impact && !e.kp) {
+          const ux = e.contactPoint[0] - cf * HS.FOOT - e.rx;
+          const uz = e.contactPoint[2] - sf * HS.FOOT - e.rz;
+          const w = impact * Math.min(1, 0.48 / (Math.hypot(ux, uz) || 1));
+          a.x += ux * w; a.z += uz * w;
+        }
         a.kick(tk, WD, e.kickPw || 0.5, kind, e.kickJ);
+        plant = !e.kp && !(e.st & 1) && !e.slide;
         // Pas sonrası koşu sürüyorsa vuruş pozunda yarım saniye kayma.
         if (tk > 0.09 && sp > 0.15) {
           const follow = sst(0.09, kind === 'pass' ? 0.27 : 0.38, tk);
@@ -5105,7 +5228,10 @@ Object.assign(Game.prototype, {
           a.mixTo(a.tA, 1 - follow);
           a.air *= follow;
         }
-        if (tk > -0.01 && tk < 0.1 && !e.kickFx) { e.kickFx = true; this.turf(e.rx + Math.cos(e.rf) * 0.5, e.rz + Math.sin(e.rf) * 0.5, e.kickPw); }
+        if (tk >= 0 && tk < 0.1 && e.kickFx !== e.kickAt) {
+          e.kickFx = e.kickAt;
+          this.turf(e.rx + cf * HS.FOOT, e.rz + sf * HS.FOOT, e.kickPw);
+        }
       } else if (e.tkAt && tNow - e.tkAt < 380 && tNow >= e.tkAt) { a.tackle((tNow - e.tkAt) / 1000, 0); }
       else if (e.st & 4) { a.fall(); look = 0; }
       else if (e.getUpAt != null && tNow - e.getUpAt < 230 && sp < 2.8) { a.recover((tNow - e.getUpAt) / 1000); look = 0.55; }
@@ -5180,14 +5306,22 @@ Object.assign(Game.prototype, {
       }
       // topu isteyen arkadaş: koşarken bir kolunu kaldırır
       if ((e.st & 64) && !e.kp && !owner && sub === 'live') a.arm(1, -2.55, 0.28, 0, 0.35, 0);
-      if (tk > 1) e.kickFx = false;
+      if (plant) a.plantKick(1 - e.kickJ, tk, e.vx, e.vz);
+      else a.plant = null;
       if (e.slide || (e.st & 1)) {
         const t0 = e.slide ? e.slide.t0 : tNow, ts = (tNow - t0) / 1000;
         a.slide(ts, 1); look = 0.3;
         if (ts < HS.SLIDE_T && Math.random() < 0.6) this.dust(e.rx + Math.cos(e.rf) * 0.6, e.rz + Math.sin(e.rf) * 0.6, 1);
       }
       if (look > 0) a.look(B.x - e.rx, B.y - 1.62, B.z - e.rz, look);
-      a.solve(dt);
+      a.solve(dt, impact);
+      if (impact && e.dive) {
+        const pl = e.dive.pl;
+        a.reachBall(pl.x, pl.y, pl.z, BN.hd, -0.09, 0, impact);
+      } else if (impact && airStrike && e.contactPoint) {
+        const [x, y, z] = e.contactPoint, head = e.airK === 'hd';
+        a.reachBall(x, y, z, [head ? BN.head : BN.ft[e.airJ || 0]], head ? 0.18 : -0.025, head ? 0.1 : 0.16, impact);
+      }
     });
   },
 
@@ -6176,8 +6310,7 @@ Object.assign(Game.prototype, {
       this.vh = this.el.wrap.clientHeight;
       this.stepPred();
       this.stepMe(dt);
-      this.stepEnts(dt);
-      this.stepBall(dt);
+      this.stepContact(dt);
       this.stepCam(dt);
       this.stepAvs(dt);
       this.stepRef(dt);

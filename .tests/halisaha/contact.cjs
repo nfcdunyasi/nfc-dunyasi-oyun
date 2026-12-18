@@ -1,0 +1,113 @@
+// node .tests/halisaha/contact.cjs
+const { readFileSync } = require("node:fs");
+const { join } = require("node:path");
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const read = name => readFileSync(join(__dirname, "../../oyun/js/games", name), "utf8");
+const src = read("haliSaha.js");
+const part = (a, b, s = src) => s.slice(s.indexOf(a), s.indexOf(b, s.indexOf(a)));
+const { Game, HS, BN } = Function("window", "clamp", "lerp", "esc", [
+  part("const M = {", "/* ============================ WebGL", read("kuryeYarisi.js")),
+  part("// ==HS==", "const TEAM ="), part("const angLerp =", "const sst ="),
+  part("const sst =", "\n"), part("const { HX, HZ,", "\n"), part("const kickSound =", "\n"),
+  part("const BN =", "const UVW"), part("const NQ =", "const NET_VS ="),
+  part("Object.assign(Game.prototype, {", "const ONE_M ="),
+  "return { Game, HS, BN };"
+].join("\n"))({}, (x, min, max) => Math.min(max, Math.max(min, x)), (a,b,k) => a+(b-a)*k, x => x);
+
+// Çizimde kullanılan kemik matrisinden krampon, alın veya eldiven konumu.
+function point(w, y, z) {
+  return [0, 1, 2].map(i => w[12+i] + w[4+i]*y + w[8+i]*z);
+}
+function gap(a, b) { return Math.hypot(a[0]-b[0], a[1]-b[1], a[2]-b[2]); }
+
+function clip(kind, j, fps = 30) {
+  const ground = kind === "shot", save = kind === "save", catchBall = save && j % 2;
+  const height = { shot: [0.17,0.17,0.17,0.17,0.17], vo: [0.48,0.62,0.8,1,1.19],
+    hd: [1.35,1.55,1.8,2.05,2.32], save: [0.24,0.68,1.08,1.46,1.91] }[kind][j];
+  const z = save ? [-1.2,0,1.5,-0.25,1.1][j] : kind === "vo" ? (j % 2 ? -0.18 : 0.18) : 0;
+  const x = save ? 17.8 : ground ? HS.FOOT : kind === "vo" ? 0.74 : 0.46;
+  const dt = 1 / fps, start = 8000, incoming = [0,height, z, save ? 15 : -9, 0,0,0];
+  const t = new HS.Track();
+  // Hesaplanan uçuş 200 ms sonra hedef temas noktasından geçsin.
+  if (!ground) {
+    t.set({ t0:start-200, s:incoming });
+    const b = t.at(start, []);
+    incoming[0] = x-b[0]; incoming[1] += height-b[1];
+  }
+  const target = [x,height,z], e = { i:1, n:"A", team:1, c:0, kp:save, rx:save?x:0, rz:0,
+    rf:save?Math.PI:0, kickAt:ground?start:-1e9, kickK:"shot", kickPw:0.8, wasW:ground };
+  const old = { id:1, k:ground?"own":"shot", own:ground?1:-1, by:0, t0:start-200 };
+  if (!ground) old.s = incoming;
+  const next = { id:2, by:1, k:save?(catchBall?"catch":"parry"):"shot", own:catchBall?1:-1, t0:start };
+  if (!catchBall) next.s = [...target,save?-11:20,1.6,0,0];
+  const plan = { seg:1, x0:x, z0:0, x, y:height, z, t0:start-(j===3?45:180), t1:start, r:next.k, recovery:350 };
+  if (save) old.nx = { ...next, t:start };
+  const frames = [], sounds = [];
+  let now, frame;
+  const g = Object.assign(Object.create(Game.prototype), {
+    ents:[{team:0},e], me:{ x, z:z-[1,3,6,9,15][j] }, meI:0, myTeam:0,
+    cam:{tx:0,tz:0}, srvNow:()=>now, time:0, view:{ phase:"play", sub:"live" },
+    surface:0, shake:0, seg:old, trk:new HS.Track(), contactTrack:new HS.Track(), ntrk:new HS.Track(),
+    kp:[null,save?plan:null], contactEvents:[], B6:[], netHits:[],
+    ball:{ x,y:height,z,ox:0,oy:0,oz:0,R:[1,0,0,0,1,0,0,0,1],trail:[] },
+    toastK(){}, cancelShot(){}, turf(){}, ballSounds(){}, pitchFx(fx){ sounds.push({frame,fx}); }
+  });
+  if (!ground) g.trk.set(old);
+  const latency = save && j===2 ? 2 : 0;
+  for (frame=-Math.floor(0.2*fps);frame<=Math.ceil(0.33*fps);frame++) {
+    now = start + 1000*dt*(frame+[0,0.22,0.42,0.66,0.89][j]);
+    g.time = now/1000;
+    const v = ground ? 1.6+j*0.45 : 0;
+    g.snaps = [{ t:now-105, P:[null, [save?x:v*(now-105-start)/1000,0,e.rf,v,0,ground && frame<1?24:0]] }];
+    if (frame===latency) {
+      g.onSeg(next);
+      g.kp = [null,null];
+      if (save) g.onEvent("sv",[1,next.k]);
+      else if (ground) g.onEvent("k",[1,"shot",20]);
+      else g.onEvent(kind,[1]);
+    }
+    g.stepContact(dt);
+    g.stepAvs(dt);
+    const a = e.av, b = [g.ball.x,g.ball.y,g.ball.z];
+    const points = save ? BN.hd.map(i=>point(a.W[i],-0.09,0)) : kind==="hd" ?
+      [point(a.W[BN.head],0.18,0.1)] : [point(a.W[BN.ft[ground?e.kickJ??0:e.airJ??0]],-0.025,0.16)];
+    const support = ground && e.kickJ != null && point(a.W[BN.ft[1-e.kickJ]],-0.081,0.1);
+    const distance = Math.min(...points.map(p=>gap(p,b)));
+    frames.push({frame, b, points, support, distance, vx:g.ball.vx, tb:g.ballT-start});
+    assert.ok(a.S.every(Number.isFinite));
+  }
+  const ball = frames.find(f=>save?f.vx<=0:f.vx>5);
+  const touch = frames.reduce((a,b)=>a.distance<b.distance?a:b);
+  const foot = frames.filter(f=>f.support && f.tb>=-40 && f.tb<=50).map(f=>f.support);
+  const slip = Math.max(0,...foot.map(p=>gap(p,foot[0])));
+  return {kind,j,ball:ball.frame,visual:touch.frame,distance:touch.distance,sounds,slip,frames};
+}
+
+for (const kind of ["shot","vo","hd","save"]) {
+  test(kind + " • 30 FPS’de beş farklı mesafe ve temas zamanı", () => {
+    for (let j=0; j<5; j++) {
+      const r = clip(kind,j);
+      const label = kind + " #" + (j+1);
+      assert.ok(Math.abs(r.visual-r.ball)<=1,label+" hareket");
+      assert.ok(r.distance<=HS.BR+0.06,label+" temas uzaklığı");
+      const fx = kind==="hd"?"head":kind==="save"?"save":"kick";
+      assert.deepEqual(r.sounds,[{frame:r.ball,fx}],label+" ses");
+      assert.ok(r.frames.every((f,i,a)=>!i || f.tb>=a[i-1].tb),label+" top saati");
+      if (kind==="shot") {
+        assert.ok(r.frames.filter(f=>f.support && f.tb>=-40 && f.tb<=50).length>=2);
+        assert.ok(r.slip<0.025,label+" destek ayağı");
+      }
+    }
+  });
+}
+
+test("Kendi şutunun sunucudan dönüşü sesi yinelemez", () => {
+  const g = Object.assign(Object.create(Game.prototype), {
+    meI:0, seg:{by:0,t0:1234,k:"shot"}, contactEvents:[],
+    pitchFx(){assert.fail("Çift ses");}
+  });
+  g.onEvent("k",[0,"shot",23]);
+  g.onEvent("vo",[0]);
+  assert.equal(g.contactEvents.length,0);
+});
