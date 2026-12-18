@@ -122,6 +122,8 @@ def race_hud(page):
         const states = [];
         const snapshot = () => {
             g.hud(now);
+            if (!g.motionPref?.matches && !!g.turboLight() !== (r.turbo > 0 && !r.done))
+                throw Error('Turbo effect out of sync with race');
             const { total, remaining, charge, segs } = g.el;
             const first = getComputedStyle(segs[0]).backgroundColor;
             const last = getComputedStyle(segs.at(-1)).backgroundColor;
@@ -254,6 +256,8 @@ def run(browser):
     race_hud(page)
     assert page.evaluate(Path(__file__).with_name('night.js').read_text())
     print('OK night, neon clearance, headlight, rain, daylight isolation and buffer cleanup')
+    assert page.evaluate(Path(__file__).with_name('turbo.js').read_text())
+    print('OK turbo, trail, activation, frame rate, reduced motion and finish')
     assert page.evaluate(Path(__file__).with_name('rain.js').read_text())
     print('OK rain, tunnel boundaries, motion preference, spray, thunder and weather reset')
     close_game(page, 'kurye-yarisi')

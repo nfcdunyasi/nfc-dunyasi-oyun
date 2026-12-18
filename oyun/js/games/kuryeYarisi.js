@@ -5742,6 +5742,7 @@ class Game {
     this.simT = 0;
     this.touches.clear();
     this.turboSpanMs = 0;
+    this.turboCount = this.streakCredit = 0;
     this.inp.l = 0; this.inp.r = 0; this.inp.j = 0;
     this.ghosts.forEach((g) => g.lbl?.remove());
     this.ghosts.clear();
@@ -5954,6 +5955,7 @@ class Game {
       const prevTurbo = r.turbo, prevX = r.x;
       KY.step(r, this.track, H, this.inp);
       this.stepBikePose(r, prevX, H);
+      if (r.turbo > 0 || this.turboCount) this.sampleTurbo(r);
       // Mevcut turboyu uzatmayan hız pedi, sayacı yeniden doldurmasın.
       if (r.turbo > prevTurbo) this.turboSpanMs = Math.round(r.turbo * 1000);
       this.simT += H;
@@ -6241,11 +6243,86 @@ class Game {
     void V;
     return this.fillRipples(cnt);
   }
+  // Aynı 120 Hz yarış adımlarından örnekle. Görsel iz yarışçıya veri yazmaz.
+  sampleTurbo(r) {
+    if (r.done || r.turbo <= 0 || this.motionPref?.matches) {
+      this.turboCount = 0;
+      return;
+    }
+    const path = this.turboPath || (this.turboPath = new Float32Array(32 * 3));
+    const i = this.turboCount ? (this.turboHead + 3) % path.length : 0;
+    path[i] = r.x;
+    path[i+1] = r.y;
+    path[i+2] = r.d;
+    this.turboHead = i;
+    this.turboCount = Math.min(32, this.turboCount + 1);
+  }
+
+  turboLight() {
+    const r = this.me;
+    if (!r || r.done || !this.started || !this.turboCount || this.view?.phase !== 'race' ||
+        r.turbo <= 0 || this.motionPref?.matches) return 0;
+    return Math.min(1, this.turboCount / 10, r.turbo / .22);
+  }
+
+  // Her iki tarafta birer çizgi. Seyrek karelerde dahi tek kareye yığılmayı sınırla.
+  turboStreaks(dt, light) {
+    if (!this.X || !light) { this.streakCredit = 0; return; }
+    const r = this.me, P = this.parts;
+    this.streakCredit += Math.min(dt, .08) * (this.scale < .7 ? 16 : 32);
+    while (this.streakCredit >= 1 - 1e-9) {
+      this.streakCredit--;
+      if (P.length > 658) continue;
+      for (let side = -1; side <= 1; side += 2) {
+        const offset = (this.vw < this.vh ? 1.85 : 3.1) + Math.random()*1.65;
+        const life = 24 / (r.v + 28);
+        P.push({x:r.x + side*offset, y:.35 + Math.random()*3.7, z:-r.d-18,
+          vx:0, vy:0, vz:28, life, max:life, s:.014 + Math.random()*.014,
+          r:.45, g:.91, b:1, add:true, grav:0, drag:0, streak:true});
+      }
+    }
+  }
+
+  // İki ışık izi ve geniş soluk kenarları, mevcut katkı ışığı tamponunu paylaşır.
+  fillTurboTrail(count, light) {
+    if (!light || this.turboCount < 2) return count;
+    const path = this.turboPath, A = this.pB;
+    let o = count * 7, start = this.turboHead;
+    const stride = this.scale < .7 ? 2 : 1;
+    const length = Math.min(4.2, this.me.v * .19);
+    if (length <= 0) return count;
+    for (let i = stride; i < this.turboCount; i += stride) {
+      const end = (start + path.length - stride*3) % path.length;
+      const back = this.me.d - path[end+2];
+      if (back < 0 || back > length || o + 24*7 > A.length) break;
+      const k0 = 1 - (this.me.d - path[start+2])/length, k1 = 1 - back/length;
+      for (let side = -1; side <= 1; side += 2) {
+        for (let core = 0; core < 2; core++) {
+          for (let j = 0; j < 6; j++) {
+            const q = QIDX[j], atHead = q < 2, idx = atHead ? start : end;
+            const k = atHead ? k0 : k1;
+            const edge = q === 0 || q === 3 ? -1 : 1;
+            const width = (core ? .048 : .14) * (.25 + .75*k);
+            A[o++] = path[idx] + side*(.22 + .09*(1-k)) + edge*width;
+            A[o++] = path[idx+1] + .07 + .14*k;
+            A[o++] = -path[idx+2] + .65;
+            A[o++] = core ? .49*k : .02;
+            A[o++] = core ? 1 : .57;
+            A[o++] = 1;
+            A[o++] = light * k * (core ? 1 : .38);
+          }
+        }
+      }
+      start = end;
+    }
+    return o / 7;
+  }
+
   stepParts(dt) {
-    const P = this.parts;
+    const P = this.parts, light = this.turboLight();
     for (let i = P.length - 1; i >= 0; i--) {
       const p = P[i];
-      p.life -= dt;
+      p.life = p.streak && !light ? 0 : p.life - dt;
       if (p.life <= 0) { P[i] = P[P.length - 1]; P.pop(); continue; }
       const k = Math.exp(-p.drag * dt);
       p.vx *= k; p.vz *= k;
@@ -6253,20 +6330,17 @@ class Game {
       p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
       if (p.y < 0.03 && !p.streak) { p.y = 0.03; p.vy *= -0.3; p.vx *= 0.7; p.vz *= 0.7; }
     }
-    // turbo hız çizgileri + egzoz dumanı
+    this.turboStreaks(dt, light);
     const r = this.me;
-    if (r && !r.done && this.started) {
-      if (r.turbo > 0 && !this.motionPref?.matches && P.length < 660) {
-        for (let i = 0; i < 2; i++) {
-          const a = Math.random() * Math.PI * 2, rad = 1.8 + Math.random() * 2.2;
-          P.push({ x: r.x + Math.cos(a) * rad, y: 1.6 + Math.sin(a) * rad * 0.7, z: -(r.d + 16 + Math.random() * 8), vx: 0, vy: 0, vz: 34, life: 0.6, max: 0.6, s: 0.025, r: 0.85, g: 0.97, b: 1, add: true, grav: 0, drag: 0, streak: true });
-        }
-      }
-      if (Math.random() < dt * 14 && P.length < 660) P.push({ x: r.x + 0.22, y: r.y + 0.35, z: -r.d + 0.95, vx: (Math.random() - 0.5) * 0.4, vy: 0.6, vz: 1.5, life: 0.55, max: 0.55, s: 0.07, r: r.turbo > 0 ? 1 : 0.7, g: r.turbo > 0 ? 0.6 : 0.7, b: r.turbo > 0 ? 0.2 : 0.72, add: r.turbo > 0, grav: -0.4, drag: 1, streak: false, puff: true });
+    if (r && !r.done && this.started && r.turbo <= 0 && Math.random() < dt * 14 && P.length < 660) {
+      P.push({ x:r.x+.22, y:r.y+.35, z:-r.d+.95, vx:(Math.random()-.5)*.4,
+        vy:.6, vz:1.5, life:.55, max:.55, s:.07, r:.7, g:.7, b:.72,
+        add:false, grav:-.4, drag:1, puff:true });
     }
   }
   fillParts(V) {
     const rx = V[0], ry = V[4], rz = V[8], ux = V[1], uy = V[5], uz = V[9];
+    const light = this.turboLight();
     let na = 0, nb = 0;
     const A = this.pA, B = this.pB;
     const cx = this.cam.x, cy = this.cam.y, cz = this.cam.z;
@@ -6279,7 +6353,8 @@ class Game {
       if (dist < (p.streak ? 1 : 2.4)) continue;
       const near = p.streak ? 1 : clamp((dist - 2.4) / 5, 0, 1);
       const k = p.life / p.max;
-      const a = (p.conf ? Math.min(1, k * 2.5) : p.puff ? k * 0.45 : k) * near;
+      const a = p.streak ? light * .74 * Math.sin(Math.PI*k) :
+        (p.conf ? Math.min(1, k * 2.5) : p.puff ? k * 0.45 : k) * near;
       const s = p.puff ? p.s * (1 + (1 - k) * 2.5) : p.s;
       const o0 = o;
       if (p.conf || p.streak) {
@@ -6299,7 +6374,14 @@ class Game {
       } else o = emitSoft(arr, o, p.x, p.y, p.z, s, p.r, p.g, p.b, a, rx, ry, rz, ux, uy, uz);
       if (add) nb += (o - o0) / 7; else na += (o - o0) / 7;
     }
-    return [na, nb];
+    if (light && (nb + 36)*7 <= B.length) {
+      const r = this.me;
+      for (let side = -1; side <= 1; side += 2) {
+        nb = emitSoft(B, nb*7, r.x+side*.22, r.y+.21, -r.d+.65, .22,
+          .15, .77, 1, .84*light, rx, ry, rz, ux, uy, uz) / 7;
+      }
+    }
+    return [na, this.fillTurboTrail(nb, light)];
   }
 
   // Çantanın dört yüzü aynı dokuya ve motorun yatış matrisine bağlı.
@@ -8068,8 +8150,9 @@ class Game {
       const wa = -((s.d / 0.27) % (Math.PI * 2));
       M.set(mt.b, 0, 0.27, -0.7, s.pose.steer, wa); M.mul(mt.c, mm, mt.b); put(mt.c, this.res.wheel(true, far));
       M.set(mt.b, 0, 0.27, 0.6, 0, wa); M.mul(mt.c, mm, mt.b); put(mt.c, this.res.wheel(false, far));
-      if (s.tb) {
-        M.set(mt.b, 0.218, 0.414, 0.93, 0, 0, 0, 0.8 + Math.random() * 0.6);
+      if (s.tb && (!s.me || !r.done)) {
+        const flame = this.motionPref?.matches ? .92 : 1.1 + .15*Math.sin(this.time*23 + i);
+        M.set(mt.b, 0.218, 0.414, 0.93, 0, 0, 0, flame);
         M.mul(mt.c, mm, mt.b);
         put(mt.c, this.res.flame, ONE3, 1, 1.2, false);
       }
@@ -8213,6 +8296,44 @@ class Game {
   }
 
   // WebGL olmayan cihazlarda da ön teker yukarı bakar, renk sürücüyü belirtir.
+  drawTurbo2d(w, h, rw, py, ppm) {
+    const light = this.turboLight();
+    if (!light) return;
+    const g = this.g2, path = this.turboPath;
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    // Yolun ortasında engellere ve paketlere yer bırak.
+    const inset = (w-rw)/2;
+    for (let side = -1; side <= 1; side += 2) {
+      const edge = w/2 + side*(rw/2 + Math.min(12, inset/2));
+      for (let j = 0; j < 6; j++) {
+        const t = (this.me.d * .052 + j*.167 + (side+1)*.047) % 1;
+        g.globalAlpha = light * .68 * Math.sin(Math.PI*t);
+        g.fillStyle = j%2 ? '#b2f9ff' : '#42d6ff';
+        g.fillRect(edge + (j%3-1)*5, t*(h+64)-64, 2, 24 + j*7);
+      }
+    }
+    const laneScale = rw/(3*KY.LANE_W);
+    const y0 = py + 15 - this.me.y*8;
+    const tint = g.createLinearGradient(0,y0,0,y0 + Math.max(10,this.me.v*ppm*31/120));
+    tint.addColorStop(0,'#d8ffff');
+    tint.addColorStop(.35,'#44eaff');
+    tint.addColorStop(1,'#009dff00');
+    g.lineCap = g.lineJoin = 'round';
+    g.strokeStyle = tint;
+    g.beginPath();
+    for (let side = -1; side <= 1; side += 2) {
+      g.moveTo(w/2 + this.me.x*laneScale + side*7, y0);
+      for (let i = 1; i < this.turboCount; i++) {
+        const j = (this.turboHead + path.length - i*3) % path.length;
+        g.lineTo(w/2 + path[j]*laneScale + side*7, py+15+(this.me.d-path[j+2])*ppm-path[j+1]*8);
+      }
+    }
+    g.globalAlpha = .27*light; g.lineWidth = 9; g.stroke();
+    g.globalAlpha = light; g.lineWidth = 3; g.stroke();
+    g.restore();
+  }
+
   drawBike2d(rider, x, y, ci) {
     const g = this.g2, pose = this.bikePose(rider), mine = rider === this.me;
     const paint = pcol(ci), ink = '#101523', size = mine ? 1 : 0.78;
@@ -8863,6 +8984,7 @@ class Game {
     this.drawNight2d(w,h,rw,py+base*ppm,ppm);
     this.drawRain2d(w,h,rw,py+base*ppm,ppm);
     this.drawSidewalk2d(w, h, rw, py + base * ppm, ppm);
+    this.drawTurbo2d(w,h,rw,py,ppm);
     g.textAlign = 'center'; g.textBaseline = 'middle';
     const EM = { cone: '🔶', barrier: '🚧', car: '🚗', van: '🚐', bus: '🚌', puddle: '💧', ramp: '⛰️', pad: '⚡' };
     g.font = '26px system-ui';
