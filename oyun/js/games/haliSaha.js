@@ -458,18 +458,32 @@ function adsCanvas(brand, logoCv, img) {
     g.restore();
   };
   const txt = (x, y, t, col, s, dy = 0, mw = 440) => { g.fillStyle = col; g.textAlign = 'center'; g.textBaseline = 'middle'; fit(t, mw, s); g.fillText(t, x + W / 2, y + H / 2 + dy); };
-  panel(0, ['#ffd23f', '#ffb81f'], (x, y) => { txt(x, y, 'OKUT VE OYNA', '#1c1633', 76, 4); });
-  panel(1, ['#6c47ff', '#4b2fd6'], (x, y) => { txt(x, y, '⚽ HALI SAHA', '#ffffff', 74, 4); });
+  // LED panoların kenarlarında metin yerine takım renklerinde yön çizgileri.
+  const ribbon = (i, label, accent) => panel(i, ['#112744', '#081327'], (x, y) => {
+    g.translate(x + W / 2, y + H / 2);
+    for (const d of [-1, 1]) {
+      g.save(); g.scale(d, 1);
+      for (let k = 0; k < 3; k++) {
+        const u = 200 + k * 23;
+        g.strokeStyle = accent; g.lineWidth = 14; g.globalAlpha = 1 - 0.26 * k;
+        g.beginPath(); g.moveTo(u + 25, -64); g.lineTo(u, 0); g.lineTo(u + 25, 64); g.stroke();
+      }
+      g.restore();
+    }
+    txt(-W / 2, -H / 2, label, '#f4fbff', 71, 3, 350);
+  });
+  ribbon(0, 'OKUT VE OYNA', '#50efcb');
+  ribbon(1, 'HALI SAHA', '#71afff');
   panel(2, brand.box, (x, y) => {
     if (img || brand.logo) {
       g.drawImage(logoCv, x + 10, y + 4, 120, 120);
       txt(x + 70, y, brand.name.toLocaleUpperCase('tr'), brand.ink, 60, 2, 330);
     } else txt(x, y, 'NFC DÜNYASI', brand.ink, 72, 4);
   });
-  panel(3, ['#16b364', '#0f8a4c'], (x, y) => { txt(x, y, 'FAIR PLAY 🤝', '#ffffff', 66, 4); });
-  panel(4, ['#ff5a4e', '#e23a2e'], (x, y) => { txt(x, y, 'GOL GOL GOL!', '#ffffff', 72, 4); });
-  panel(5, '#111827', (x, y) => { txt(x, y, 'nfcdunyasi.com', '#ffd23f', 64, 4); });
-  panel(6, ['#2f74ea', '#1d4fb8'], (x, y) => { txt(x, y, 'MASADA OYNA', '#ffffff', 70, 4); });
+  ribbon(3, 'FAIR PLAY', '#ff5465');
+  ribbon(4, 'GOL GOL GOL!', '#ffd23f');
+  panel(5, '#0a162a', (x, y) => { txt(x, y, 'nfcdunyasi.com', '#ffd23f', 64, 4); });
+  ribbon(6, 'MASADA OYNA', '#50efcb');
   panel(7, brand.box, (x, y) => {
     g.drawImage(logoCv, x + W / 2 - 60, y + 4, 120, 120);
     g.drawImage(logoCv, x + 24, y + 24, 80, 80);
@@ -477,18 +491,29 @@ function adsCanvas(brand, logoCv, img) {
   });
   return cv;
 }
-// kulüp binası tabelası
-function signCanvas() {
-  const cv = document.createElement('canvas');
-  cv.width = 512; cv.height = 128;
+// Maç saati hem HUD'da hem kale üstlerindeki tek ortak dokuda aynı kuralla ilerler.
+function matchSeconds(v, now) {
+  const run = v.sub === 'live' || v.sub === 'ko' || v.sub === 'fk';
+  const ms = v.cl || 0;
+  return Math.ceil(clamp(ms - (run ? now - (v.ct || now) : 0), 0, ms) / 1000);
+}
+const matchTime = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+
+function paintScore(cv, a, b, time, golden) {
   const g = cv.getContext('2d');
-  const gr = g.createLinearGradient(0, 0, 0, 128); gr.addColorStop(0, '#1b2a4a'); gr.addColorStop(1, '#0e1830');
-  g.fillStyle = gr; g.fillRect(0, 0, 512, 128);
-  g.strokeStyle = '#ffd23f'; g.lineWidth = 6; g.strokeRect(8, 8, 496, 112);
-  g.fillStyle = '#ffd23f'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.font = `800 64px ${FONT}`; g.fillText('HALI SAHA', 256, 60);
-  g.font = `800 22px ${FONT}`; g.fillStyle = '#ffffff'; g.fillText('KAFETERYA · SOYUNMA ODASI', 256, 104);
-  return cv;
+  g.fillStyle = '#071326'; g.fillRect(0, 0, 512, 128);
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (let i = 0; i < 2; i++) {
+    const x = i ? 422 : 0;
+    g.fillStyle = TEAM[i].hex; g.fillRect(x, 0, 90, 128);
+    g.fillStyle = TEAM[i].css; g.fillRect(i ? 506 : 0, 0, 6, 128);
+    g.fillStyle = '#ffffff'; g.font = `900 36px ${FONT}`;
+    g.fillText(i ? 'MAV' : 'KIR', x + 45, 66, 80);
+    g.font = `900 96px ${FONT}`; g.fillText(i ? b : a, i ? 372 : 140, 67, 86);
+  }
+  g.fillStyle = golden ? '#ffc537' : '#77f4d2';
+  g.font = `800 50px ${FONT}`; g.fillText(time, 256, 66, 135);
+  g.fillRect(202, 12, 108, 4); g.fillRect(202, 112, 108, 4);
 }
 
 /* ============================ saha modelleri ============================ */
@@ -512,7 +537,7 @@ function rimPath(inset = 0, step = 0.5) {
 const inMouth = (x, z, tol = 0.05) => Math.abs(Math.abs(x) - HX) < tol && Math.abs(z) < GW / 2 + PR * 0.5;
 
 function turfModel(mb, seed) {
-  const C0 = hexRGB('#2f7a37'), C1 = hexRGB('#255f2c'), W = hexRGB('#4c7f45'), D = hexRGB('#1a4423');
+  const C0 = hexRGB('#227c48'), C1 = hexRGB('#1a683e'), W = hexRGB('#638648'), D = hexRGB('#0b352d');
   const wear = (x, z) => {
     // kale önleri ve orta nokta biraz aşınmış (açık), kenarlar koyu
     let w = 0;
@@ -560,7 +585,7 @@ function turfModel(mb, seed) {
 }
 // saha çizgileri (beyaz şerit): futsal tarzı ceza yayı, orta yuvarlak, noktalar
 function linesModel(mb) {
-  const Wc = C('#f3f6f0', -0.2), w = 0.06, y = 0.006;
+  const Wc = C('#f3f6f0', -0.2), w = 0.07, y = 0.006;
   const up = [0, 1, 0];
   const ribbon = (pts) => {
     for (let i = 0; i < pts.length - 1; i++) {
@@ -589,25 +614,34 @@ function linesModel(mb) {
 // kenar panoları: iç yüz reklam (dokulu), üst kapak ve dış yüz (düz)
 const BOARD_H = 1.0, BOARD_T = 0.14;
 function boardsModel(mbL, mbT) {
-  const P = rimPath(0, 0.5);
-  const top = C('#1a2433', -0.2), back = C('#222c3b'), trim = C('#ffd23f', -0.3);
-  let acc = 0;
-  for (let i = 0; i < P.length - 1; i++) {
-    const [x0, z0, nx0, nz0] = P[i], [x1, z1, nx1, nz1] = P[i + 1];
+  const top = C('#142439', -0.2), back = C('#222c3b'), trim = C('#64c9dd', 1);
+  // Her düz bölüm tam pano ile biter. Köşelerde tek görseli yay boyunca böl,
+  // yalnızca atlas hücresinin iki ucuna taşma payı bırak.
+  const face = (a, b, idx, t0 = 0, t1 = 1) => {
+    const [x0, z0, nx0, nz0] = a, [x1, z1, nx1, nz1] = b;
     const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
-    if (inMouth(mx, mz)) { acc += Math.hypot(x1 - x0, z1 - z0); continue; }
-    const L = Math.hypot(x1 - x0, z1 - z0);
     const ox0 = x0 - nx0 * BOARD_T, oz0 = z0 - nz0 * BOARD_T, ox1 = x1 - nx1 * BOARD_T, oz1 = z1 - nz1 * BOARD_T;
-    // reklam yüzü: her 4 m'de bir pano
-    const u0 = acc / 4, u1 = (acc + L) / 4;
-    const k = Math.floor(u0 + 1e-6), f0 = u0 - k, f1 = u1 - k;
-    const idx = ((k * 5 + 3) % 8 + 8) % 8, cu = (idx % 4) / 4, cv = Math.floor(idx / 4) / 2;
-    const ua = cu + Math.min(1, f0) * 0.25, ub = cu + Math.min(1, f1) * 0.25;
-    mbT.tquad([x0, 0.02, z0], [x1, 0.02, z1], [x1, BOARD_H - 0.08, z1], [x0, BOARD_H - 0.08, z0], ua + 0.002, cv + 0.01, ub - 0.002, cv + 0.49, [x0 - nx0, BOARD_H / 2, z0 - nz0]);
-    mbL.quad([x0, BOARD_H - 0.08, z0], [x1, BOARD_H - 0.08, z1], [x1, BOARD_H, z1], [x0, BOARD_H, z0], trim, [x0 - nx0, 0.5, z0 - nz0]);
+    const u = (idx % 4) / 4 + 0.002, v = Math.floor(idx / 4) / 2;
+    const cen = [x0 - nx0, 0.5, z0 - nz0], h = BOARD_H - 0.045;
+    mbT.tquad([x0, 0.01, z0], [x1, 0.01, z1], [x1, h, z1], [x0, h, z0], u + t0 * 0.246, v + 0.01, u + t1 * 0.246, v + 0.49, cen);
+    mbL.quad([x0, h, z0], [x1, h, z1], [x1, BOARD_H, z1], [x0, BOARD_H, z0], trim, cen);
     mbL.quad([x0, BOARD_H, z0], [x1, BOARD_H, z1], [ox1, BOARD_H, oz1], [ox0, BOARD_H, oz0], top, [mx, -1, mz]);
     mbL.quad([ox0, 0, oz0], [ox1, 0, oz1], [ox1, BOARD_H, oz1], [ox0, BOARD_H, oz0], back, [mx, BOARD_H / 2, mz]);
-    acc += L;
+  };
+  const row = (point, ids) => ids.forEach((id, i) => face(point(i / ids.length), point((i + 1) / ids.length), id));
+  const dx = HX - CR, dz = HZ - CR, post = GW / 2;
+  for (const s of [-1, 1]) {
+    row(t => [s * dx * (2 * t - 1), -s * HZ, 0, s], [3, 0, 7, 1, 2, 5, 6, 4]);
+    row(t => [s * HX, s * (-dz + t * (dz - post)), -s, 0], [5, 1]);
+    row(t => [s * HX, s * (post + t * (dz - post)), -s, 0], [2, 6]);
+    for (const end of [-1, 1]) {
+      const arc = (t) => {
+        const a = (t + Math.min(end, 0)) * Math.PI / 2;
+        const x = s * Math.cos(a), z = s * Math.sin(a);
+        return [s * dx + CR * x, s * end * dz + CR * z, -x, -z];
+      };
+      for (let i = 0; i < 10; i++) face(arc(i / 10), arc((i + 1) / 10), end < 0 ? 0 : 1, i / 10, (i + 1) / 10);
+    }
   }
 }
 // kafes: direkler, korkuluklar; file ayrı (saydam doku). Kale üstünde file devam eder.
@@ -643,7 +677,7 @@ function fenceModel(mb, mbN, side = 0) {
 }
 // kale: direkler + üst direk (beyaz, parlak), arka çerçeve; file ayrı (saydam doku)
 function goalFrameModel(mb, s) {
-  const Wc = C('#f8f8f4', -0.55), G = C('#c9ccd2', -0.5);
+  const Wc = C('#ebf1f5', 1), G = C('#c9ccd2', -0.5);
   const x0 = s * HX, x1 = s * (HX + GD);
   for (const z of [-GW / 2, GW / 2]) {
     mb.cyl(x0, 0, z, PR, GH, PR, 12, Wc);
@@ -663,10 +697,10 @@ function limbBar(mb, a, b, r, col) {
   mb.pop();
 }
 // kale filesi (kaleye göre yerel: x = derinlik 0..GD, kalenin iç tarafı +x yönünde değil; s ile aynalanır)
-// Arka file x = GD'de sarkık, yan fileler ve tavan. Dokulu (tex) ağ: u,v metre başına 0,22 m göz
-function goalNetModel(mb, s, bulge = 0) {
-  const eye = 0.22, N = 10;
-  const back = (z, y) => { const k = (1 - (z / (GW / 2)) ** 2) * (1 - ((y - GH * 0.45) / (GH * 0.6)) ** 2); return GD + Math.max(0, k) * (0.12 + bulge); };
+// Arka file x = GD'de sarkık, yan fileler ve tavan. Dokulu (tex) ağ: doku başına dört adet 16 cm göz
+function goalNetModel(mb, s) {
+  const eye = 4 * 0.16, N = 12;
+  const back = (z, y) => { const k = (1 - (z / (GW / 2)) ** 2) * (1 - ((y - GH * 0.45) / (GH * 0.6)) ** 2); return GD + Math.max(0, k) * 0.12; };
   const P = (x, y, z) => [s * (HX + x), y, z];
   // arka
   for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
@@ -720,25 +754,29 @@ function envModel(mb, mbT, seed) {
     const [x0, z0, nx0, nz0] = P[i], [x1, z1, nx1, nz1] = P[i + 1];
     mb.quadN([x0, 0.01, z0], [x1, 0.01, z1], [x1 - nx1 * 2.6, 0.01, z1 - nz1 * 2.6], [x0 - nx0 * 2.6, 0.01, z0 - nz0 * 2.6], up, up, up, up, pave);
   }
-  // kulüp binası (+x ucunun arkasında) ve karşı uçta soyunma odası
+  // Kale arkasındaki camlı kulüp katı, oyuncu tüneli ve kafese asılı skor ekranı.
+  const steel = C('#243249', -0.25), dark = C('#0e192b'), led = C('#cdf8ff', 0.85);
   for (const s of [-1, 1]) {
-    const bx = s * (HX + 9.5), wide = s > 0 ? 18 : 12;
-    const wall = s > 0 ? C('#e9dcc4') : C('#cfd8e3'), roof = C('#7a3b2a'), win = C('#ffd9a0', 0.5), frame = C('#5a4a3a');
-    mb.box(bx - 3.5, 0, -wide / 2, bx + 3.5, 6.2, wide / 2, wall);
-    mb.box(bx - 3.8, 6.2, -wide / 2 - 0.3, bx + 3.8, 6.6, wide / 2 + 0.3, roof);
-    const fx = bx - s * 3.51;
-    for (let k = 0; k < Math.floor(wide / 2.6); k++) {
-      const z = -wide / 2 + 1.6 + k * 2.6;
-      for (const y of [1.2, 3.9]) {
-        if (y < 2 && Math.abs(z) < 1.4) continue;
-        mb.box(fx - s * 0.02, y - 0.08, z - 0.78, fx + s * 0.06, y + 1.38, z + 0.78, frame);
-        mb.box(fx - s * 0.05, y, z - 0.68, fx + s * 0.08, y + 1.3, z + 0.68, R() < 0.75 ? win : C('#2b3550', 0.5));
-      }
+    const front = s * (HX + 5.6), accent = C(TEAM[s > 0 ? 1 : 0].hex, 1);
+    const facade = (d, y, z, h, w, col) => {
+      const x = front - s * d;
+      mb.quad([x, y, z], [x, y, z + w], [x, y + h, z + w], [x, y + h, z], col, [x + s, y, z]);
+    };
+    mb.box(front + s * 3 - 3, 0, -11, front + s * 3 + 3, 6.5, 11, steel);
+    for (let k = -8; k < 8; k++) {
+      const z = k * 1.34;
+      facade(0.03, 3.55, z, 2.36, 1.26, C(k % 3 ? '#436b92' : '#82afca', -0.25));
+      facade(0.04, 5.52, z, 0.09, 1.26, led);
+      if (k < -2 || k >= 2) facade(0.03, 0.1, z, 2.68, 1.26, dark);
     }
-    // kapı + saçak
-    mb.box(fx - s * 0.05, 0, -1.1, fx + s * 0.08, 2.4, 1.1, C('#3a2c22'));
-    mb.box(fx - s * 1.4, 2.5, -2.2, fx, 2.65, 2.2, C('#ffd23f', -0.3));
-    if (s > 0) mbT.tquad([fx - 0.1, 2.85, -3.2], [fx - 0.1, 2.85, 3.2], [fx - 0.1, 4.45, 3.2], [fx - 0.1, 4.45, -3.2], 0, 0, 1, 1, [fx + 5, 3.6, 0]);
+    facade(0.04, 0, -2.54, 2.68, 5.08, C('#050910'));
+    facade(0.05, 2.82, -10.93, 0.22, 21.86, accent);
+    mb.box(front - s * 0.8 - 1, 6.02, -11.3, front - s * 0.8 + 1, 6.5, 11.3, dark);
+    facade(1.81, 6.11, -11.25, 0.1, 22.5, led);
+    const x = s * (HX + 0.04);
+    mb.box(x - 0.13, 3.98, -3.88, x + 0.13, 6.10, 3.88, dark);
+    const face = x - s * 0.17;
+    mbT.tquad([face, 4.1, -s * 3.76], [face, 4.1, s * 3.76], [face, 5.98, s * 3.76], [face, 5.98, -s * 3.76], 0, 0, 1, 1, [x, 4, 0]);
   }
   // uzak apartmanlar (ışıklı pencereler)
   for (let i = 0; i < 46; i++) {
@@ -780,9 +818,12 @@ function envModel(mb, mbT, seed) {
 const ST_X = 17.4, ST_Z0 = HZ + 2.35, ST_ROW = 0.82, ST_RISE = 0.48, ST_N = 8, ST_Y0 = 0.95;
 const stRow = (r) => ({ z0: ST_Z0 + r * ST_ROW, z1: ST_Z0 + (r + 1) * ST_ROW, y: ST_Y0 + r * ST_RISE });
 const ST_AISLE = [-11.6, 0, 11.6];
+// Direk ve kumaş aynı sıra ve ankrajı paylaşır.
+const ST_FLAGS = [[-15.8, 3], [-9.6, 5], [-5.4, 1], [3.2, 1], [7.6, 5], [13.8, 3]];
+const flagBase = (x, r, s) => [x, stRow(r).y + 2.05, s * stRow(r).z0];
 function standModel(mb, s, seed) {
   const R = KY_R(seed * 7 + (s > 0 ? 3 : 9));
-  const con = C('#8d939c', 0), conD = C('#6e747d', 0), wall = C('#3a414d', 0), roofC = C('#262b33', -0.2), trim = C('#ffd23f', -0.25);
+  const con = C('#8d939c', 0), conD = C('#6e747d', 0), wall = C('#202d45'), roofC = C('#324566', -0.2), trim = C('#ffcf56', 1);
   const zf = (z) => s * z;
   const cenB = [0, -5, zf(HZ + 30)];
   // basamaklar: basma yüzü + rıht (her sıra)
@@ -830,14 +871,35 @@ function standModel(mb, s, seed) {
     mb.quad(P0, P3, P2, P1, wall, [x - sx * 3, 2, zf((ST_Z0 + zB) / 2)]);
     mb.quad(P0, P3, P2, P1, wall, [x + sx * 3, 2, zf((ST_Z0 + zB) / 2)]);
   }
-  // çatı: arka duvardan öne uzanan, hafif yükselen; ön alın sarı şeritli; altında lamba sırası (gece parlar)
+  for (const [x, r] of ST_FLAGS) {
+    const [, y, z] = flagBase(x, r, s);
+    mb.cyl(x, y - 1.25, z, 0.035, 2.58, 0.026, 5, C('#d0deef', 0));
+  }
+  // Öne yükselen çatı, takım renklerinde alın, kafes kiriş ve projektör sıraları.
   const zR0 = ST_Z0 + 0.9, yF = yR + 0.55, th = 0.32;
   mb.quad([-ST_X - 0.6, yR, zf(zB + 0.2)], [ST_X + 0.6, yR, zf(zB + 0.2)], [ST_X + 0.6, yF, zf(zR0)], [-ST_X - 0.6, yF, zf(zR0)], roofC, [0, yR - 5, zf((zB + zR0) / 2)]);
   mb.quad([-ST_X - 0.6, yR + th, zf(zB + 0.2)], [ST_X + 0.6, yR + th, zf(zB + 0.2)], [ST_X + 0.6, yF + th, zf(zR0)], [-ST_X - 0.6, yF + th, zf(zR0)], C('#4a525e', 0), [0, yR - 5, zf((zB + zR0) / 2)]);
-  mb.quad([-ST_X - 0.6, yF, zf(zR0)], [ST_X + 0.6, yF, zf(zR0)], [ST_X + 0.6, yF + th, zf(zR0)], [-ST_X - 0.6, yF + th, zf(zR0)], trim, [0, yF, zf(zR0 + 3)]);
-  for (let x = -ST_X + 1.2; x < ST_X; x += 2.4) {
-    const y = yF - 0.03 - ((zR0 - (zR0 + 0.6)) / (zR0 - zB)) * 0, zz = zR0 + 0.55;
-    mb.quad([x - 0.5, y - 0.02, zf(zz)], [x + 0.5, y - 0.02, zf(zz)], [x + 0.5, y - 0.02, zf(zz + 0.18)], [x - 0.5, y - 0.02, zf(zz + 0.18)], C('#fff6dc', 0.5), [x, y + 3, zf(zz)]);
+  const span = ST_X + 0.6, light = C('#b9deff', 1), metal = C('#7c91ae', -0.35);
+  const beam = (x0, x1, y0, y1, h, depth, color) => {
+    const z = zf(zR0 + depth);
+    mb.quad([x0, y0, z], [x1, y1, z], [x1, y1 + h, z], [x0, y0 + h, z], color, [0, yF, zf(zB)]);
+  };
+  beam(-span, span, yF, yF, th, -0.01, wall);
+  beam(-span, span, yF - 0.78, yF - 0.78, 0.11, 0.03, metal);
+  for (const side of [-1, 1]) {
+    const team = C(TEAM[side < 0 ? 0 : 1].hex, 1);
+    beam(side * span, 0, yF + 0.08, yF + 0.08, 0.16, -0.03, team);
+    for (let k = 0; k < 10; k++) {
+      const x = k * span / 10, a = yF - 0.7;
+      beam(side * x, side * (x + 0.9), a, yF, 0.09, 0.04, metal);
+      beam(side * (x + 0.9), side * (x + 1.8), yF, a, 0.09, 0.04, metal);
+      if (k % 2) continue;
+      beam(side * x, side * (x + 1.8), a + 0.14, a + 0.14, 0.42, -0.05, wall);
+      for (let j = 0; j < 4; j++) {
+        const u = x + 0.09 + j * 0.42;
+        beam(side * u, side * (u + 0.35), a + 0.21, a + 0.21, 0.27, -0.08, light);
+      }
+    }
   }
   // çatı taşıyıcıları (arka duvarda, ince)
   for (let x = -ST_X; x <= ST_X + 0.01; x += ST_X / 2) mb.box(x - 0.12, 0, zf(zB) - 0.12, x + 0.12, yR, zf(zB) + 0.12, C('#2c323b', -0.2));
@@ -909,22 +971,33 @@ function drawFan(g, x0, y0, o, pose) {
 }
 // seyirci yerleşimi: tribün sırası başına ~0,6 m; %80 dolu; sol yarı kırmızı, sağ yarı mavi taraftar, orta karışık
 // tepe dizisi (köşe başına): [x, y, z, köşeX(-0,5..0,5), köşeY(0..1), tip, evre, takım, ölçek]
-function crowdVerts(s, seed, dens = 1) {
-  const R = KY_R(seed * 17 + (s > 0 ? 5 : 11)), out = [];
+function crowdVerts(s, seed) {
+  const R = KY_R(seed * 17 + (s > 0 ? 5 : 11)), out = [], extra = [];
+  // Negatif ölçek dalgalanan kumaşı belirtir. Seyircilerle aynı çizim çağrısında.
+  for (const [x, r] of ST_FLAGS) {
+    const p = flagBase(x, r, s), phase = hsh(x, s);
+    for (let i = 0; i < 10; i++) {
+      for (const [dx, y] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) {
+        out.push(...p, (i + dx) / 10, y, 0, phase, x < 0 ? 0 : 1, -1);
+      }
+    }
+  }
   for (let r = 0; r < ST_N; r++) {
     const { z0, z1, y } = stRow(r);
     for (let x = -ST_X + 0.5; x < ST_X - 0.4; x += 0.6) {
       if (ST_AISLE.some((a) => Math.abs(x - a) < 0.8)) continue;
-      if (R() > 0.8 * dens) continue;
+      if (R() > 0.8) continue;
+      // Düşük kalitede bütün sıralardan seyirci kalsın, tampon yeniden kurulmasın.
+      const dst = hsh(x, r + seed) < 0.66 ? out : extra;
       const xs = x + (R() - 0.5) * 0.18, zs = s * (z1 - 0.34 + (R() - 0.5) * 0.12);
       const team = xs < -4 ? (R() < 0.9 ? 0 : 2) : xs > 4 ? (R() < 0.9 ? 1 : 2) : (R() < 0.4 ? 0 : R() < 0.67 ? 1 : 2);
       const v = team === 0 ? Math.floor(R() * 6) : team === 1 ? 6 + Math.floor(R() * 6) : 12 + Math.floor(R() * 4);
       const ph = R(), sc = 0.9 + R() * 0.16;
       const C4 = [[-0.5, 0], [0.5, 0], [0.5, 1], [-0.5, 0], [0.5, 1], [-0.5, 1]];
-      for (const [qx, qy] of C4) out.push(xs, y, zs, qx, qy, v, ph, team, sc);
+      for (const [qx, qy] of C4) dst.push(xs, y, zs, qx, qy, v, ph, team, sc);
     }
   }
-  return new Float32Array(out);
+  return { data: new Float32Array(out.concat(extra)), low: out.length / 9 };
 }
 // sabit tohumlu rastgele
 const KY_R = (seed) => { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
@@ -2706,7 +2779,7 @@ class Game {
     this.evSeen = -1;
     this.parts = [];
     this.flashes = [];
-    this.netBulge = [0, 0];
+    this.netHits = [null, null];
     this.shake = 0;
     this.cam = { tx: 0, tz: 0, ex: 0, ey: 14, ez: 20, lx: 0, ly: 0, lz: 0, d: 17, side: 1, init: false };
     this.fov = 0.72;
@@ -3746,7 +3819,9 @@ class Game {
     vibrate(mine ? [40, 40, 80] : 30);
     this.shake = 0.6;
     const gx = (team === 0 ? 1 : -1) * (HX + 0.6);
-    this.netBulge[team === 0 ? 1 : 0] = 1;
+    // Gol bildirimi topun konumundan önce veya sonra gelebilir.
+    const hit = this.netHits[team === 0 ? 1 : 0];
+    if (!hit || this.time - hit.at > 0.65) this.hitNet(Math.sign(gx), this.ball.y, this.ball.z, 1);
     this.confetti(gx, 1.2, 0, team);
     for (const el of [this.el.s0, this.el.s1]) { el.classList.remove('pop'); void el.offsetWidth; }
     (team === 0 ? this.el.s0 : this.el.s1).classList.add('pop');
@@ -4146,7 +4221,14 @@ class Game {
       const b = A.trk.at(tb, this.B6);
       x = b[0]; y = b[1]; z = b[2]; vx = b[3]; vy = b[4]; vz = b[5];
       const ev = A.trk.ev; A.trk.ev = 0;
-      if (ev) this.ballSounds(ev, Math.max(Math.hypot(vx, vy, vz), Number.isFinite(B.vx) ? Math.hypot(B.vx, B.vy || 0, B.vz) : 0), x, y, z);
+      if (ev) {
+        const speed = Math.max(Math.hypot(vx, vy, vz), Number.isFinite(B.vx) ? Math.hypot(B.vx, B.vy || 0, B.vz) : 0);
+        if ((ev & 4) && this.netSeen !== s.id) {
+          this.netSeen = s.id;
+          this.hitNet(Math.sign(x), y, z, clamp(speed / 14, 0.3, 1));
+        }
+        this.ballSounds(ev, speed, x, y, z);
+      }
     }
     const key = s.id + '|' + s.own;
     if (B.key === key && s.own >= 0 && this.bMode !== this.bModeN && Number.isFinite(B.x)) {
@@ -4175,8 +4257,11 @@ class Game {
     B.trail.unshift([B.x, B.y, B.z]);
     if (B.trail.length > 9) B.trail.pop();
     B.fast = s.own < 0 && sp > 17 ? Math.min(1, (sp - 17) / 8) : 0;
-    // kale filesi: top filede
-    for (const sx of [-1, 1]) if (s.own < 0 && x * sx > HX + 0.3 && Math.abs(z) < GW / 2 && this.netSeen !== s.id + sx) { this.netSeen = s.id + sx; this.netBulge[sx > 0 ? 1 : 0] = Math.max(this.netBulge[sx > 0 ? 1 : 0], clamp(sp / 14, 0.3, 1)); }
+  }
+  hitNet(side, y, z, power) {
+    const k = side > 0 ? 1 : 0, prev = this.netHits[k];
+    const at = prev && this.time - prev.at < 0.25 ? prev.at : this.time;
+    this.netHits[k] = { y: clamp(y, 0.25, GH * 0.7), z: clamp(z, -GW * 0.43, GW * 0.43), power: side * power, at };
   }
   // tribün coşkusu (0..1): top kaleye yaklaştıkça, şutta, penaltıda yükselir; yavaş söner
   crowdMood(dt) {
@@ -4230,7 +4315,17 @@ function rotMul(R, ax, ay, az, a) {
 
 /* ============================ çizim ============================ */
 const NET_VS = `attribute vec3 aP;attribute vec3 aN;attribute vec2 aT;uniform mat4 uVP;uniform mat4 uM;uniform vec3 uCam;varying vec2 vT;varying float vD;
-void main(){vec4 w=uM*vec4(aP,1.0);vT=aT;vD=length(w.xyz-uCam);gl_Position=uVP*w;}`;
+uniform vec4 uHit;
+void main(){vec4 w=uM*vec4(aP,1.0);
+if(uHit.w!=0.0){
+  // Darbe arka filede yayılır. Yan, üst ve alt bağlantılar sabit kalır.
+  float d=distance(w.yz,uHit.xy);
+  float edge=min(${(GW/2).toFixed(2)}-abs(w.z),min(w.y,${(GH*0.82).toFixed(3)}-w.y));
+  float t=max(0.0,uHit.z-0.055*d);
+  float wave=sin(19.0*t)*exp(-5.6*t-0.92*d);
+  w.x+=uHit.w*0.84*smoothstep(0.0,0.34,edge)*wave;
+}
+vT=aT;vD=length(w.xyz-uCam);gl_Position=uVP*w;}`;
 const NET_FS = `precision mediump float;varying vec2 vT;varying float vD;uniform sampler2D uTex;uniform vec3 uTint;uniform float uAlpha;uniform vec3 uFog;uniform vec2 uFogR;
 void main(){vec4 t=texture2D(uTex,vT);float f=clamp((vD-uFogR.x)/(uFogR.y-uFogR.x),0.0,1.0);if(t.a*uAlpha<0.01)discard;gl_FragColor=vec4(mix(t.rgb*uTint,uFog,f),t.a*uAlpha*(1.0-f*0.6));}`;
 // tribün seyircileri: kameraya dönük dörtgenler (atlas dokusu, alfa testi); gollerde zıplar, kollar havaya kalkar
@@ -4238,7 +4333,15 @@ const CROWD_VS = `attribute vec3 aP;attribute vec4 aQ;attribute vec2 aR;
 uniform mat4 uVP;uniform vec3 uRt;uniform vec3 uCam;uniform float uT;uniform vec3 uJ;uniform vec3 uA;
 varying vec2 vT;varying float vD;varying float vSh;
 void main(){float tm=aR.x;float j=tm<0.5?uJ.x:(tm<1.5?uJ.y:uJ.z);float a=tm<0.5?uA.x:(tm<1.5?uA.y:uA.z);
-float ph=aQ.w*6.2832;float hop=max(0.0,sin(uT*(8.0+aQ.w*3.0)+ph));
+float ph=aQ.w*6.2832;
+if(aR.y<0.0){
+  float u=aQ.x,phase=4.1*uT+ph-6.0*u;
+  float wave=sin(phase),amp=u*(1.0+0.45*j);
+  vec3 p=aP+vec3(2.05*u,1.21*aQ.y+amp*(0.14*wave-0.1),0.28*amp*wave);
+  vT=vec2(tm,aQ.y);vD=length(p-uCam);vSh=-(0.87+0.13*cos(phase));
+  gl_Position=uVP*vec4(p,1.0);return;
+}
+float hop=max(0.0,sin(uT*(8.0+aQ.w*3.0)+ph));
 float bob=j*hop*hop*0.3+0.02*sin(uT*1.7+ph*3.0);
 float up=step(fract(aQ.w*7.31+0.13),a);float sc=aR.y;
 vec3 p=aP+uRt*(aQ.x*0.94*sc)+vec3(0.0,aQ.y*1.88*sc+bob,0.0);
@@ -4247,7 +4350,13 @@ vT=vec2((col+aQ.x+0.5)/8.0,(row+1.0-aQ.y)/4.0);vD=length(p-uCam);vSh=(0.8+0.2*fr
 gl_Position=uVP*vec4(p,1.0);}`;
 const CROWD_FS = `precision mediump float;varying vec2 vT;varying float vD;varying float vSh;
 uniform sampler2D uTex;uniform vec3 uLit;uniform vec3 uFog;uniform vec2 uFogR;
-void main(){vec4 t=texture2D(uTex,vT);if(t.a<0.45)discard;float f=clamp((vD-uFogR.x)/(uFogR.y-uFogR.x),0.0,1.0);
+void main(){float f=clamp((vD-uFogR.x)/(uFogR.y-uFogR.x),0.0,1.0);
+if(vSh<0.0){
+  vec3 team=mix(vec3(1.0,0.18,0.2),vec3(0.1,0.44,1.0),vT.x);
+  vec3 col=mix(team,vec3(1.0),1.0-smoothstep(0.08,0.13,abs(vT.y-0.5)));
+  gl_FragColor=vec4(mix(col*(-vSh),uFog,f*f*(3.0-2.0*f)),1.0);return;
+}
+vec4 t=texture2D(uTex,vT);if(t.a<0.45)discard;
 gl_FragColor=vec4(mix(t.rgb*uLit*vSh,uFog,f*f*(3.0-2.0*f)),1.0);}`;
 // yağmur: tamamı ekran kartında; tohumlu damlalar kamera hedefi çevresindeki kutuda düşer ve sarar (her damla: kameraya dönük ince dörtgen, başı parlak kuyruğu sönük)
 const RAIN_VS = `attribute vec4 aS;uniform mat4 uVP;uniform vec3 uCam;uniform vec3 uC;uniform float uT;varying float vA;
@@ -4305,17 +4414,20 @@ float dt=1.0+((q.r-0.5)*0.75+(q.g-0.5)*0.3)*uDetK.x+(m1-0.5)*0.11+((g1*0.62+g2*0
 vec3 b=vC.rgb*dt*mix(vec3(1.04,1.02,0.91),vec3(0.96,0.99,1.06),m2);
 float sb=mod(floor((p.x+20.0)*0.25),2.0)*2.0-1.0;
 b*=1.0-uTurf.x*sb*v.z*uTurf.z*clamp(1.0-v.y*1.2,0.0,1.0)*step(abs(p.x),20.0);
-float wt=uWet*step(vC.a,0.25);b*=1.0-0.42*wt;
+// Enine ikinci biçim yönü, nemli çimde lifler arasındaki ışık farkı.
+float crossCut=smoothstep(-0.045,0.045,abs(fract(p.y*0.125+0.25)-0.5)-0.25);
+b*=mix(0.947,1.053,crossCut);
+float wt=uWet*step(vC.a,0.25);b*=1.0-0.32*wt;
 float sm=0.0;
 if(uSnow>0.0){float ed=min(20.0-abs(p.x),12.5-abs(p.y));
-sm=uSnow*clamp(0.34+0.55*(1.0-smoothstep(0.0,3.2,ed))+(m2-0.5)*0.75+(g2-0.5)*0.5+(m1-0.5)*0.35-0.28*(1.0-smoothstep(2.0,7.0,length(vec2(abs(p.x)-17.5,p.y*0.8))))-0.18*(1.0-smoothstep(3.0,11.0,length(p))),0.0,1.0);
-b=mix(b,vec3(0.8,0.84,0.9)*(0.92+0.16*g1),sm*0.85);}
+sm=uSnow*clamp(0.26+0.51*(1.0-smoothstep(0.0,2.8,ed))+(m2-0.5)*0.56+(g2-0.5)*0.39+(m1-0.5)*0.24-0.28*(1.0-smoothstep(2.0,7.0,length(vec2(abs(p.x)-17.5,p.y*0.8))))-0.18*(1.0-smoothstep(3.0,11.0,length(p))),0.0,1.0);
+b=mix(b,vec3(0.8,0.84,0.9)*(0.92+0.16*g1),sm*0.70);}
 float sh=shd();
 vec3 c=b*(uSky+uSunC*max(uSun.y,0.0)*sh);
 if(sm>0.0)c+=uSunC*step(0.86,g1)*step(0.6,q.r)*sm*0.45*(0.4+0.6*sh);
 float ex=22.0+70.0*wt;
 float fl=lob(vec3(23.6,15.3,15.9),v,ex)+lob(vec3(-23.6,15.3,15.9),v,ex)+lob(vec3(23.6,15.3,-15.9),v,ex)+lob(vec3(-23.6,15.3,-15.9),v,ex);
-c+=uSunC*fl*(uTurf.y*(0.25+1.5*g1*g1)+wt*0.2)*(0.55+0.45*sh);
+c+=uSunC*fl*(uTurf.y*(0.25+1.5*g1*g1)+wt*(0.08+0.32*g2))*(0.55+0.45*sh);
 float sp=max(-vC.a,wt*0.92);
 if(sp>0.0){float st=0.25+0.75*sp;float sh2=8.0+110.0*sp*sp;
 c+=uSunC*pow(max(normalize(uSun+v).y,0.0),sh2)*st*sh;
@@ -4379,10 +4491,13 @@ Object.assign(Game.prototype, {
     try { this.turfProg = X.mkProg(TURF_VS, TURF_FS, ['aP', 'aN', 'aC']); } catch (err) { this.turfProg = null; console.warn('[hs] zemin gölgelendiricisi', err && err.message); }
     this.snowProg = X.mkProg(SNOW_VS, SNOW_FS, ['aS']);
     this.crowdJ = new Float32Array(3); this.crowdA = new Float32Array(3);
+    this.scoreCv = document.createElement('canvas');
+    this.scoreCv.width = 512; this.scoreCv.height = 128;
+    this.scoreKey = '';
     this.tex = {
       fence: repTex(X, netCanvas('#0c1f15', 0.9, 128, 6, 2.4)),
       gnet: repTex(X, netCanvas('#ffffff', 0.95, 128, 4, 3.2)),
-      ads: null, sign: repTex(X, signCanvas(), false),
+      ads: null, sign: repTex(X, this.scoreCv, false),
       grass: this.turfProg ? repTex(X, grassCanvas()) : null,
     };
     this.adsImg = null;
@@ -4417,11 +4532,15 @@ Object.assign(Game.prototype, {
     // tribünler (iki uzun kenar; yalnız kameranın karşısındaki çizilir) + seyirciler
     W.stand = [-1, 1].map((sd) => ({ sd, m: mk((mb) => standModel(mb, sd, seed)) }));
     {
-      const gl = X.gl, lv = (this.q && this.q.lv) || 0, dens = lv >= 4 ? 0 : lv >= 3 ? 0.5 : 1;
-      W.crowd = dens > 0 ? [-1, 1].map((sd) => { const d = crowdVerts(sd, seed, dens), b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, d, gl.STATIC_DRAW); return { sd, b, n: d.length / 9 }; }) : [];
+      const gl = X.gl;
+      W.crowd = [-1, 1].map((sd) => {
+        const { data, low } = crowdVerts(sd, seed), b = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+        return { sd, b, n: data.length / 9, low };
+      });
       X.lastBuf = null;
       if (this.tex.crowd) gl.deleteTexture(this.tex.crowd);
-      this.tex.crowd = W.crowd.length ? makeTexture(X, crowdAtlas(seed)) : null;
+      this.tex.crowd = makeTexture(X, crowdAtlas(seed));
     }
     W.glow = glow;
     // ışık konileri (projektörden sahaya, katkılı)
@@ -4470,7 +4589,7 @@ Object.assign(Game.prototype, {
   },
   stepFans(dt) {
     this.stepCrowd(dt);
-    if (!this.fans || !this.fans.length) return;
+    if (!this.fans || !this.fans.length || this.q?.lv >= 3) return;
     const t = this.time, B = this.ball, gA = (performance.now() - (this.goalAt || -1e9)) / 1000, v = this.view;
     const goal = v && v.phase === 'play' && v.sub === 'goal' && gA < 5;
     for (const f of this.fans) {
@@ -4511,7 +4630,7 @@ Object.assign(Game.prototype, {
     const W = this.W;
     if (!W || !this.X || this.X.gl.isContextLost()) { this.W = null; return; }
     const X = this.X;
-    [W.turf, W.lines, W.boardsL, W.boardsT, ...W.fence.map((f) => f.L), ...W.fence.map((f) => f.N), ...W.goalF, ...W.goalN, W.masts, W.env, W.sign, W.cones, W.ring, W.disk, W.chev, W.arrow, ...(W.stand || []).map((st) => st.m)].forEach((m) => freeMesh(X, m));
+    [W.turf, W.lines, W.boardsL, W.boardsT, ...W.fence.map((f) => f.L), ...W.fence.map((f) => f.N), ...W.goalF, ...W.goalN, W.masts, W.env, W.sign, W.cones, W.ring, W.disk, W.chev, W.arrow, W.card, ...(W.stand || []).map((st) => st.m)].forEach((m) => freeMesh(X, m));
     (W.crowd || []).forEach((cw) => X.gl.deleteBuffer(cw.b));
     this.W = null;
   },
@@ -4775,7 +4894,7 @@ Object.assign(Game.prototype, {
     const B = this.ball;
     let rf = null;
     if (this.ref) { const a = this.ref.a; rf = new Float32Array(42); rf[0] = a.x; rf[1] = a.z; rf[2] = a.yaw; rf[3] = a.ground; rf[4] = a.air; rf.set(a.p, 5); }
-    R.push({ t: now, E, rf, b: [B.x, B.y, B.z].concat(Array.from(B.R)) });
+    R.push({ t: now, time: this.time, E, rf, b: [B.x, B.y, B.z].concat(Array.from(B.R)) });
     while (R.length > 2 && now - R[0].t > 3600) R.shift();
   },
   startReplay(team) {
@@ -4822,6 +4941,8 @@ Object.assign(Game.prototype, {
       a.fk();
     }
     const B = this.ball;
+    // Ağın salınımı da tekrardaki top ile aynı yavaşlatılmış zamanı izler.
+    rp.time = lerp(A.time, Bf.time, u);
     this.liveB = { x: B.x, y: B.y, z: B.z, R: Float32Array.from(B.R) };
     B.x = lerp(A.b[0], Bf.b[0], u); B.y = lerp(A.b[1], Bf.b[1], u); B.z = lerp(A.b[2], Bf.b[2], u);
     for (let q = 0; q < 9; q++) B.R[q] = A.b[3 + q];
@@ -4872,7 +4993,6 @@ Object.assign(Game.prototype, {
     }
     if (P.length > 700) P.splice(0, P.length - 700);
     this.shake = Math.max(0, this.shake - dt * 1.6);
-    for (let k = 0; k < 2; k++) this.netBulge[k] = Math.max(0, this.netBulge[k] - dt * 1.3);
   },
   fillParts(V) {
     const rx = V[0], ry = V[4], rz = V[8], ux = V[1], uy = V[5], uz = V[9];
@@ -5015,7 +5135,7 @@ Object.assign(Game.prototype, {
     m[0] = R[0] * s; m[1] = R[3] * s; m[2] = R[6] * s; m[3] = 0;
     m[4] = R[1] * s; m[5] = R[4] * s; m[6] = R[7] * s; m[7] = 0;
     m[8] = R[2] * s; m[9] = R[5] * s; m[10] = R[8] * s; m[11] = 0;
-    m[12] = B.x; m[13] = B.y; m[14] = B.z; m[15] = 1;
+    m[12] = B.x; m[13] = Math.max(s, B.y); m[14] = B.z; m[15] = 1;
     return m;
   },
   // gölge geçişi ve ana çizimde ortak: karakterler + top + kaleler
@@ -5102,7 +5222,7 @@ Object.assign(Game.prototype, {
       R.begin(F, tod, { l: fl, lc: [sc[0] * 0.3, sc[1] * 0.3, sc[2] * 0.3], rim: [0.55, 0.62, 0.78, 0.26], fogR: [fogA, fogB], sunC: [sc[0] * 0.82, sc[1] * 0.82, sc[2] * 0.82] });
       this.ents.forEach((e) => { if (e.av && e.rx !== undefined) R.draw(this.entMesh(e), e.av); });
       if (this.ref && v.phase === 'play') R.draw(this.ref.mm, this.ref.a);
-      if (this.fans) for (const f of this.fans) if ((both || f.s !== (c.side || 1)) && !f.a.fresh) R.draw(f.mm, f.a);
+      if (this.fans && (this.q?.lv ?? 0) < 3) for (const f of this.fans) if ((both || f.s !== (c.side || 1)) && !f.a.fresh) R.draw(f.mm, f.a);
       R.end();
     }
     if (W.crowd.length && this.tex.crowd) {
@@ -5124,7 +5244,7 @@ Object.assign(Game.prototype, {
         gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 36, 0);
         gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 36, 12);
         gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 36, 28);
-        gl.drawArrays(gl.TRIANGLES, 0, cw.n);
+        gl.drawArrays(gl.TRIANGLES, 0, this.q?.lv >= 3 ? cw.low : cw.n);
       }
       X.lastBuf = null; X.cur = null;
     }
@@ -5138,6 +5258,14 @@ Object.assign(Game.prototype, {
     drawMesh(X, W.boardsT, ONE_M);
     gl.uniform1f(X.tex.u.uSelf, 0.85);
     gl.bindTexture(gl.TEXTURE_2D, this.tex.sign);
+    const sc = v.sc || [0, 0], sec = matchSeconds(v, this.srvNow());
+    const key = `${sc[0]}/${sc[1]}/${sec}/${!!v.gg}`;
+    if (this.scoreKey !== key) {
+      paintScore(this.scoreCv, sc[0], sc[1], matchTime(sec), v.gg);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, this.scoreCv);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      this.scoreKey = key;
+    }
     drawMesh(X, W.sign, ONE_M);
     // saydamlar
     gl.enable(gl.BLEND);
@@ -5209,16 +5337,17 @@ Object.assign(Game.prototype, {
     gl.uniform3fv(this.netProg.u.uFog, F.fog);
     gl.activeTexture(gl.TEXTURE0);
     gl.uniform1i(this.netProg.u.uTex, 0);
+    const uHit = this.netProg.u.uHit;
+    gl.uniform4f(uHit, 0, 0, 0, 0);
     gl.bindTexture(gl.TEXTURE_2D, this.tex.fence);
     for (const f of W.fence) if (both || f.sd !== c.side) drawMesh(X, f.N, ONE_M, [0.85, 1, 0.9], 0.55);
     gl.bindTexture(gl.TEXTURE_2D, this.tex.gnet);
+    const netTime = this.rpOn && this.rp ? this.rp.time : this.time;
     for (let k = 0; k < 2; k++) {
-      const s = k ? 1 : -1, bl = this.netBulge[k];
-      const wob = bl > 0 ? 1 + bl * 0.22 * Math.abs(Math.sin(this.time * 18)) : 1;
-      M.set(m, s * HX, 0, 0, 0, 0, 0, wob, 1, 1);
-      M.set(mt.b, -s * HX, 0, 0);
-      M.mul(m, m, mt.b);
-      drawMesh(X, W.goalN[k], m, ONE, 0.85);
+      const hit = this.netHits[k], age = hit ? netTime - hit.at : -1;
+      if (age >= 0 && age < 0.9) gl.uniform4f(uHit, hit.y, hit.z, age, hit.power);
+      else gl.uniform4f(uHit, 0, 0, 0, 0);
+      drawMesh(X, W.goalN[k], ONE_M, ONE, 0.85);
     }
     // katkılı: ışık konileri, projektör parıltıları, iz, parçacıklar
     useProg(X, X.un, F, tod);
@@ -5356,8 +5485,7 @@ Object.assign(Game.prototype, {
     el.t1.classList.toggle('me', this.myTeam === 1 && this.meI >= 0);
     if (play) {
       const run = v.sub === 'live' || v.sub === 'ko' || v.sub === 'fk';
-      const left = clamp((v.cl || 0) - (run ? this.srvNow() - (v.ct || this.srvNow()) : 0), 0, v.cl || 0);
-      const s = Math.ceil(left / 1000), txt = (v.gg ? '⚡ ' : '') + `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+      const s = matchSeconds(v, this.srvNow()), txt = (v.gg ? '⚡ ' : '') + matchTime(s);
       if (el.clk.textContent !== txt) el.clk.textContent = txt;
       el.clk.classList.toggle('gg', !!v.gg);
       if (run && s <= 5 && s > 0 && s !== this.lastBeep && !v.gg) { this.lastBeep = s; this.snd.fx('beep'); }
@@ -5651,6 +5779,8 @@ Object.assign(Game.prototype, {
       this.res = new Res(this.X, this.brand);
       this.lost = false;
       this.W = null; this.sh = null;
+      this.rainB = null; this.snowB = null;
+      this.fans = null; this.ref = null;
       this.ents.forEach((e) => { e.mm = null; });
       this.initGL();
     } catch (e) { console.warn('[halisaha] geri yükleme', e); }
