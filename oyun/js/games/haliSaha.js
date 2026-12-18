@@ -1583,7 +1583,8 @@ const STYLE_HS = `
 #ky.hs .rpb span{color:#79f2d3;letter-spacing:.1em;font-size:11px}
 #ky.hs .rpb button{flex:none;height:44px;padding:0 8px;color:white;background:none;border:0;font:inherit;cursor:pointer}
 #ky.hs .rpb i{position:absolute;top:0;left:0;width:100%;height:3px;background:#71f9d6;transform-origin:0 0}
-#ky.hs .next-ko{display:none}
+#ky.hs .next-ko,#ky.hs .skip-goal{display:none}
+#ky.hs.celebration .skip-goal:not([hidden]){display:block;position:absolute;z-index:4;top:calc(env(safe-area-inset-top,0px) + 58px);right:calc(env(safe-area-inset-right,0px) + 16px);height:44px;padding:0 16px;background:#07162bef;border:1px solid #ffffff70;color:#fff;font:inherit;font-weight:800;border-radius:22px}
 #ky.hs.celebration:not(.rpl) .next-ko:not(:empty){display:block;position:absolute;bottom:calc(env(safe-area-inset-bottom,0px) + 16px);left:50%;transform:translateX(-50%);border-radius:5px;background:#07162bf2;color:#eef7ff;font-weight:800;font-size:13px;padding:6px 12px;pointer-events:none;white-space:nowrap}
 #ky.hs .sb .clk[data-mode]{font-size:13px;line-height:1;padding:2px 6px}
 #ky.hs .sb .clk[data-mode]::before{content:attr(data-mode);font-size:10px;font-weight:800}
@@ -2998,6 +2999,7 @@ class Game {
       <div class="lt2"></div>
       <div class="rpb"><i></i><span>TEKRAR</span><b></b>
         <button type="button" aria-label="Tekrarı geç">Geç ▸▸</button></div>
+      <button type="button" class="skip-goal" aria-label="Gol sevincini ve tekrarı geç" hidden>Geç ▸▸</button>
       <div class="next-ko"></div>
       <div class="panel"></div>
       <dialog class="hs-controls" aria-label="Halı Saha ayarları">
@@ -3038,7 +3040,10 @@ class Game {
     this.rctx = this.el.radar.getContext('2d');
     this.prevOverflow = document.documentElement.style.overflow;
     document.documentElement.style.overflow = 'hidden';
-    q('.rpb button').addEventListener('click', () => { if (this.rpOn) this.endReplay(); });
+    this.el.skipGoal = q('.skip-goal');
+    this.el.skipGoal.addEventListener('click', () => this.skipReplay());
+    this.el.replaySkip = q('.rpb button');
+    this.el.replaySkip.addEventListener('click', () => { if (this.rpOn) this.skipReplay(); });
     let armT = 0;
     // Site ses düğmesinin mevcut işleyicisi tamamlandıktan sonra yerel kanalı eşle.
     q('.so').addEventListener('click', () => setTimeout(() => { if (!this.dead) this.snd.syncMute(); }, 0));
@@ -3057,6 +3062,7 @@ class Game {
       const prefs = Object.fromEntries(selects.map(el => [el.name, el.value]));
       this.look = (Number(prefs.pattern) << 3) | Number(prefs.boot);
       this.eco = prefs.quality === 'eco';
+      this.padScale = Number(prefs.size);
       this.lefty = prefs.hand === 'left';
       this.sensitivity = Number(prefs.sensitivity);
       w.classList.toggle('lefty', this.lefty);
@@ -3114,6 +3120,8 @@ class Game {
         e.preventDefault();
         e.stopPropagation();
         if (active.has(btn) || !this.canAct() || this.rpOn) return;
+        // Son çizilen simge ile sunucudan gelen yeni sahiplik çelişirse başka eylem başlatma.
+        if (!this.buttonMatches(btn)) return;
         active.set(btn, e.pointerId);
         btn.classList.add('on');
         try { btn.setPointerCapture(e.pointerId); } catch { /* eski tarayıcı */ }
@@ -3151,7 +3159,7 @@ class Game {
     bind(this.el.ubt, () => this.fourthDown(), () => this.fourthUp(), unmark);
     this.onDown = (e) => {
       if (e.target.closest('.panel.on, button, a, .em-pal, dialog')) return;
-      if (this.rpOn) { this.endReplay(); return; }
+      if (this.rpOn) { this.skipReplay(); return; }
       if (this.joy || !this.playing() || (this.view.sub !== 'live' && !this.setP())) return;
       const area = this.el.ctlL.getBoundingClientRect();
       const x = e.clientX - area.left, y = e.clientY - area.top;
@@ -3277,6 +3285,59 @@ class Game {
     this.press = false;
     this.passHold = null;
     this.el.passRing.setAttribute('stroke-dasharray', `0 ${this.CIRC}`);
+  }
+  buttonMatches(btn) {
+    const own = this.iOwn(), mate = this.mateOwns();
+    if (btn === this.el.pb) {
+      if (this.pKey === 'tk') return !own && !!this.oppOwner();
+      return this.pKey !== 'off' && this.pKey !== 'dim' && (own || this.seg?.own < 0);
+    }
+    if (btn === this.el.sbt) {
+      if (this.sKey === 'call') return !own && mate;
+      if (this.sKey === 'quick') return !own && this.incomingPass();
+      if (this.sKey === 'press') return !own && !mate && !this.incomingPass();
+      return this.sKey !== 'dim' && own;
+    }
+    if (btn === this.el.tbt) return own ? this.tKey === 'sk' : !mate && this.tKey === 'kay';
+    return own ? this.uKey === 'thru' || this.uKey === 'high' : !mate && this.uKey === 'mark';
+  }
+  // Uzaktaki her pası şut olarak gösterme. Yaklaşan top için ilk vuruşu erkenden aç.
+  primaryKey(can, own, mate, loose) {
+    if (!can) return 'dim';
+    if (own) return this.charge?.mode || 'shot';
+    if (!loose) return mate ? 'dim' : 'tk';
+    const now = this.srvNow();
+    const queued = this.charge || (this.airQ && this.airQ.until > performance.now());
+    // Kendi vuruşumuz ayağımızdan ayrılırken tekrar şut önermeyelim.
+    if (!queued && this.seg?.by === this.meI && now - this.seg.t0 < 300) return 'dim';
+    const I = this.icptMe(now, 2.4);
+    const ready = this.pKey === 'shot' || this.pKey === 'hd' || this.pKey === 'vo';
+    if (!I || I[2] > (ready ? 0.85 : 0.55)) return queued ? 'shot' : 'dim';
+    if (!queued && !ready && I[2] > 0.15) {
+      // Rakip veya bir takım arkadaşı topa bizden önce varacaksa şut önerme.
+      // Oyuncunun topun yoluna doğru attığı adımı da hesaba kat.
+      const lead = I[2] * HS.RUN * 0.95 + HS.REACH;
+      for (const e of this.ents) {
+        if (e.i === this.meI || e.i === this.seg?.by || e.rx == null) continue;
+        const step = Math.min(0.18, I[2]);
+        const dx = I[0] - e.rx - (e.vx || 0) * step;
+        const dz = I[1] - e.rz - (e.vz || 0) * step;
+        if (dx * dx + dz * dz < lead * lead) return 'dim';
+      }
+      // Çok yakın temasları bekletme. Daha uzak toplarda iki ardışık tahmin iste.
+      if (I[2] > 0.28) {
+        if (this.shotCandidate !== this.seg.id) {
+          this.shotCandidate = this.seg.id;
+          this.shotCandidateAt = now;
+        }
+        if (now - this.shotCandidateAt < 85) return 'dim';
+      }
+    }
+    // Yükseklik sınırındaki küçük tahmin farkları simgeyi titreştirmesin.
+    const band = I[2] > 0.15 ? 0.08 : 0;
+    if (I[3] > HS.REACH_Y - (this.pKey === 'hd' ? band : 0)) return 'hd';
+    if (I[3] >= 0.45 - (this.pKey === 'vo' ? band : 0)) return 'vo';
+    return 'shot';
   }
   primaryDown(e) {
     if (!this.canAct() || this.me.wind) return;
@@ -3797,6 +3858,15 @@ class Game {
     const goal = v.phase === 'play' && v.sub === 'goal';
     this.el.wrap.classList.toggle('playbreak', intro || goal || (v.phase === 'play' && v.sub === 'end'));
     this.el.wrap.classList.toggle('celebration', goal);
+    // Tek kişilik maçta sevinçten tekrara geçerken düğme parmağın altından kaymasın.
+    const soloGoal = goal && v.skipGoal != null && this.meI >= 0;
+    this.el.skipGoal.hidden = !soloGoal;
+    this.el.replaySkip.hidden = soloGoal;
+    if (!goal && prev?.sub === 'goal') {
+      clearTimeout(this.gmT);
+      this.el.gmsg.textContent = this.el.gfx.textContent = this.el.nextKO.textContent = '';
+      this.endReplay();
+    }
     if (intro !== !!this.introOn) this.showIntro(intro, v);
     this.panel();
   }
@@ -3869,6 +3939,20 @@ class Game {
   }
   onSeg(B) {
     const prev = this.seg;
+    // İki çizim arasında top kaybedilip geri alınsa bile eski dokunuşu taşıma.
+    if (prev && B.id !== prev.id) {
+      this.tkQ = 0;
+      this.shotCandidate = null;
+      if (B.own !== this.meI) {
+        this.cancelShot();
+        this.quickPass = this.thruAt = this.me.wind = null;
+        if (this.passHold) this.cancelPass();
+      }
+      if (B.own >= 0 && this.ents[B.own]?.team === this.myTeam) {
+        this.mark = null;
+        this.press = false;
+      }
+    }
     // başkası topu aldı: gelen topun o andaki yüksekliğine göre ilk dokunuş hareketi
     if (B.own >= 0 && B.own !== this.meI && prev && prev.own < 0 && prev.s && this.trk) {
       const e = this.ents[B.own];
@@ -5143,6 +5227,12 @@ Object.assign(Game.prototype, {
     const g = performance.now();
     this.rp = { team, g, at: g + 3900, frames: null, k: 0, strike: this.lastStrike };
   },
+  skipReplay() {
+    const v = this.view;
+    if (v?.sub !== 'goal') return;
+    if (v.skipGoal != null && this.meI >= 0) this.sendQ('skipGoal', { at: v.skipGoal });
+    this.endReplay();
+  },
   endReplay() { this.rp = null; this.rec = []; this.snd.replaying = false; },
   stepReplay() {
     const rp = this.rp;
@@ -5295,6 +5385,17 @@ Object.assign(Game.prototype, {
     c.fov = narrow ? 0.95 : 0.56;
     let want = (narrow ? 15 : 20) + wide * 3 - attack * 1.6;
     if (v0 && v0.sub === 'goal') want *= 0.86;
+    // Tuşların kapladığı alanı ekran ve solak tercihine göre hesapla.
+    // Kamerayı hafifçe tuşlara doğru çevirerek sahayı karşı tarafa kaydır.
+    const hand = this.lefty ? -1 : 1;
+    const pad = (this.padScale || 1) * (this.vh <= 360 ? 166 : 191);
+    const clearX = clamp(1 - 2 * (pad + 26) / this.vw, 0.23, 0.78);
+    if (pl && !narrow && v0.sub !== 'goal' && v0.sub !== 'pen') {
+      const half = want * Math.tan(c.fov / 2) * asp;
+      const edge = Math.max((m.x - tx) * s * hand, (B.x - tx) * s * hand);
+      const bias = clamp(edge / half - clearX + 0.12, 0, 0.24);
+      tx += hand * s * Math.max(half * bias, Math.abs(dx) * (0.84 - clearX) / (2 * (0.84 + clearX)));
+    }
     const debug = window.__hsCam;
     if (debug) { want = debug.d || want; if (debug.tx != null) { tx = debug.tx; tz = debug.tz; } }
     if (!c.init) { c.tx = tx; c.tz = tz; c.d = want; c.init = true; }
@@ -5304,13 +5405,17 @@ Object.assign(Game.prototype, {
     if (pl && !debug && v0.sub !== 'goal' && v0.sub !== 'pen') {
       // Kamera uzayında bir noktanın yatay ve düşey sınırlar için gerektirdiği mesafe.
       const tan = Math.tan(c.fov / 2);
+      const top = 2 * (pad + 20) / this.vh - 1;
+      const bottom = narrow ? 0.62 : clamp(1 - 2 * (this.vh <= 360 ? 70 : 86) / this.vh, 0.43, 0.62);
       const fit = (x, y, z) => {
         const u = s * (x - c.tx), v = s * (z - c.tz), h = y - ly;
         const up = cs * h - sn * v;
         const depth = cs * v + sn * h;
-        const buttons = (this.lefty ? -u : u) > 0;
-        const side = 0.84 - (buttons ? 0.15 : 0) * clamp(0.5 - up / 4, 0, 1);
-        return depth + Math.max(Math.abs(u) / (asp * side), Math.abs(up) / (up > 0 ? 0.69 : 0.62)) / tan;
+        // Tuşların üstündeki boş alanda eski genişliği koru. Radarın üstünde pay bırak.
+        const rise = up / (Math.max(1, Math.max(want, c.d) - depth) * tan);
+        const risk = clamp(1 + (top - rise) / 0.26, 0, 1);
+        const side = hand * u > 0 && !narrow ? lerp(0.84, clearX, risk) : 0.84;
+        return depth + Math.max(Math.abs(u) / (asp * side), Math.abs(up) / (up > 0 ? 0.69 : bottom)) / tan;
       };
       minimum = Math.max(fit(m.x, 0, m.z), fit(m.x, 2.25, m.z), fit(B.x, B.y, B.z));
       want = Math.max(want, minimum);
@@ -5761,13 +5866,7 @@ Object.assign(Game.prototype, {
     const can = this.canAct(), own = can && this.iOwn();
     const mateOwn = this.seg && this.seg.own >= 0 && this.ents[this.seg.own] && this.ents[this.seg.own].team === this.myTeam && this.seg.own !== this.meI;
     const loose = !(this.seg && this.seg.own >= 0);
-    // serbest top havadan geliyorsa düğme ne yapacağını söyler: KAFA / VOLE
-    let airK = '';
-    if (can && loose && !own && this.actSeg && this.actSeg.own < 0) {
-      const I = this.icptMe(this.srvNow(), 2.4);
-      if (I && I[2] < 1.3) airK = I[3] > HS.REACH_Y ? 'hd' : I[3] >= 0.45 ? 'vo' : '';
-    }
-    const pKey = !play || this.meI < 0 ? 'off' : own ? (this.charge?.mode || 'shot') : can && loose ? (airK || 'shot') : can && !mateOwn ? 'tk' : 'dim';
+    const pKey = !play || this.meI < 0 ? 'off' : this.primaryKey(can, own, mateOwn, loose);
     if (pKey !== this.pKey) {
       this.pKey = pKey;
       el.btns.style.display = pKey === 'off' ? 'none' : '';
