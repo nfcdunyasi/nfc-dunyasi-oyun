@@ -2154,35 +2154,59 @@ class Ath {
     const h = Math.hypot(dx, dz);
     g[Q.ht] += clamp(Math.atan2(-dy, Math.max(0.5, h)) * 0.7, -0.45, 0.55) * k;
   }
-  // koşu / yürüyüş: v hız (m/sn); o: { ball: top sürüyor, turn: dönüş hızı (rad/sn), acc: ileri ivme }
+  // İki parçalı bacak: kramponun hedef konumundan kalça ve diz açılarını bul.
+  // Bağlama pozunda diz 4 mm önde, ayak bileği dizin 16 mm arkasında.
+  plantLeg(j, z, drop, lateral, toe) {
+    const side = j ? 1 : -1;
+    const roll = Math.asin(clamp(lateral / 0.44, -0.65, 0.65));
+    const thigh = 0.44 * Math.cos(roll), shin = 0.445;
+    const r = clamp(Math.hypot(drop, z), 0.18, thigh + shin - 0.002);
+    const hip = -Math.atan2(z, drop) - Math.acos(clamp((r * r + thigh * thigh - shin * shin) / (2 * thigh * r), -1, 1));
+    const knee = Math.acos(clamp((r * r - thigh * thigh - shin * shin) / (2 * thigh * shin), -1, 1));
+    const pitch = hip + 0.009, bend = Math.max(0.03, knee - 0.045);
+    this.leg(j, pitch, side * roll, 0, bend, toe - pitch - bend);
+  }
+  // Her adımda önce taban yerde sabit kalır, sonra diz bükülür ve ayak ileri taşınır.
   loco(v, dt, o = {}) {
-    const g = this.g;
     this.rest();
-    const walk = sst(0.12, 1.1, v), run = sst(1.5, 4.2, v), spr = sst(6.4, 8, v);
-    const stride = (o.ball ? 0.86 : 1) * clamp(1.05 + 0.44 * v, 1.0, 4.4);
-    this.gait += ((TAU * v) / stride) * dt;
-    const ph = this.gait;
-    const hipA = lerp(0.34, 0.58 + 0.24 * spr, run) * walk;
-    const kSw = lerp(0.95, 1.45 + 0.35 * spr, run) * walk, kSt = lerp(0.1, 0.32, run) * walk;
+    const g = this.g, walk = sst(0.1, 1.05, v), run = sst(1.65, 4.6, v), sprint = sst(5.9, 7.8, v);
+    const lateral = o.lateral || 0, forward = o.forward ?? 1;
+    const stride = (o.ball ? 0.86 : 1) * clamp(0.95 + v * 0.44, 1, 4.35) * (1 - 0.34 * Math.abs(lateral));
+    this.gait = (this.gait + TAU * (o.distance ?? v * dt) / stride) % TAU;
+    const stance = clamp((0.64 + 0.1 * run) / stride, 0.17, 0.52);
+    const reach = 0.5 * stride * stance * walk;
+    const brake = clamp(-(o.acc || 0) / 19, 0, 1);
+    const bank = clamp(-(o.turn || 0) * v * 0.014, -0.26, 0.26);
+    const phase = this.gait / TAU;
+    const step = (phase % 0.5) * 2;
+    const rise = stance < 0.5 ? run * Math.sin(Math.PI * clamp((step - 2 * stance) / (1 - 2 * stance), 0, 1)) : 0;
+    const hipDrop = 0.865 - 0.045 * walk - 0.043 * run - 0.052 * brake - 0.035 * Math.abs(lateral);
     for (let j = 0; j < 2; j++) {
-      const q = ph + j * Math.PI, s = Math.sin(q), c = Math.cos(q);
-      const hp = -(hipA * s + 0.1 * run * walk);
-      const kn = 0.07 + kSw * Math.pow(Math.max(0, Math.cos(q + 0.7)), 1.4) + kSt * Math.max(0, -c);
-      const f = walk * (0.4 * run * Math.pow(Math.max(0, Math.cos(q + 2.1)), 2) - 0.15 * Math.max(0, Math.cos(q - 0.2)));
-      this.leg(j, hp, 0.03 + 0.015 * run, 0.05, kn, f);
-      const armA = lerp(0.26, 0.48 + 0.24 * spr, run) * walk;
-      const e = lerp(0.26, 1.25 + 0.22 * spr, run) + 0.25 * run * Math.max(0, -s) * walk;
-      this.arm(j, armA * s + 0.05 * run, lerp(0.12, 0.16, run) + (o.ball ? 0.12 : 0), lerp(0, 0.3, run), e, 0.1);
+      const p = (phase + j * 0.5) % 1, side = j ? 1 : -1;
+      const swing = clamp((p - stance) / (1 - stance), 0, 1);
+      const arc = Math.sin(Math.PI * swing);
+      const recovery = arc * (1 + 0.45 * Math.cos(Math.PI * swing));
+      // Yerden kalkış ve inişte ayak geriye doğru saha hızıyla hareket eder.
+      const travel = p < stance ? reach - p * stride * walk :
+        reach * (2 * sst(0, 1, swing) - 1) - stride * (1 - stance) * swing * (1 - swing) * (1 - 2 * swing) * walk;
+      const height = walk * (0.09 + 0.22 * run + 0.09 * sprint) * recovery;
+      const toe = walk * (0.28 + 0.5 * run) * arc * Math.cos(Math.PI * swing);
+      const across = side * (0.02 + 0.035 * Math.abs(lateral)) + clamp(lateral * travel, -0.13, 0.13);
+      this.plantLeg(j, travel * forward, hipDrop - height, across, toe);
+      const pump = Math.cos(TAU * p) * walk;
+      const arm = lerp(0.28, 0.54 + 0.17 * sprint, run) * pump * forward;
+      this.arm(j, arm + 0.12 * run, 0.14 + (o.ball ? 0.11 : 0) + Math.max(0, side * bank),
+        0.24 * run, 0.34 + run * (0.9 - 0.19 * pump) + 0.13 * sprint, 0.08);
     }
-    const lean = 0.04 + 0.12 * run + 0.08 * spr + clamp((o.acc || 0) * 0.025, -0.12, 0.2) + (o.ball ? 0.04 : 0);
-    g[Q.st] = lean * 0.55; g[Q.ct] = lean * 0.45;
-    const tw = 0.11 * walk * Math.sin(ph);
-    g[Q.pw] = tw; g[Q.cw] = -tw * 1.7; g[Q.hw] = tw * 0.7;
-    g[Q.pr] = 0.035 * walk * Math.sin(ph * 2 + 0.6);
-    g[Q.rr] = clamp(-(o.turn || 0) * v * 0.05, -0.32, 0.32);
-    g[Q.ht] = -lean * 0.6 + (o.ball ? 0.3 : 0);
-    this.air = 0.022 * run * Math.max(0, Math.cos(ph * 2 - 0.3));
-    this.kk = 22;
+    const lean = 0.05 + 0.13 * run + 0.08 * sprint + clamp((o.acc || 0) * 0.012, -0.19, 0.18) + (o.ball ? 0.045 : 0);
+    const twist = 0.09 * walk * Math.cos(this.gait);
+    g[Q.pw] = twist; g[Q.cw] = -1.9 * twist; g[Q.hw] = 0.9 * twist;
+    g[Q.st] = lean * 0.57; g[Q.ct] = lean * 0.43;
+    g[Q.rr] = bank * 0.32; g[Q.sr] = bank * 0.68; g[Q.hr] = -0.6 * bank;
+    g[Q.ox] = -0.019 * walk * Math.sin(this.gait) - bank * 0.25;
+    g[Q.ht] = -lean * 0.6 + (o.ball ? 0.23 : 0);
+    this.air = rise * (0.082 + sprint * 0.042);
+    this.kk = 42;
   }
   // bekleme: alert 0..1 (top yakınken hazır duruş, parmak ucunda)
   idle(t, alert = 0) {
@@ -2271,10 +2295,14 @@ class Ath {
     this.air = 0.05 * sd * hit;
     this.kk = 40;
   }
-  // top sürerken dokunuş: o anki koşu pozunun üstüne öndeki ayakla kısa itiş (kalça biraz daha öne, diz açılır, ayak ucu aşağı)
-  touch(j, k) {
-    const g = this.g, b = 27 + j * 5;
-    g[b] -= 0.2 * k; g[b + 3] = Math.max(0.05, g[b + 3] - 0.3 * k); g[b + 4] += 0.3 * k;
+  // Yere basmadan hemen önce bilek içeri döner, destek bacağı sabit kalır.
+  touch() {
+    const j = Math.cos(this.gait) >= 0 ? 0 : 1;
+    const k = sst(0.64, 1, Math.abs(Math.cos(this.gait + 0.26)));
+    const b = 27 + j * 5;
+    this.g[b] -= 0.055 * k;
+    this.g[b + 2] += 0.27 * k;
+    this.g[b + 4] += 0.14 * k;
   }
   // hakem kart gösterir: sağ kol dimdik yukarıda, sol kol yanda, gövde dik; k 0..1 kalkış
   refCard(k) {
@@ -2422,6 +2450,25 @@ class Ath {
     g[Q.ht] = -0.08;
     this.kk = after ? 10 : 16;
   }
+  // Tek sıçrayış, havada yumruk, iki dizle iniş. Zaman gol anına bağlı.
+  fistPump(t) {
+    this.rest();
+    const u = clamp(t / 0.46, 0, 1);
+    const load = sst(-0.22, -0.1, t) * (1 - sst(-0.1, 0, t));
+    const land = sst(0.41, 0.53, t) * (1 - sst(0.53, 0.78, t));
+    const up = sst(-0.12, 0.17, t) * (1 - sst(0.34, 0.7, t));
+    this.air = 0.26 * 4 * u * (1 - u);
+    for (let j = 0; j < 2; j++) {
+      const flex = 0.22 + 0.83 * (load + land) + up * (j ? 0.35 : 0.95);
+      this.leg(j, -0.52 * flex, 0.11, 0.07, flex, -0.42 * flex + 0.35 * up);
+    }
+    this.arm(0, -0.46 - 2.4 * up, 0.33, 0.15, 1.44 - 1.06 * up);
+    this.arm(1, 0.26, 0.38, 0.18, 1.2);
+    this.g[Q.st] = 0.27 * (load + land) - 0.14 * up;
+    this.g[Q.cw] = 0.31 * up;
+    this.g[Q.ht] = -0.16;
+    this.kk = 24;
+  }
   // gol sevinci (v türü) ve üzüntü
   cheer(t, v) {
     const g = this.g, ph = this.ph;
@@ -2498,6 +2545,19 @@ class Ath {
     this.arm(j, 0.25 * k, 0.15 + 0.45 * k, 0, 0.5, 0);
     g[Q.st] = 0.1 + 0.18 * k; g[Q.ct] = 0.05; g[Q.ht] = 0.3; g[Q.cw] = -s * 0.25 * k;
     this.kk = 30;
+  }
+  // Düşüşten sonra öndeki bacağı toplayıp el desteğiyle kalk.
+  recover(t) {
+    const k = sst(0, 0.23, t);
+    this.rest();
+    this.leg(0, -1.13 + 0.86 * k, 0.16, 0.13, 1.38 - 0.98 * k, -0.2);
+    this.leg(1, -0.05 - 0.19 * k, 0.1, 0.06, 1.98 - 1.55 * k, 0.36 - 0.51 * k);
+    this.arm(0, -0.15, 0.56 - 0.27 * k, 0.1, 0.85, 0);
+    this.arm(1, -0.64 + 0.6 * k, 0.3, 0, 0.2 + k * 0.4, 0);
+    this.g[Q.st] = 0.64 - 0.48 * k;
+    this.g[Q.ct] = 0.22 - 0.16 * k;
+    this.g[Q.ht] = -0.4 + 0.25 * k;
+    this.kk = 21;
   }
   // tökezleyip düşme (dizler yerde, eller önde)
   fall() {
@@ -3645,7 +3705,11 @@ class Game {
       m.stam = clamp(m.stam + (m.spr && Math.hypot(m.vx, m.vz) > 5 ? -dt / 4.2 : dt / (inMag > 0.5 ? 9 : 5)), 0, 1);
       let wx = 0, wz = 0;
       if (!tripped && inMag > 0.02) { const k = inMag; wx = (ix / inMag) * spd * k; wz = (iz / inMag) * spd * k; }
-      HS.steer(m, wx, wz, dt, tripped ? 0.3 : 1);
+      // İlk adım hızlı, tam ters yöne depar atarken önce ağırlık aktarılır.
+      const speed = Math.hypot(m.vx, m.vz);
+      const reverse = inMag > 0.1 && m.vx * wx + m.vz * wz < 0;
+      const traction = reverse ? 0.95 : 1 - sst(1.2, 6, speed) * (own ? 0.18 : 0.1);
+      HS.steer(m, wx, wz, dt, tripped ? 0.3 : traction);
       m.x += m.vx * dt; m.z += m.vz * dt;
       const sp = Math.hypot(m.vx, m.vz);
       if (sp > 0.4 && !tripped && !m.wind) m.f = angLerp(m.f, Math.atan2(m.vz, m.vx), 1 - Math.exp(-(own ? 13 : 16) * dt));
@@ -3861,34 +3925,37 @@ class Game {
         if (!D || D.own !== s.own) {
           const bx0 = Number.isFinite(B.x) ? B.x - o.x : fx * 0.45, bz0 = Number.isFinite(B.z) ? B.z - o.z : fz * 0.45;
           const a0 = bx0 * fx + bz0 * fz, s0 = bx0 * n0 + bz0 * n1, r0 = Math.hypot(a0, s0), k0 = r0 > 1.1 ? 1.1 / r0 : 1;
-          D = this.drib = { own: s.own, a: a0 * k0, s: s0 * k0, va: 0, vs: 0, f: o.f, pf: sp };
+          D = this.drib = { own: s.own, a: a0 * k0, s: s0 * k0, f: o.f, speed: sp };
         }
         const df = angLerp(0, o.f - D.f, 1); D.f = o.f;
         const a1 = D.a * Math.cos(df) + D.s * Math.sin(df), s1 = -D.a * Math.sin(df) + D.s * Math.cos(df);
         D.a = a1; D.s = s1;
-        const pf = Math.max(0, o.vx * fx + o.vz * fz);
-        D.va -= pf - D.pf; D.pf = pf;
-        if (pf + D.va > 0.02) D.va -= 3.1 * dt; else if (pf + D.va < -0.02) D.va += 3.1 * dt;
-        // top koruma: top rakibin uzağındaki ayağa kayar
-        const shT = e && e.shieldK ? -e.shield * 0.22 * e.shieldK : 0;
-        D.vs += (-(D.s - shT) * 28 - D.vs * 9) * dt;
-        const dIdeal = 0.4 + 0.045 * sp;
-        // dokunuş: top yaklaşınca itilir (sıkı kontrol); görüntüde o an hangi ayak öndeyse onunla dokunur
-        if (D.a < dIdeal - 0.08) {
-          D.va = 0.4 + 0.12 * sp;
-          const av = e && e.av;
-          if (av && sp >= 1.3 && performance.now() - (e.touchAt || 0) > 180) { e.touchAt = performance.now(); e.touchJ = Math.sin(av.gait) >= 0 ? 0 : 1; }
-          if (s.own === this.meI && sp > 2.5 && performance.now() - (D.tAt || 0) > 300) { D.tAt = performance.now(); this.snd.fx('tap', clamp(sp / 7, 0, 1)); }
-        } else if (D.a > dIdeal + 0.6) D.va = Math.min(D.va, -0.5);
-        D.a += D.va * dt; D.s += D.vs * dt;
-        const rr = Math.hypot(D.a, D.s);
-        if (rr > 1.1) { D.a *= 1.1 / rr; D.s *= 1.1 / rr; }
+        // Topun yalnızca sahiplik sırasındaki görünümü değişir. Serbest topu sunucu belirler.
+        const run = sst(0.35, 6.5, sp), gait = e?.av?.gait ?? 0;
+        const push = Math.sin(gait + 0.34);
+        const foot = Math.cos(gait);
+        const shield = e?.shieldK || 0;
+        const lead = 0.44 + 0.06 * run + (0.06 + 0.16 * run) * push * push * sst(0.5, 2, sp);
+        const side = foot * 0.115 * (1 - shield) - (e?.shield || 0) * 0.22 * shield;
+        // Frenlemede top kısa bir mesafe daha gider. Dönüşlerde ayağın önüne yumuşak gelir.
+        const overrun = clamp((D.speed - sp) * 0.045, 0, 0.24);
+        D.speed = lerp(D.speed, sp, 1 - Math.exp(-dt * 6));
+        const prevA = D.a, prevS = D.s;
+        D.a = lerp(D.a, lead + overrun, 1 - Math.exp(-dt * (14 + run * 12)));
+        D.s = lerp(D.s, side, 1 - Math.exp(-dt * 18));
+        const contact = foot >= 0 ? 0 : 1;
+        if (s.own === this.meI && sp > 2.5 && D.lastFoot !== contact && Math.abs(foot) > 0.88) {
+          D.lastFoot = contact;
+          this.snd.fx('tap', clamp(sp / 7, 0, 1));
+        }
         x = o.x + fx * D.a + n0 * D.s; z = o.z + fz * D.a + n1 * D.s; y = BR;
-        vx = fx * (pf + D.va) + n0 * D.vs; vz = fz * (pf + D.va) + n1 * D.vs;
+        vx = o.vx + (fx * (D.a - prevA) + n0 * (D.s - prevS)) / dt;
+        vz = o.vz + (fz * (D.a - prevA) + n1 * (D.s - prevS)) / dt;
       }
       this.bModeN = mode;
     } else {
       this.bModeN = 'free';
+      this.drib = null;
       const b = A.trk.at(tb, this.B6);
       x = b[0]; y = b[1]; z = b[2]; vx = b[3]; vy = b[4]; vz = b[5];
       const ev = A.trk.ev; A.trk.ev = 0;
@@ -4338,6 +4405,8 @@ Object.assign(Game.prototype, {
     if (!v || !this.ents.length) return;
     const B = this.ball, t = this.time, now = this.srvNow(), rt = now - INTERP;
     const sub = v.phase === 'play' ? v.sub : v.phase;
+    const carrier = this.actSeg?.own ?? -1;
+    const duel = sub === 'live' && carrier >= 0 ? this.shieldOf(carrier) : null;
     const goalT = this.goalTeam, gAge = (performance.now() - (this.goalAt || -1e9)) / 1000;
     const won = v.phase === 'final' ? v.win : sub === 'end' ? (v.sc ? (v.sc[0] === v.sc[1] ? -1 : v.sc[0] > v.sc[1] ? 0 : 1) : -1) : -2;
     this.ents.forEach((e, i) => {
@@ -4347,9 +4416,14 @@ Object.assign(Game.prototype, {
       const me = i === this.meI && this.playing();
       const sp = Math.hypot(e.vx, e.vz);
       const yaw = Math.PI / 2 - e.rf;
-      const dyaw = a.fresh ? 0 : angLerp(0, yaw - a.yaw, 1);
-      e.turn = lerp(e.turn || 0, dt > 0 ? clamp(dyaw / dt, -8, 8) : 0, 0.25);
-      e.acc = lerp(e.acc || 0, dt > 0 ? clamp((sp - (e.spP ?? sp)) / dt, -20, 20) : 0, 0.2);
+      // Pozisyon düzeltmesi ve tekrar kamerası adım sayılmaz.
+      const dx = e.rx - (e.lastX ?? e.rx), dz = e.rz - (e.lastZ ?? e.rz);
+      e.lastX = e.rx; e.lastZ = e.rz;
+      const dist = Math.hypot(dx, dz);
+      const reset = a.fresh || dist > 1.5;
+      const dyaw = reset ? 0 : angLerp(0, yaw - a.yaw, 1);
+      e.turn = reset ? 0 : lerp(e.turn || 0, clamp(dyaw / dt, -8, 8), 1 - Math.exp(-dt * 17));
+      e.acc = reset ? 0 : lerp(e.acc || 0, clamp((sp - (e.spP ?? sp)) / dt, -20, 20), 1 - Math.exp(-dt * 13));
       e.spP = sp;
       a.x = e.rx; a.z = e.rz; a.yaw = yaw;
       const tNow = me ? now : rt;
@@ -4358,7 +4432,13 @@ Object.assign(Game.prototype, {
       const WD = (WIND[kind] || 100) / 1000;
       const owner = !!(this.actSeg && this.actSeg.own === i);
       const dBall = Math.hypot(B.x - e.rx, B.z - e.rz);
-      let look = 1;
+      if (reset || sub !== 'live') e.getUpAt = null;
+      else if (e.st & 4) e.getUpAt = tNow;
+      const distance = reset ? 0 : Math.min(dist, (sp + 1.2) * dt);
+      const cf = Math.cos(e.rf), sf = Math.sin(e.rf);
+      const forward = sp > 0.15 ? (cf * e.vx + sf * e.vz) / sp : 1;
+      const lateral = sp > 0.15 ? (sf * e.vx - cf * e.vz) / sp : 0;
+      let look = 1, onFeet = false;
       if (e.kp && e.dive) {
         const pl = e.dive.pl, k = e.dive.after ? 1 : sst(0, 1, e.dive.k);
         const dz = Math.sign(pl.z - pl.z0) || 1;
@@ -4372,10 +4452,25 @@ Object.assign(Game.prototype, {
         else { a.volley(ta, e.airY || 0.8, e.airPw || 0.7, e.airJ || 0); look = 0.6; }
       } else if (e.kickAt > 0 && tk > -WD && tk < 0.5 && kind === 'throw') { a.throwB(tk, WD); look = 0.5; }
       else if (e.kickAt > 0 && tk > -WD && tk < 0.5) {
-        a.kick(tk, WD, e.kickPw || 0.5, kind, 0);
+        // Vuruş boyunca aynı ayak kullanılır. Öncelik topun bulunduğu tarafındır.
+        if (e.kickStamp == null || Math.abs(e.kickStamp - e.kickAt) > 200) {
+          const side = (B.z - e.rz) * Math.cos(e.rf) - (B.x - e.rx) * Math.sin(e.rf);
+          e.kickJ = Math.abs(side) > 0.045 && dBall < 1.1 ? (side > 0 ? 0 : 1) : (Math.cos(a.gait) < 0 ? 0 : 1);
+        }
+        e.kickStamp = e.kickAt;
+        a.kick(tk, WD, e.kickPw || 0.5, kind, e.kickJ);
+        // Pas sonrası koşu sürüyorsa vuruş pozunda yarım saniye kayma.
+        if (tk > 0.09 && sp > 0.15) {
+          const follow = sst(0.09, kind === 'pass' ? 0.27 : 0.38, tk);
+          a.tA.set(a.g);
+          a.loco(sp, dt, { distance, forward, lateral, turn: e.turn, acc: e.acc });
+          a.mixTo(a.tA, 1 - follow);
+          a.air *= follow;
+        }
         if (tk > -0.01 && tk < 0.1 && !e.kickFx) { e.kickFx = true; this.turf(e.rx + Math.cos(e.rf) * 0.5, e.rz + Math.sin(e.rf) * 0.5, e.kickPw); }
       } else if (e.tkAt && tNow - e.tkAt < 380 && tNow >= e.tkAt) { a.tackle((tNow - e.tkAt) / 1000, 0); }
       else if (e.st & 4) { a.fall(); look = 0; }
+      else if (e.getUpAt != null && tNow - e.getUpAt < 230 && sp < 2.8) { a.recover((tNow - e.getUpAt) / 1000); look = 0.55; }
       else if (e.sk && tNow >= e.sk.t0 && tNow - e.sk.t0 <= HS.SKILL[e.sk.k] * 1000 + 40) { a.skill(e.sk.k, (tNow - e.sk.t0) / 1000, e.sk.side, sp, dt); look = 0.5; }
       else if (!e.kp && e.rcvAt && tNow - e.rcvAt > -100 && tNow - e.rcvAt < 360) { a.receive((tNow - e.rcvAt) / 1000, e.rcvH || 0.2, e.rcvS || 1, sp, dt); look = 0.8; }
       else if (sub === 'goal' || sub === 'end' || v.phase === 'final') {
@@ -4392,9 +4487,10 @@ Object.assign(Game.prototype, {
             else for (let j = 0; j < 2; j++) a.arm(j, -0.12, 1.45, 0, 0.12, 0);   // uçak sevinci
           }
         } else if (happy && isCel) {
-          a.cheer(t, cel.k === 0 ? 2 : cel.k === 1 ? 0 : 1);
-          // kameraya dönük sevinir
           const tgc = (now - cel.at) / 1000;
+          if (cel.k === 2) a.fistPump(tgc - 2.45);
+          else a.cheer(t, cel.k === 0 ? 2 : 0);
+          // kameraya dönük sevinir
           if (tgc > 0.8 && tgc < 6.3) { const cy = Math.PI / 2 - Math.atan2(this.cam.ez - e.rz, this.cam.ex - e.rx); e.celYaw = e.celYaw == null ? a.yaw : angLerp(e.celYaw, cy, Math.min(1, dt * 4)); a.yaw = e.celYaw; }
           look = 0;
         } else if (happy && (sub !== 'goal' || gAge > 0.3)) a.cheer(t, (i + e.num) % 4);
@@ -4408,24 +4504,40 @@ Object.assign(Game.prototype, {
         look = 0.2;
       } else if (e.kp) {
         const r = clamp(1.4 - dBall / 14, 0.2, 1);
-        if (sp > 1) { a.loco(sp, dt, { turn: e.turn }); for (let j = 0; j < 2; j++) a.arm(j, -(0.25 + 0.5 * r), 0.3 + 0.2 * r, 0.35, 0.5 + 0.5 * r, -0.2); }
+        if (sp > 1) { a.loco(sp, dt, { distance, forward, lateral, turn: e.turn }); for (let j = 0; j < 2; j++) a.arm(j, -(0.25 + 0.5 * r), 0.3 + 0.2 * r, 0.35, 0.5 + 0.5 * r, -0.2); }
         else a.keeper(r, owner, t);
-      } else if (sp > 0.15) {
-        a.loco(sp, dt, { ball: owner, turn: e.turn, acc: e.acc });
-        const tq = owner && e.touchAt ? (performance.now() - e.touchAt) / 1000 : 9;
-        if (tq < 0.2) a.touch(e.touchJ || 0, Math.sin(Math.PI * clamp(tq / 0.2, 0, 1)));
+      } else {
+        onFeet = !e.slide && !(e.st & 1);
+        if (sp > 0.15 && (distance > 0.0001 || reset)) {
+          a.loco(sp, dt, { ball: owner, distance, forward, lateral, turn: e.turn, acc: e.acc });
+          if (owner && sp > 1.3) a.touch();
+        } else a.idle(t, sub === 'ko' ? 0.6 : clamp(1.2 - dBall / 10, 0, 1) * 0.7);
       }
-      else a.idle(t, sub === 'ko' ? 0.6 : clamp(1.2 - dBall / 10, 0, 1) * 0.7);
-      // top koruma: topçu yavaşken arkasında / yanında rakip varsa o taraftaki kolunu açıp gövdesini araya koyar, dizler kırık
-      e.shieldK = 0;
-      if (owner && !e.kp && sp < 3.8 && sub === 'live' && !e.sk && !(tk > -WD && tk < 0.5) && !e.slide) {
-        const S = this.shieldOf(i);
-        if (S) {
-          const k = clamp((1.55 - S.d) / 0.55, 0, 1), wa = a.W[BN.ua[0]], wb = a.W[BN.ua[1]];
-          const j = Math.hypot(wa[12] - S.o.rx, wa[14] - S.o.rz) < Math.hypot(wb[12] - S.o.rx, wb[14] - S.o.rz) ? 0 : 1;
-          a.arm(j, 0.12 * k, 0.2 + 1.05 * k, 0.2 * k, 0.4 + 0.25 * k, 0);
-          a.g[Q.st] += 0.1 * k; a.g[Q.ct] += 0.05 * k; a.g[Q.lift] -= 0.045 * k;
-          e.shield = S.lat > 0 ? 1 : -1; e.shieldK = k;
+      // Omuz omuza koşarken iki taraf da diz kırıp dengesini korur.
+      // Temas ağırlığını yumuşat, topu rakibin uzağındaki ayakta tut.
+      const contact = onFeet && duel && (owner || duel.o === e);
+      const weight = contact ? 1 - sst(0.8, owner ? 1.52 : 1.24, duel.d) : 0;
+      e.brace = lerp(e.brace || 0, weight, 1 - Math.exp(-dt * 16));
+      if (contact) {
+        const opponent = owner ? duel.o : this.ents[carrier];
+        const lat = cf * (opponent.rz - e.rz) - sf * (opponent.rx - e.rx);
+        if (Math.abs(lat) > 0.06 || !e.shield) e.shield = lat >= 0 ? 1 : -1;
+      }
+      const k = onFeet && e.shield ? e.brace : 0;
+      e.shieldK = owner ? k : 0;
+      if (k > 0.01) {
+        const j = e.shield > 0 ? 0 : 1;
+        const arm = 17 + j * 5;
+        a.g[arm] = lerp(a.g[arm], 0.14, k);
+        a.g[arm + 1] = lerp(a.g[arm + 1], owner ? 0.91 : 0.53, k);
+        a.g[arm + 3] = lerp(a.g[arm + 3], 0.76, k);
+        a.g[Q.st] += 0.11 * k;
+        a.g[Q.sr] += e.shield * 0.16 * k;
+        a.g[Q.cw] += e.shield * 0.21 * k;
+        for (const leg of [27, 32]) {
+          a.g[leg] -= 0.085 * k;
+          a.g[leg + 3] += 0.17 * k;
+          a.g[leg + 4] -= 0.085 * k;
         }
       }
       // topu isteyen arkadaş: koşarken bir kolunu kaldırır
@@ -4441,7 +4553,7 @@ Object.assign(Game.prototype, {
     });
   },
 
-  // topçunun arkasında / yanında en yakın rakip (top koruma için): { o, lat (sol +), d } ya da null
+  // Topu taşıyanın arkasında veya yanında koşan en yakın rakip.
   shieldOf(i) {
     const e = this.ents[i];
     if (!e || e.kp || e.rx === undefined) return null;
@@ -4450,7 +4562,7 @@ Object.assign(Game.prototype, {
     for (const o of this.ents) {
       if (o === e || o.team === e.team || o.kp || o.rx === undefined) continue;
       const dx = o.rx - e.rx, dz = o.rz - e.rz, d = Math.hypot(dx, dz);
-      if (d < bd && (dx * fx + dz * fz) / (d || 1) < 0.4) { bd = d; best = { o, lat: dx * -fz + dz * fx, d }; }
+      if (d < bd && (dx * fx + dz * fz) / (d || 1) < 0.4) { bd = d; best = { o, d }; }
     }
     return best;
   },
@@ -5195,6 +5307,17 @@ Object.assign(Game.prototype, {
       const d = Math.hypot(e.rx - this.cam.ex, e.rz - this.cam.ez);
       L.push({ o: { lbl: e.lbl, get lblW() { return e.lblW; }, set lblW(x) { e.lblW = x; }, get lblDy() { return e.lblDy; }, set lblDy(x) { e.lblDy = x; } }, x: p[0], y: p[1], op: i === this.meI || call ? 1 : 0.85, sc: clamp(22 / d, 0.75, 1.05) });
     });
+    // İkili mücadelede etiketlerin kayarak birbirinin üstünden geçmesini engelle.
+    const self = this.ents[this.meI]?.lbl;
+    const mine = self && L.find(q => q.o.lbl === self);
+    if (mine) {
+      for (const q of L) {
+        if (q === mine || Math.abs(q.x - mine.x) > 75 || Math.abs(q.y - mine.y) > 25) continue;
+        q.y = mine.y - 25;
+        q.o.lblDy = 0;
+        mine.o.lblDy = 0;
+      }
+    }
     placeLabels(L, 1);
   },
 
