@@ -240,6 +240,8 @@ def run(browser):
     print('OK delivery bag, fallback names, delayed image and', logos, 'logos')
     triangles = page.evaluate(Path(__file__).with_name('street.js').read_text())
     print('OK roads, junctions, scrolling, start and finish,', triangles, 'triangles')
+    assert page.evaluate(Path(__file__).with_name('fronts.js').read_text())
+    print('OK storefronts, split shops, 32 pictograms, tree clearance and 2D canopies')
     race_hud(page)
     close_game(page, 'kurye-yarisi')
     assert not errors, errors
