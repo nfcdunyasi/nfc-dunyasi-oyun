@@ -6108,6 +6108,134 @@ class Game {
     return [na, nb];
   }
 
+  // Çantanın dört yüzü aynı dokuya ve motorun yatış matrisine bağlı.
+  // Kenar boşlukları, küçültme sırasında komşu desenlerin karışmasını önler.
+  bagSkin() {
+    let bag = this.bag;
+    if (!bag) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512; canvas.height = 256;
+      bag = this.bag = { canvas, rear: [8, 26, 240, 202], side: [264, 8, 240, 112], lid: [324, 132, 120, 114] };
+      if (this.X) {
+        const mb = new MB('tex');
+        const panel = ([u, v, w, h], a, b, c, d) => mb.tquad(a, b, c, d,
+          u / canvas.width, v / canvas.height, (u+w) / canvas.width, (v+h) / canvas.height, [0, 1.08, 0.68]);
+        panel(bag.rear, [-.202,.897,.914], [.202,.897,.914], [.202,1.237,.914], [-.202,1.237,.914]);
+        for (const s of [-1, 1]) {
+          const x = s * .243, left = .68 + s * .19, right = .68 - s * .19;
+          panel(bag.side, [x,1.043,left], [x,1.043,right], [x,1.22,right], [x,1.22,left]);
+        }
+        panel(bag.lid, [-.211,1.303,.88], [.211,1.303,.88], [.211,1.303,.48], [-.211,1.303,.48]);
+        bag.mesh = mb.build(this.X);
+      } else if (this.brand.logo) {
+        bag.source = new Image();
+        bag.source.crossOrigin = 'anonymous';
+        bag.source.src = this.brand.logo;
+      }
+    }
+    // WebGL'de mevcut yüklemeyi paylaş. Logo gelene kadar işletme adı kalır.
+    const src = this.res?.img || bag.source;
+    const image = src?.complete && src.naturalWidth && src.naturalHeight ? src : null;
+    if (bag.image !== image) {
+      // İzin vermeyen harici bir logo WebGL doku yüklemesini kesmesin.
+      const url = image?.currentSrc;
+      const readable = !url || image.crossOrigin || url.startsWith('data:') || new URL(url).origin === location.origin;
+      this.paintBag(bag, readable ? image : null);
+      if (this.X) {
+        if (bag.texture) updateTexture(this.X, bag.texture, bag.canvas);
+        else bag.texture = makeTexture(this.X, bag.canvas);
+      }
+      bag.image = image;
+    }
+    return bag;
+  }
+
+  paintBag(bag, image) {
+    const g = bag.canvas.getContext('2d'), brand = this.brand;
+    const name = String(brand.name || '').trim().replace(/\s+/g, ' ') || 'NFC DÜNYASI';
+    const dark = '#161b2c', silver = '#edf4fa';
+    const [r, green, b] = hexRGB(brand.boxHex).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+    const ink = r*.2126 + green*.7152 + b*.0722 > .21 ? dark : '#ffffff';
+    const rect = (x, y, w, h, color) => { g.fillStyle = color; g.fillRect(x, y, w, h); };
+    const label = (text, x, y, width, size, color) => {
+      fitText(g, text, width, size, 900);
+      g.fillStyle = color;
+      g.fillText(text, x, y, width);
+    };
+    const seam = (x, y, w, h) => {
+      g.setLineDash([4, 3]);
+      g.strokeStyle = '#ffffff82';
+      g.strokeRect(x + .5, y + .5, w, h);
+      g.setLineDash([]);
+    };
+    const arrows = (x, y, size) => {
+      g.save();
+      g.translate(x, y); g.scale(size, size);
+      g.lineWidth = 4; g.strokeStyle = silver;
+      for (const k of [0, 9, 18]) {
+        g.beginPath(); g.moveTo(k, -6); g.lineTo(k + 6, 0); g.lineTo(k, 6); g.stroke();
+      }
+      g.restore();
+    };
+    g.save();
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    rect(0, 0, 512, 256, brand.boxHex);
+    g.save(); g.translate(bag.rear[0], bag.rear[1]);
+    // İki taşıma kayışı, dikişler, reflektörler ve kilit.
+    for (const x of [0, 223]) {
+      rect(x, 0, 17, 202, dark);
+      seam(x + 3, 3, 10, 196);
+      rect(x, 123, 17, 33, silver);
+      rect(x, 161, 17, 7, silver);
+    }
+    rect(0, 0, 240, 7, dark);
+    rect(0, 176, 240, 26, dark);
+    arrows(25, 189, 1);
+    g.save(); g.translate(240, 0); g.scale(-1, 1); arrows(25, 189, 1); g.restore();
+    rect(97, 176, 46, 26, '#5a687c');
+    rect(103, 176, 34, 20, '#090d15');
+    rect(110, 178, 20, 10, brand.accentHex);
+
+    if (image) {
+      const round = brand.round && Math.abs(image.naturalWidth / image.naturalHeight - 1) < .05;
+      if (round) {
+        g.fillStyle = '#ffffff'; g.beginPath(); g.arc(120, 91, 81, 0, 2*Math.PI); g.fill();
+      }
+      const scale = Math.min((round ? 154 : 194) / image.naturalWidth, 154 / image.naturalHeight);
+      const w = image.naturalWidth * scale, h = image.naturalHeight * scale;
+      g.drawImage(image, 120 - w/2, 91 - h/2, w, h);
+    } else {
+      // Sözcükleri bölmeden ortadaki boşluğa en yakın yerden satır atla.
+      const mid = Math.floor(name.length / 2);
+      const before = name.lastIndexOf(' ', mid), after = name.indexOf(' ', mid);
+      const split = before < 0 || (after >= 0 && after - mid < mid - before) ? after : before;
+      if (split < 0) label(name, 120, 91, 188, 82, ink);
+      else {
+        label(name.slice(0, split), 120, 61, 188, 84, ink);
+        label(name.slice(split + 1), 120, 134, 188, 52, ink);
+      }
+    }
+    g.restore();
+
+    // Yan etiket iki tarafta da düz okunur. Koldaki şeritler kapağa devam eder.
+    g.save(); g.translate(bag.side[0], bag.side[1]);
+    rect(0, 17, 240, 78, dark);
+    seam(4, 21, 231, 69);
+    arrows(17, 56, 1.35);
+    label(name, 139, 56, 164, 38, '#ffffff');
+    g.restore();
+    g.translate(bag.lid[0], bag.lid[1]);
+    rect(0, 0, 120, 114, '#00000042');
+    for (const x of [0, 108]) {
+      rect(x, 0, 12, 114, dark);
+      seam(x + 2, 2, 7, 110);
+      rect(x, 83, 12, 16, silver);
+    }
+    rect(30, 33, 60, 44, '#10142185');
+    arrows(48, 92, 1);
+    g.restore();
+  }
+
   // Kask ve mont yamaları milimetre cinsinden. Her satır, renk şeritlerini
   // kesen bir profil. İki taraf da motorla aynı yerel eksende çizilir.
   addRiderGear(mb, side) {
@@ -6689,9 +6817,10 @@ class Game {
       const ch = Wd.chunks.get(i);
       if (ch?.tex) drawMesh(X, ch.tex, IDENT);
     }
-    gl.bindTexture(gl.TEXTURE_2D, this.res.logo);
+    const bag = this.bagSkin();
+    gl.bindTexture(gl.TEXTURE_2D, bag.texture);
     gl.uniform1f(X.tex.u.uSelf, 0.25 + tod.night * 0.5);
-    scoots.forEach((s) => drawMesh(X, this.res.decal, s.m));
+    scoots.forEach((s) => drawMesh(X, bag.mesh, s.m));
     // ---- saydam ----
     gl.enable(gl.BLEND);
     gl.depthMask(false);
@@ -6773,9 +6902,10 @@ class Game {
     g.fillStyle = '#e0faff'; g.fill(v.lamp);
     g.fillStyle = ink;
     g.fillRect(-9, 4, 18, 10);
+    const bag = this.bagSkin();
     g.fillStyle = this.brand.boxHex;
-    g.fillRect(-7, 6, 14, 6);
-    g.fillStyle = '#ffffffa6'; g.fillRect(-6, 6, 12, 1);
+    g.fillRect(-8, 5, 16, 8);
+    g.drawImage(bag.canvas, ...bag.rear, -5, 5, 10, 8);
     g.lineWidth = 6; g.stroke(v.sleeves);
     g.lineWidth = 4; g.strokeStyle = this.brand.boxHex; g.stroke(v.sleeves);
     for (const side of [-1, 1]) {
@@ -7044,7 +7174,7 @@ class Game {
 
   restore() {
     try {
-      this.bikeKit = null;
+      this.bikeKit = this.bag = null;
       this.X = makeGL(this.el.cv);
       this.res = new Res(this.X, this.brand).kurye();
       this.lost = false;
@@ -7065,6 +7195,10 @@ class Game {
     window.removeEventListener('keydown', this.onKey);
     try {
       if (this.X && !this.X.gl.isContextLost()) {
+        if (this.bag) {
+          freeMesh(this.X, this.bag.mesh);
+          this.X.gl.deleteTexture(this.bag.texture);
+        }
         if (this.bikeKit) Object.values(this.bikeKit).forEach((m) => freeMesh(this.X, m));
         this.world?.dispose?.();
         this.res?.dispose();

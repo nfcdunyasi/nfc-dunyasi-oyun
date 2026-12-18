@@ -236,6 +236,8 @@ def run(browser):
     assert page.evaluate(Path(__file__).with_name('rider.js').read_text()) == 12
     print('OK camera, 8 viewports, motorcycles, lights and lane changes at both motion preferences')
     print('OK helmet, jacket, 12 rider colors, both turns and straight')
+    logos = page.evaluate(Path(__file__).with_name('bag.js').read_text())
+    print('OK delivery bag, fallback names, delayed image and', logos, 'logos')
     race_hud(page)
     close_game(page, 'kurye-yarisi')
     assert not errors, errors
