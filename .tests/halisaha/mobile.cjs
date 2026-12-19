@@ -8,13 +8,15 @@ const { join } = require("node:path");
 const src = readFileSync(join(__dirname, "../../oyun/js/games/haliSaha.js"), "utf8");
 const part = (a, b) => src.slice(src.indexOf(a), src.indexOf(b, src.indexOf(a)));
 const Game = Function("window", "clamp", "lerp", [
+  "const requestAnimationFrame = () => 0, document = { hidden:false }, autoRes = () => {};",
+  part("const TAU =", "\n"), part("const angLerp =", "\n"), part("const sst =", "\n"),
   part("// ==HS==", "// ==/HS=="),
   "const { HX, HZ } = HS;",
   part("const LINK_TIMEOUT =", "class Game {"),
   part("class Game {", "function rotMul("),
   part("Object.assign(Game.prototype, {", "const ONE_M ="),
   "return Game;"
-].join("\n"))({}, (x, min, max) => Math.min(max, Math.max(min, x)), (a, b, t) => a + (b - a) * t);
+].join("\n"))({__hsNoDraw:true}, (x, min, max) => Math.min(max, Math.max(min, x)), (a, b, t) => a + (b - a) * t);
 
 function field() {
   const ring = { setAttribute() {} };
@@ -242,4 +244,61 @@ test("Kamera sınırında kolu veya ayağı görünen futbolcu çizimde kalır",
     }
   }
   assert.equal(skipped,2400);
+});
+
+function runPitch(fps, own = false, stopAt = Infinity) {
+  const g = onlineField(), skip = () => {};
+  Object.assign(g, {
+    lastT: 0, time: 0, sendT: 0, rpOn: false, lastStateAt: performance.now(),
+    emo: { frame: skip }, inputVec: () => [1,0], assistMove: skip, activeSeg: skip,
+    stepContact: skip, stepCam: skip, stepAvs: skip, stepRef: skip, stepFx: skip,
+    stepFans: skip, stepRain: skip, crowdMood: skip, recFrame: skip, stepReplay: () => false,
+    labels: skip, hud: skip
+  });
+  Object.assign(g.me, { x:-9, z:0, f:0, vx:0, vz:0, ctl:1, stam:1, trip:0, noTouch:0 });
+  Object.assign(g.ents[1], { rx:stopAt, rz:0, kp:false });
+  g.seg.own = own ? 0 : 1;
+  for (let i=1; i<=2*fps; i++) g.frame(i*1000/fps);
+  assert.ok(!g.errLogged);
+  return g;
+}
+
+test("10–60 FPS arasında iki saniyelik deparın mesafesi ve dayanıklılık kaybı aynı kalır", () => {
+  for (const own of [false, true]) {
+    const ref = runPitch(60, own);
+    for (const fps of [10, 12, 15, 20, 24, 30, 45]) {
+      const g = runPitch(fps, own);
+      assert.ok(Math.abs(g.me.x - ref.me.x) < 0.03, fps + " FPS");
+      assert.ok(Math.abs(g.me.stam - ref.me.stam) < 0.006);
+      assert.ok(g.sent.length <= fps * 2 && g.sent.length >= 19);
+    }
+  }
+});
+
+test("Yavaş karede savunmacının içinden geçilmez, sekme dönüşünde ileri sıçranmaz", () => {
+  for (const fps of [10, 15, 30, 60]) {
+    const duel = runPitch(fps, true, -4);
+    assert.ok(duel.me.x < -4.6 && duel.me.x > -5.1);
+    const g = runPitch(fps);
+    const x = g.me.x;
+    g.frame(5200);
+    assert.ok(g.me.x - x < 0.2);
+  }
+});
+
+test("100 ms geçen karede birikmiş şut ve pas tek kez uygulanır", () => {
+  for (const kind of ["shot", "pass"]) {
+    const g = runPitch(10, true);
+    const actions = [];
+    g.doShot = () => actions.push("shot");
+    g.doPass = () => actions.push("pass");
+    g.sent.length = 0;
+    g.me.wind = { kind, p: 0.6, at: g.srvNow() - 40 };
+    g.frame(2100);
+    assert.equal(g.sent.length, 1);
+    g.frame(2200);
+    assert.deepEqual(actions, [kind]);
+    assert.equal(g.me.wind, null);
+    assert.ok(!g.errLogged);
+  }
 });

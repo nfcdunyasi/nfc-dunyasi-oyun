@@ -744,7 +744,62 @@ function lightMastModel(mb, x, z, glow) {
   mb.pop();
 }
 // çevre: asfalt, kaldırım, kulüp binası, ağaçlar, uzak apartmanlar, banklar
-function envModel(mb, mbT, seed) {
+// Sabit, aydınlatılan nesneler aynı WebGL tamponunda kalır. Dünya konumundaki
+// köşelerden her grubun sınırlarını sadece saha oluşturulurken hesapla.
+function staticMesh(X, fill) {
+  const mb = new MB(), parts = [];
+  let start = 0;
+  function split() {
+    const d = mb.d, end = d.length;
+    if (end === start) return;
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    // MB lit düzeni her köşe için konum, normal ve renk içerir.
+    for (let i = start; i < end; i += 10) {
+      for (let k = 0; k < 3; k++) {
+        lo[k] = Math.min(lo[k], d[i + k]);
+        hi[k] = Math.max(hi[k], d[i + k]);
+      }
+    }
+    parts.push({ lo, hi, first: start / 10, end: end / 10 });
+    start = end;
+  }
+  fill(mb, split);
+  split();
+  const mesh = mb.build(X);
+  mesh.parts = parts;
+  mesh.range = { b: mesh.b, kind: mesh.kind, o: 0, n: 0 };
+  return mesh;
+}
+
+function boxInFrame({ lo, hi }, m) {
+  // ±x + w ve ±y + w düzlemleri. Kutunun en içteki köşesi bile dışarıdaysa ele.
+  for (let axis = 0; axis < 2; axis++) {
+    for (let s = -1; s <= 1; s += 2) {
+      const x = m[3] + s * m[axis], y = m[7] + s * m[4 + axis], z = m[11] + s * m[8 + axis];
+      const w = m[15] + s * m[12 + axis];
+      if (w + x * (x < 0 ? lo : hi)[0] + y * (y < 0 ? lo : hi)[1] + z * (z < 0 ? lo : hi)[2] < -0.01) return false;
+    }
+  }
+  return true;
+}
+
+function drawStatic(X, mesh, vp, glow = 1) {
+  // Ardışık görünür grupları tek çağrıda gönder. Gölge çizimi tam ağı kullanır.
+  const range = mesh.range;
+  range.n = 0;
+  for (const part of mesh.parts) {
+    if (boxInFrame(part, vp)) {
+      if (!range.n) range.o = part.first;
+      range.n = part.end - range.o;
+    } else if (range.n) {
+      drawMesh(X, range, ONE_M, ONE, 1, glow);
+      range.n = 0;
+    }
+  }
+  if (range.n) drawMesh(X, range, ONE_M, ONE, 1, glow);
+}
+
+function envModel(mb, mbT, seed, split) {
   const R = KY_R(seed);
   const asph = C('#2c3038'), curb = C('#8e96a1'), pave = C('#4a4f58');
   const up = [0, 1, 0];
@@ -755,6 +810,7 @@ function envModel(mb, mbT, seed) {
     const [x0, z0, nx0, nz0] = P[i], [x1, z1, nx1, nz1] = P[i + 1];
     mb.quadN([x0, 0.01, z0], [x1, 0.01, z1], [x1 - nx1 * 2.6, 0.01, z1 - nz1 * 2.6], [x0 - nx0 * 2.6, 0.01, z0 - nz0 * 2.6], up, up, up, up, pave);
   }
+  split();
   // Kale arkasındaki camlı kulüp katı, oyuncu tüneli ve kafese asılı skor ekranı.
   const steel = C('#243249', -0.25), dark = C('#0e192b'), led = C('#cdf8ff', 0.85);
   for (const s of [-1, 1]) {
@@ -778,6 +834,7 @@ function envModel(mb, mbT, seed) {
     mb.box(x - 0.13, 3.98, -3.88, x + 0.13, 6.10, 3.88, dark);
     const face = x - s * 0.17;
     mbT.tquad([face, 4.1, -s * 3.76], [face, 4.1, s * 3.76], [face, 5.98, s * 3.76], [face, 5.98, -s * 3.76], 0, 0, 1, 1, [x, 4, 0]);
+    split();
   }
   // uzak apartmanlar (ışıklı pencereler)
   for (let i = 0; i < 46; i++) {
@@ -795,6 +852,7 @@ function envModel(mb, mbT, seed) {
       mb.quad([wx - 0.55, wy, -dd / 2 - 0.03], [wx + 0.55, wy, -dd / 2 - 0.03], [wx + 0.55, wy + 1.3, -dd / 2 - 0.03], [wx - 0.55, wy + 1.3, -dd / 2 - 0.03], wc, [wx, wy, 0]);
     }
     mb.pop();
+    split();
   }
   // ağaçlar
   for (let i = 0; i < 30; i++) {
@@ -804,6 +862,7 @@ function envModel(mb, mbT, seed) {
     const h = 4 + R() * 3, gc = ['#24552e', '#2c6236', '#1f4a2a'][i % 3];
     mb.cyl(x, 0, z, 0.22, h * 0.45, 0.16, 7, C('#4a3426'));
     mb.sphereS(x, h * 0.62, z, h * 0.32, h * 0.38, h * 0.32, C(gc), 10, 7);
+    split();
   }
   // yedek kulübesi bankları (uzun kenarların dışında)
   for (const s of [-1, 1]) {
@@ -1951,9 +2010,12 @@ function frontZ(G, S) {
   };
 }
 // o: { skin, hairS, hairC, kit: { hex, trim, short, shortT, sock, sockT }, keeper, glove, boot: [ana, şerit], q, casual }
-function athGeo(o) {
+function athGeo(o, far = false) {
   const mb = new SkinMB();
-  const q = o.q || 1, ST = q >= 1 ? 32 : 24, SL = q >= 1 ? 16 : 12;
+  const q = o.q || 1, ST = far ? 12 : q >= 1 ? 32 : 24, SL = far ? 8 : q >= 1 ? 16 : 12;
+  // Uzakta yalnız silueti, eklem ağırlıklarını ve renk sınırlarını belirleyen halkalar.
+  // Gövdenin UV dikişi, kramponun tabanı ve eldivenin ucu iki modelde de aynı yerde.
+  const profile = (rings, indices) => far ? indices.map(i => rings[i]) : rings;
   const K = C(o.skin, -2.06), K2 = rgba(mixh(o.skin, '#5a3020', 0.14), -2.03), KW = [1, 1, 1, -2.06], KTIP = rgba(mixh(o.skin, '#d0605a', 0.08), -2.1);
   const kit = o.kit, keeper = !!o.keeper;
   const WT = [1, 1, 1, -0.03];
@@ -1969,13 +2031,13 @@ function athGeo(o) {
     [1.415, 0.19, 0.11, 0.1, 0.86, -0.004], [1.45, 0.176, 0.096, 0.09, 0.9, -0.008], [1.478, 0.143, 0.08, 0.079, 0.95, -0.012], [1.5, 0.099, 0.07, 0.07, 1, -0.015],
     [1.515, 0.075, 0.064, 0.069, 1, -0.016], [1.526, 0.069, 0.061, 0.068, 1, -0.016]].map(([y, ax, af, ab, e, cz]) => ({ y, cx: 0, cz, ax, af, ab, e }));
   const yT = 1.526, yB = 0.93;
-  const tl = loftY(TOR, ST, (i, k, p, r) => ({ c: WT, uv: UVW, b: r.y < 1.07 ? [BN.pel, BN.spi, sst(0.95, 1.09, r.y)] : [BN.spi, BN.che, sst(1.1, 1.34, r.y)] }));
-  tl.G.forEach((row, i) => { const us = arcU(row.map((qq) => qq.p), ST); row.forEach((qq, k) => { qq.uv = [us[k], ((yT - TOR[i].y) / (yT - yB)) * 0.5]; }); });
+  const tl = loftY(profile(TOR, [0, 2, 4, 6, 8, 10, 12, 13]), ST, (i, k, p, r) => ({ c: WT, uv: UVW, b: r.y < 1.07 ? [BN.pel, BN.spi, sst(0.95, 1.09, r.y)] : [BN.spi, BN.che, sst(1.1, 1.34, r.y)] }));
+  tl.G.forEach((row, i) => { const us = arcU(row.map((qq) => qq.p), ST); row.forEach((qq, k) => { qq.uv = [us[k], ((yT - qq.p[1]) / (yT - yB)) * 0.5]; }); });
   mb.grid(tl.G, tl.cen);
   // şort gövdesi (kalça)
   const SHR = [[1.06, 0.134, 0.087, 0.09, 0.95, 0], [1.02, 0.145, 0.094, 0.1, 0.95, -0.002], [0.97, 0.157, 0.1, 0.11, 0.92, -0.004], [0.925, 0.152, 0.088, 0.104, 0.92, -0.006],
     [0.9, 0.11, 0.062, 0.075, 0.95, -0.006], [0.89, 0.05, 0.028, 0.034, 1, -0.006], [0.888, 0, 0, 0, 1, -0.006]].map(([y, ax, af, ab, e, cz]) => ({ y, cx: 0, cz, ax, af, ab, e }));
-  const sh = loftY(SHR, 24, (i, k, p, r) => ({ c: Math.abs(p[0]) > r.ax * 0.95 && r.y < 1.05 && r.y > 0.84 ? SHT : SH, uv: UVW, b: r.y > 0.95 ? [BN.pel, BN.spi, sst(0.95, 1.09, r.y)] : b1(BN.pel) }));
+  const sh = loftY(profile(SHR, [0, 2, 3, 4, 6]), far ? 8 : 24, (i, k, p, r) => ({ c: Math.abs(p[0]) > r.ax * 0.95 && r.y < 1.05 && r.y > 0.84 ? SHT : SH, uv: UVW, b: r.y > 0.95 ? [BN.pel, BN.spi, sst(0.95, 1.09, r.y)] : b1(BN.pel) }));
   mb.grid(sh.G, sh.cen);
   // bacaklar: şort paçası (şeritli), ten, diz, tozluk (üst bant), tekmelik çıkıntısı, bilek
   const LEG = [[0.99, 0.078, 1, 1.05, -0.006, 'S'], [0.95, 0.096, 1, 1.05, -0.006, 'S'], [0.88, 0.108, 1, 1.03, -0.005, 'S'], [0.8, 0.111, 1, 1.01, -0.003, 'S'], [0.738, 0.113, 1, 1, -0.002, 'S'],
@@ -1986,7 +2048,7 @@ function athGeo(o) {
   const LC = o.casual ? { S: SH, Q: SH, K: SH, T: SH, O: SH } : { S: SH, Q: SHT, K, T: SOT, O: SO };
   for (let j = 0; j < 2; j++) {
     const s = j ? 1 : -1;
-    const rings = LEG.map(([y, r, ff, fb, dz, cc]) => ({ y, cx: s * (y > 0.72 ? 0.092 + 0.012 * sst(0.99, 0.74, y) : 0.095), cz: dz, ax: r, af: r * ff, ab: r * fb, e: 1, cc }));
+    const rings = profile(LEG, [0, 2, 4, 5, 6, 8, 10, 12, 14, 15, 16, 17, 18, 20, 22, 24]).map(([y, r, ff, fb, dz, cc]) => ({ y, cx: s * (y > 0.72 ? 0.092 + 0.012 * sst(0.99, 0.74, y) : 0.095), cz: dz, ax: r, af: r * ff, ab: r * fb, e: 1, cc }));
     const lg = loftY(rings, SL, (i, k, p, r) => {
       const y = r.y;
       const b = y > 0.86 ? [BN.pel, BN.th[j], sst(0.995, 0.84, y)] : y > 0.6 ? b1(BN.th[j]) : y >= 0.46 ? [BN.th[j], BN.sh[j], sst(0.6, 0.47, y)] : y > 0.11 ? b1(BN.sh[j]) : [BN.sh[j], BN.ft[j], sst(0.11, 0.05, y)];
@@ -1997,7 +2059,7 @@ function athGeo(o) {
     const BOOT = [[-0.072, 0.05, 0, 0, 0], [-0.066, 0.052, 0.024, 0.04, 0.04], [-0.052, 0.058, 0.04, 0.06, 0.052], [-0.025, 0.062, 0.046, 0.068, 0.058], [0.01, 0.05, 0.049, 0.046, 0.046],
       [0.055, 0.042, 0.052, 0.034, 0.038], [0.1, 0.038, 0.051, 0.03, 0.034], [0.145, 0.034, 0.046, 0.026, 0.031], [0.18, 0.032, 0.038, 0.022, 0.029], [0.203, 0.031, 0.026, 0.016, 0.027], [0.214, 0.031, 0, 0, 0]]
       .map(([z, cy, ax, au, ad]) => ({ z: z - 0.012, cy, cx: s * 0.095, ax, au, ad, e: 0.85 }));
-    const bt = loftZ(BOOT, SL, (i, k, p, r, cu, su) => {
+    const bt = loftZ(profile(BOOT, [0, 2, 3, 5, 7, 8, 10]), SL, (i, k, p, r, cu, su) => {
       let c = BO;
       if (su < -0.62) c = SOLE;
       else if (cu * s > 0.55 && su > -0.4 && su < 0.55 && r.z > -0.03 && r.z < 0.12) c = BOT;
@@ -2013,7 +2075,7 @@ function athGeo(o) {
   const AC = { J, R: JT, K };
   for (let j = 0; j < 2; j++) {
     const s = j ? 1 : -1;
-    const rings = ARM.map(([y, r, dx, cc]) => {
+    const rings = profile(ARM, [0, 2, 4, 6, 7, 8, 10, 12, 13, 14, 17, 18]).map(([y, r, dx, cc]) => {
       let col = cc, rr = r;
       if (keeper && y < 1.3) { col = y < 0.945 && y > 0.925 ? 'R' : 'J'; rr = r + 0.006; }
       return { y, cx: s * (0.185 + dx), cz: -0.015 + (y < 1.25 ? 0.003 : 0), ax: rr * 0.93, af: rr, ab: rr * 1.02, e: 1, cc: col };
@@ -2030,18 +2092,18 @@ function athGeo(o) {
       [0.785, 0.018, 0.04, 0.033, -0.009], [0.76, 0.015, 0.033, 0.027, -0.013], [0.744, 0.009, 0.018, 0.015, -0.016], [0.738, 0, 0, 0, -0.017]];
     const hc = keeper ? GL : K;
     const hr = HAND.map(([y, ax, af, ab, dx]) => ({ y: 0.912 - (0.912 - y) * gs, cx: s * (0.185 + dx * gs), cz: -0.012, ax: ax * gs, af: af * gs, ab: ab * gs, e: 0.9 }));
-    const hn = loftY(hr, 12, (i, k, p, r) => ({ c: keeper && i <= 1 ? GLT : hc, uv: UVW, b: i === 0 ? [BN.fa[j], BN.hd[j], 0.6] : b1(BN.hd[j]) }));
+    const hn = loftY(profile(hr, [0, 1, 3, 5, 7]), far ? 6 : 12, (i, k, p, r) => ({ c: keeper && i <= 1 ? GLT : hc, uv: UVW, b: i === 0 ? [BN.fa[j], BN.hd[j], 0.6] : b1(BN.hd[j]) }));
     mb.grid(hn.G, hn.cen);
-    ellip(mb, [s * (0.185 - 0.007 * gs), 0.868 - 0.01 * (gs - 1), -0.012 + 0.03 * gs], [0.011 * gs, 0.027 * gs, 0.012 * gs], [0, -0.5, s * 0.3], hc, b1(BN.hd[j]), 8, 6);
+    if (!far) ellip(mb, [s * (0.185 - 0.007 * gs), 0.868 - 0.01 * (gs - 1), -0.012 + 0.03 * gs], [0.011 * gs, 0.027 * gs, 0.012 * gs], [0, -0.5, s * 0.3], hc, b1(BN.hd[j]), 8, 6);
   }
   // boyun: biraz kalın, arkası enseye doğru dolgun
   const NECK = [[1.455, 0.063, -0.021], [1.49, 0.061, -0.02], [1.53, 0.0585, -0.017], [1.57, 0.057, -0.013], [1.605, 0.056, -0.009], [1.632, 0.052, -0.005]]
     .map(([y, r, cz]) => ({ y, cx: 0, cz, ax: r, af: r * 0.9, ab: r * 1.07, e: 1 }));
-  const nk = loftY(NECK, SL, (i, k, p, r) => ({ c: K, uv: UVW, b: [BN.che, BN.head, sst(1.49, 1.6, r.y)] }));
+  const nk = loftY(profile(NECK, [0, 2, 5]), SL, (i, k, p, r) => ({ c: K, uv: UVW, b: [BN.che, BN.head, sst(1.49, 1.6, r.y)] }));
   mb.grid(nk.G, nk.cen);
   // baş: profil tablosu sık halkalara yeniden örneklenir, yüz hatları yer değiştirmeyle yontulur (çene, elmacık, kaş, dudak)
-  const HST = q >= 1 ? 48 : 32;
-  const HR = headRings(q >= 1 ? 30 : 17);
+  const HST = far ? 12 : q >= 1 ? 48 : 32;
+  const HR = headRings(far ? 9 : q >= 1 ? 30 : 17);
   const hd = loftY(HR, HST, () => ({ c: K, uv: UVW, b: b1(BN.head) }));
   sculptHead(hd.G, hd.cen, HST);
   const HN = gridN(hd.G, hd.cen);
@@ -2052,15 +2114,17 @@ function athGeo(o) {
     const u = clamp(0.5 + qq.p[0] / 0.155, 0, 1), v = clamp((1.752 - qq.p[1]) / 0.2, 0, 1);
     return [(u * 64) / 256, (136 + v * 64) / 256];
   });
-  // kulaklar
-  for (let j = 0; j < 2; j++) { const s = j ? 1 : -1; ellip(mb, [s * 0.0785, 1.662, -0.008], [0.012, 0.03, 0.019], [s * -0.22, 0.18, 0], K2, b1(BN.head), 10, 7); }
-  // burun: ayrı loft (köprü → uç → kanatlar), yüzün önüne gömülü; alt yüzü (burun delikleri) koyu
-  const fz = frontZ(hd.G, HST);
-  const NOSE = [[1.702, 0.0055, 0.0015], [1.688, 0.006, 0.0045], [1.668, 0.0068, 0.008], [1.65, 0.0082, 0.0113], [1.637, 0.0104, 0.0138], [1.6275, 0.0138, 0.0132], [1.62, 0.0134, 0.0096], [1.6155, 0.0082, 0.004], [1.6135, 0, 0]]
-    .map(([y, ax, af]) => ({ y, cx: 0, cz: fz(y) - 0.0035, ax, af: af + 0.0035, ab: 0.006, e: 1.08 }));
-  const KN = rgba(mixh(o.skin, '#3a1a10', 0.42), -2.04);
-  const ns = loftY(NOSE, 16, (i, k) => { const th = Math.PI - (TAU * k) / 16, cu = Math.abs(Math.cos(th)), su = Math.sin(th); return { c: i >= 7 && su > 0 && cu > 0.2 && cu < 0.85 ? KN : i <= 1 ? K : KTIP, uv: UVW, b: b1(BN.head) }; });
-  mb.grid(ns.G, ns.cen);
+  if (!far) {
+    // kulaklar
+    for (let j = 0; j < 2; j++) { const s = j ? 1 : -1; ellip(mb, [s * 0.0785, 1.662, -0.008], [0.012, 0.03, 0.019], [s * -0.22, 0.18, 0], K2, b1(BN.head), 10, 7); }
+    // burun: ayrı loft (köprü → uç → kanatlar), yüzün önüne gömülü; alt yüzü (burun delikleri) koyu
+    const fz = frontZ(hd.G, HST);
+    const NOSE = [[1.702, 0.0055, 0.0015], [1.688, 0.006, 0.0045], [1.668, 0.0068, 0.008], [1.65, 0.0082, 0.0113], [1.637, 0.0104, 0.0138], [1.6275, 0.0138, 0.0132], [1.62, 0.0134, 0.0096], [1.6155, 0.0082, 0.004], [1.6135, 0, 0]]
+      .map(([y, ax, af]) => ({ y, cx: 0, cz: fz(y) - 0.0035, ax, af: af + 0.0035, ab: 0.006, e: 1.08 }));
+    const KN = rgba(mixh(o.skin, '#3a1a10', 0.42), -2.04);
+    const ns = loftY(NOSE, 16, (i, k) => { const th = Math.PI - (TAU * k) / 16, cu = Math.abs(Math.cos(th)), su = Math.sin(th); return { c: i >= 7 && su > 0 && cu > 0.2 && cu < 0.85 ? KN : i <= 1 ? K : KTIP, uv: UVW, b: b1(BN.head) }; });
+    mb.grid(ns.G, ns.cen);
+  }
   // saç: baş yüzeyinin dışa kaydırılmış kabuğu; saç çizgisinde derinin altına dalar (temiz sınır). Doku: tel tel (saç bölgesi)
   const hs = HAIR_MAP[o.hairS] || 'short';
   const nz = (i, k) => { const s = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return s - Math.floor(s); };
@@ -2081,11 +2145,11 @@ function athGeo(o) {
     return { p: [qq.p[0] + n[0] * off, qq.p[1] + n[1] * off, qq.p[2] + n[2] * off], c: hc, uv: [(122 + (k / HST) * 112) / 256, (134 + clamp((1.805 - y) / 0.25, 0, 1) * 100) / 256], b: b1(BN.head), m };
   }));
   mb.grid(HG, hd.cen, (i, k) => HG[i][k].m > 0.01 || HG[i][k + 1].m > 0.01 || HG[i + 1][k].m > 0.01 || HG[i + 1][k + 1].m > 0.01);
-  if (hs === 'bun') { ellip(mb, [0, 1.772, -0.083], [0.034, 0.03, 0.032], [0, 0.4, 0], HA, b1(BN.head), 12, 8); }
+  if (hs === 'bun') { ellip(mb, [0, 1.772, -0.083], [0.034, 0.03, 0.032], [0, 0.4, 0], HA, b1(BN.head), far ? 6 : 12, far ? 4 : 8); }
   if (hs === 'long') {
     const PT = [[1.742, 0.0, -0.096, 0.012], [1.735, 0.02, -0.103, 0.024], [1.7, 0.022, -0.112, 0.024], [1.64, 0.02, -0.12, 0.021], [1.58, 0.017, -0.122, 0.017], [1.53, 0.012, -0.118, 0.012], [1.505, 0.0, -0.112, 0.004]]
       .map(([y, r, cz]) => ({ y, cx: 0, cz, ax: r, af: r * 0.9, ab: r * 0.9, e: 1 }));
-    const pt = loftY(PT, 10, () => ({ c: HA, uv: UVW, b: b1(BN.head) }));
+    const pt = loftY(PT, far ? 6 : 10, () => ({ c: HA, uv: UVW, b: b1(BN.head) }));
     mb.grid(pt.G, pt.cen);
   }
   return mb;
@@ -2302,19 +2366,32 @@ class AthR {
     const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 4, 4);
     return (this.wt = makeTexture(this.X, cv));
   }
-  make(geo, cv) {
+  make(model, cv) {
+    // Forma dokusu ve iskelet ortak. Her ayrıntı düzeyini ilk ihtiyaçta bir kez yükle.
+    return { model, tex: cv ? makeTexture(this.X, cv) : null, near: null, far: null, small: false };
+  }
+  mesh(actor, a) {
+    const p = a.W[0], m = this.vp;
+    const depth = m[3] * p[12] + m[7] * p[13] + m[11] * p[14] + m[15];
+    // Yaklaşırken 96, uzaklaşırken 78 çizim pikseli. Sınırda ileri geri geçme.
+    actor.small = depth <= 0 || this.playerPixels < depth * (actor.small ? 96 : 78);
+    const key = actor.small ? 'far' : 'near';
+    if (actor[key]) return actor[key];
+    const geo = athGeo(actor.model, actor.small);
     const gl = this.X.gl;
     const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(geo.v), gl.STATIC_DRAW);
     const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(geo.ix), gl.STATIC_DRAW);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
     this.X.lastBuf = null;
-    return { vb, ib, n: geo.ix.length, tex: cv ? makeTexture(this.X, cv) : null };
+    return (actor[key] = { vb, ib, n: geo.ix.length });
   }
   free(m) {
     if (!m) return;
     const gl = this.X.gl;
     if (gl.isContextLost()) return;
-    gl.deleteBuffer(m.vb); gl.deleteBuffer(m.ib);
+    for (const mesh of [m.near, m.far]) {
+      if (mesh) { gl.deleteBuffer(mesh.vb); gl.deleteBuffer(mesh.ib); }
+    }
     if (m.tex) gl.deleteTexture(m.tex);
   }
   bind(m, depth) {
@@ -2350,11 +2427,11 @@ class AthR {
     gl.uniform1i(u.uShd, 1);
     gl.activeTexture(gl.TEXTURE0); gl.uniform1i(u.uTex, 0);
   }
-  draw(m, a, tint) {
-    if (!m || !m.n) return;
+  draw(actor, a, tint) {
+    const m = this.mesh(actor, a);
     const gl = this.X.gl, u = this.P.u;
     this.bind(m, false);
-    gl.bindTexture(gl.TEXTURE_2D, m.tex || this.white());
+    gl.bindTexture(gl.TEXTURE_2D, actor.tex || this.white());
     gl.uniformMatrix4fv(u.uB, false, a.S);
     gl.uniform3fv(u.uTint, tint || ONE3);
     gl.drawElements(gl.TRIANGLES, m.n, gl.UNSIGNED_SHORT, 0);
@@ -2366,8 +2443,8 @@ class AthR {
     X.lastBuf = null; X.cur = null;
   }
   castBegin() { const X = this.X, gl = X.gl; gl.useProgram(this.D.p); gl.uniformMatrix4fv(this.D.u.uLVP, false, X.shd.VP); X.lastBuf = null; }
-  cast(m, a) {
-    if (!m || !m.n) return;
+  cast(actor, a) {
+    const m = this.mesh(actor, a);
     const gl = this.X.gl;
     this.bind(m, true);
     gl.uniformMatrix4fv(this.D.u.uB, false, a.S);
@@ -3316,6 +3393,7 @@ class Game {
       else if (e.key === 'Shift' || e.key === 'k' || e.key === 'K' || e.key === 'e' || e.key === 'E') this.secondaryUp();
     };
     this.onBlur = () => {
+      this.resetMotionClock = true;
       this.snd.syncMute();
       this.contactEvents.length = 0;
       this.keys.clear();
@@ -4408,6 +4486,37 @@ class Game {
   }
 
   /* ---------- kendi futbolcun ---------- */
+  runStep(dt, ix, iz, inMag, own, tripped, cel) {
+    const m = this.me, sub = this.view.sub;
+    // depar: joystick sonuna kadar itilince, dayanıklılık bitene dek
+    m.spr = inMag > (m.spr ? 0.85 : 0.92) && m.stam > (m.spr ? 0.04 : 0.15) && !this.charge && !m.wind && !tripped && (sub === 'live' || sub === 'ko');
+    let spd = (own ? HS.RUN_B : HS.RUN) * (this.charge ? 0.7 : 1) * (m.wind ? 0.4 : 1) * (m.spr ? (own ? 1.1 : 1.18) : 1);
+    if (sub === 'end' || (sub === 'goal' && !(cel && cel.i === this.meI))) spd *= 0.8;
+    m.stam = clamp(m.stam + (m.spr && Math.hypot(m.vx, m.vz) > 5 ? -dt / 4.2 : dt / (inMag > 0.5 ? 9 : 5)), 0, 1);
+    let wx = 0, wz = 0;
+    if (!tripped && inMag > 0.02) { const k = inMag; wx = (ix / inMag) * spd * k; wz = (iz / inMag) * spd * k; }
+    // İlk adım hızlı, tam ters yöne depar atarken önce ağırlık aktarılır.
+    const speed = Math.hypot(m.vx, m.vz);
+    const reverse = inMag > 0.1 && m.vx * wx + m.vz * wz < 0;
+    const traction = reverse ? 0.95 : 1 - sst(1.2, 6, speed) * (own ? 0.18 : 0.1);
+    HS.steer(m, wx, wz, dt, tripped ? 0.3 : traction);
+    m.x += m.vx * dt; m.z += m.vz * dt;
+    const sp = Math.hypot(m.vx, m.vz);
+    if (sp > 0.4 && !tripped && !m.wind) m.f = angLerp(m.f, Math.atan2(m.vz, m.vx), 1 - Math.exp(-(own ? 13 : 16) * dt));
+  }
+  bodyContact(own) {
+    const m = this.me;
+    // başkasının içinden geçme; önündeki rakibe doğru koşarken gövde teması hızı keser (topla adamın içinden geçilmez: çalım ya da yön değişikliği gerekir)
+    for (let i = 0; i < this.ents.length; i++) {
+      if (i === this.meI) continue;
+      const e = this.ents[i], dx = m.x - e.rx, dz = m.z - e.rz, d2 = dx * dx + dz * dz;
+      if (d2 < 0.9 && d2 > 1e-6 && e.team !== this.myTeam && !e.kp && !m.slide) {
+        const d = Math.sqrt(d2), nx = -dx / d, nz = -dz / d, vn = m.vx * nx + m.vz * nz;
+        if (vn > 0) { const k = (own ? 0.9 : 0.6) * clamp((0.95 - d) / 0.35, 0, 1); m.vx -= nx * vn * k; m.vz -= nz * vn * k; }
+      }
+      if (d2 < 0.62 && d2 > 1e-6) { const d = Math.sqrt(d2), push = (0.79 - d) * 0.5; m.x += (dx / d) * push; m.z += (dz / d) * push; }
+    }
+  }
   stepMe(dt) {
     const v = this.view, m = this.me;
     if (!this.playing() || v.drill?.result) return;
@@ -4489,38 +4598,20 @@ class Game {
       }
     }
     if (!m.slide && !m.skill) {
-      const tripped = m.trip > now;
-      // depar: joystick sonuna kadar itilince, dayanıklılık bitene dek
-      m.spr = inMag > (m.spr ? 0.85 : 0.92) && m.stam > (m.spr ? 0.04 : 0.15) && !this.charge && !m.wind && !tripped && (sub === 'live' || sub === 'ko');
-      let spd = (own ? HS.RUN_B : HS.RUN) * (this.charge ? 0.7 : 1) * (m.wind ? 0.4 : 1) * (m.spr ? (own ? 1.1 : 1.18) : 1);
-      if (sub === 'end' || (sub === 'goal' && !(cel && cel.i === this.meI))) spd *= 0.8;
-      m.stam = clamp(m.stam + (m.spr && Math.hypot(m.vx, m.vz) > 5 ? -dt / 4.2 : dt / (inMag > 0.5 ? 9 : 5)), 0, 1);
-      let wx = 0, wz = 0;
-      if (!tripped && inMag > 0.02) { const k = inMag; wx = (ix / inMag) * spd * k; wz = (iz / inMag) * spd * k; }
-      // İlk adım hızlı, tam ters yöne depar atarken önce ağırlık aktarılır.
-      const speed = Math.hypot(m.vx, m.vz);
-      const reverse = inMag > 0.1 && m.vx * wx + m.vz * wz < 0;
-      const traction = reverse ? 0.95 : 1 - sst(1.2, 6, speed) * (own ? 0.18 : 0.1);
-      HS.steer(m, wx, wz, dt, tripped ? 0.3 : traction);
-      m.x += m.vx * dt; m.z += m.vz * dt;
-      const sp = Math.hypot(m.vx, m.vz);
-      if (sp > 0.4 && !tripped && !m.wind) m.f = angLerp(m.f, Math.atan2(m.vz, m.vx), 1 - Math.exp(-(own ? 13 : 16) * dt));
+      // Geciken karede de ivmeyi ve savunmacıyla teması küçük adımlarla çöz.
+      // Şut, topa ilk dokunuş ve ağ iletileri kare başına bir kez değerlendirilir.
+      const steps = Math.max(1, Math.ceil(dt * 60 - 0.01));
+      for (let i = 0; i < steps; i++) {
+        this.runStep(dt / steps, ix, iz, inMag, own, m.trip > now, cel);
+        if (i + 1 < steps) this.bodyContact(own);
+      }
     }
     if (this.tkQ && performance.now() < this.tkQ) {
       const o = this.oppOwner();
       if (!o) this.tkQ = 0;
       else if (Math.hypot(this.ball.x - m.x, this.ball.z - m.z) < 1.75) { this.tkQ = 0; this.doTackle(); }
     }
-    // başkasının içinden geçme; önündeki rakibe doğru koşarken gövde teması hızı keser (topla adamın içinden geçilmez: çalım ya da yön değişikliği gerekir)
-    for (let i = 0; i < this.ents.length; i++) {
-      if (i === this.meI) continue;
-      const e = this.ents[i], dx = m.x - e.rx, dz = m.z - e.rz, d2 = dx * dx + dz * dz;
-      if (d2 < 0.9 && d2 > 1e-6 && e.team !== this.myTeam && !e.kp && !m.slide) {
-        const d = Math.sqrt(d2), nx = -dx / d, nz = -dz / d, vn = m.vx * nx + m.vz * nz;
-        if (vn > 0) { const k = (own ? 0.9 : 0.6) * clamp((0.95 - d) / 0.35, 0, 1); m.vx -= nx * vn * k; m.vz -= nz * vn * k; }
-      }
-      if (d2 < 0.62 && d2 > 1e-6) { const d = Math.sqrt(d2), push = (0.79 - d) * 0.5; m.x += (dx / d) * push; m.z += (dz / d) * push; }
-    }
+    this.bodyContact(own);
     // duran top: vurucu topun etrafında döner (nişan), top yerinde kalır; savunma uzak durur; penaltıda herkes yerinde
     const sp = v.sp;
     if ((sub === 'fk' || sub === 'pen') && sp) {
@@ -5114,12 +5205,19 @@ Object.assign(Game.prototype, {
     W.boardsT = null;
     { const a = new MB(), t = new MB('tex'); boardsModel(a, t); W.boardsL = a.build(X); W.boardsT = t.build(X); }
     W.fence = [-1, 0, 1].map((sd) => { const a = new MB(), n = new MB('tex'); fenceModel(a, n, sd); return { L: a.build(X), N: n.build(X), sd }; });
-    W.goalF = [mk((mb) => goalFrameModel(mb, -1)), mk((mb) => goalFrameModel(mb, 1))];
+    W.goalF = [-1, 1].map(s => staticMesh(X, mb => goalFrameModel(mb, s)));
     W.goalN = [mk((mb) => goalNetModel(mb, -1), 'tex'), mk((mb) => goalNetModel(mb, 1), 'tex')];
-    W.masts = mk((mb) => { for (const sx of [-1, 1]) for (const sz of [-1, 1]) lightMastModel(mb, sx * (HX + 3.6), sz * (HZ + 3.4), glow); });
-    { const a = new MB(), t = new MB('tex'); envModel(a, t, seed); W.env = a.build(X); W.sign = t.build(X); }
+    W.masts = staticMesh(X, (mb, split) => {
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        lightMastModel(mb, sx * (HX + 3.6), sz * (HZ + 3.4), glow);
+        split();
+      }
+    });
+    const sign = new MB('tex');
+    W.env = staticMesh(X, (mb, split) => envModel(mb, sign, seed, split));
+    W.sign = sign.build(X);
     // tribünler (iki uzun kenar; yalnız kameranın karşısındaki çizilir) + seyirciler
-    W.stand = [-1, 1].map((sd) => ({ sd, m: mk((mb) => standModel(mb, sd, seed)) }));
+    W.stand = [-1, 1].map((sd) => ({ sd, m: staticMesh(X, mb => standModel(mb, sd, seed)) }));
     {
       const gl = X.gl;
       W.crowd = [-1, 1].map((sd) => {
@@ -5168,11 +5266,11 @@ Object.assign(Game.prototype, {
         const c = Math.floor(R() * 12), st = masa().styleOf(c), team = R() < 0.5 ? 0 : 1;
         const tee = i % 3 === 0 ? TEAM[team].hex : TEE[Math.floor(R() * TEE.length)];
         const kit = { hex: tee, dark: hexOf(mixh(tee, '#000000', 0.25)), trim: tee, short: PANT[Math.floor(R() * PANT.length)], sock: '#111' };
-        const geo = athGeo({ skin: st.skin, hairS: st.hairS, hairC: st.hairC, kit, casual: true, boot: R() < 0.5 ? ['#f3f3f0', '#d8d8d4', '#e9e9e6'] : ['#1b1c21', '#f3f3f0', '#f3f3f0'], q: 0.7 });
+        const model = { skin: st.skin, hairS: st.hairS, hairC: st.hairC, kit, casual: true, boot: R() < 0.5 ? ['#f3f3f0', '#d8d8d4', '#e9e9e6'] : ['#1b1c21', '#f3f3f0', '#f3f3f0'], q: 0.7 };
         const cv = athCanvas({ kit, casual: true, team, num: 0, skin: st.skin, hairC: st.hairC, hairS: st.hairS, seed: c * 7 + i, print: R() < 0.4 ? '#ffd23f' : null });
         const a = new Ath(c * 5 + i + (s > 0 ? 40 : 0));
         const z = s * (kind === 'sit' ? HZ + 1.68 : HZ + 2.5 + R() * 0.6);
-        this.fans.push({ a, mm: this.athR.make(geo, cv), x: x + (R() - 0.5) * 0.5, z, s, kind, team });
+        this.fans.push({ a, mm: this.athR.make(model, cv), x: x + (R() - 0.5) * 0.5, z, s, kind, team });
       });
     }
   },
@@ -5228,9 +5326,9 @@ Object.assign(Game.prototype, {
     if (this.ref || !this.athR) return;
     const st = masa().styleOf(4), lowQ = !!(this.q && this.q.lv >= 4);
     const kit = { hex: '#1b1d24', dark: '#0c0d11', trim: '#f2d21b', short: '#121318', shortT: '#f2d21b', sock: '#121318', sockT: '#f2d21b' };
-    const geo = athGeo({ skin: st.skin, hairS: st.hairS, hairC: st.hairC, kit, boot: ['#15161a', '#3a3b40', '#15161a'], q: lowQ ? 0.7 : 1 });
+    const model = { skin: st.skin, hairS: st.hairS, hairC: st.hairC, kit, boot: ['#15161a', '#3a3b40', '#15161a'], q: lowQ ? 0.7 : 1 };
     const cv = athCanvas({ kit, ref: true, team: 2, num: '', name: 'HAKEM', sponsor: '', skin: st.skin, hairC: st.hairC, hairS: st.hairS, seed: 77, hi: !lowQ });
-    this.ref = { a: new Ath(991), mm: this.athR.make(geo, cv), x: -2, z: -HZ * 0.45, vx: 0, vz: 0, f: Math.PI / 2, card: 0 };
+    this.ref = { a: new Ath(991), mm: this.athR.make(model, cv), x: -2, z: -HZ * 0.45, vx: 0, vz: 0, f: Math.PI / 2, card: 0 };
   },
   stepRef(dt) {
     const v = this.view;
@@ -5289,9 +5387,9 @@ Object.assign(Game.prototype, {
     const kit0 = e.kp ? KEEPER[e.team] : TEAM[e.team];
     const st = masa().styleOf(e.c);
     const kit = Object.assign({}, kit0, { shortT: kit0.trim, sockT: kit0.trim });
-    const geo = athGeo({ skin: st.skin, hairS: st.hairS, hairC: st.hairC, kit, keeper: e.kp, glove: kit0.glove, boot: bootsOf(e.look, e.c, e.num), q: lowQ ? 0.7 : 1 });
+    const model = { skin: st.skin, hairS: st.hairS, hairC: st.hairC, kit, keeper: e.kp, glove: kit0.glove, boot: bootsOf(e.look, e.c, e.num), q: lowQ ? 0.7 : 1 };
     const cv = athCanvas({ kit, pattern: e.look >> 3, keeper: e.kp, team: e.team, num: e.num, name: String(e.n || '').replace(/\s*[\u{1F916}\u{1F9E4}]\s*$/u, ''), sponsor: (this.brand && this.brand.name) || 'NFC DÜNYASI', skin: st.skin, hairC: st.hairC, hairS: st.hairS, seed: e.c * 13 + e.num, hi: !lowQ });
-    e.mm = this.athR.make(geo, cv);
+    e.mm = this.athR.make(model, cv);
     return e.mm;
   },
   freeEnt(e) {
@@ -5850,6 +5948,9 @@ Object.assign(Game.prototype, {
     M.persp(mt.P, this.fov, asp, 0.4, 420);
     M.look(mt.V, c.ex + jx, c.ey + jy, c.ez, c.lx + jx * 0.4, c.ly + jy * 0.4, c.lz);
     M.mul(mt.VP, mt.P, mt.V);
+    // Renk ve gölge geçişinde aynı kamerayı ve gerçek çizim çözünürlüğünü kullan.
+    this.athR.vp = mt.VP;
+    this.athR.playerPixels = 1.8 * Hp * mt.P[5] * 0.5;
     const sun = norm3c(tod.sunD);
     const moon = tod.stars ? norm3c([-0.35 * c.side, 0.42, -0.85 * c.side]) : [0, -1, 0];
     const rain = this.rainy(), snow = this.snowy();
@@ -5888,16 +5989,16 @@ Object.assign(Game.prototype, {
     drawMesh(X, W.lines, ONE_M);
     gl.disable(gl.POLYGON_OFFSET_FILL);
     detailOn(X, 0.18, 0.5, 0.5);
-    drawMesh(X, W.env, ONE_M);
+    drawStatic(X, W.env, mt.VP);
     detailOn(X, 0);
     drawMesh(X, W.boardsL, ONE_M);
     const both = (c.ce || 0) > 0.02;
     detailOn(X, 0.16, 0.7, 0.7);
-    for (const st of W.stand) if (both || st.sd !== c.side) drawMesh(X, st.m, ONE_M, ONE, 1, 1.4);
+    for (const st of W.stand) if (both || st.sd !== c.side) drawStatic(X, st.m, mt.VP, 1.4);
     detailOn(X, 0);
     for (const f of W.fence) if (both || f.sd !== c.side) drawMesh(X, f.L, ONE_M);
-    drawMesh(X, W.masts, ONE_M, ONE, 1, 1.6);
-    drawMesh(X, W.goalF[0], ONE_M); drawMesh(X, W.goalF[1], ONE_M);
+    drawStatic(X, W.masts, mt.VP, 1.6);
+    for (const goal of W.goalF) drawStatic(X, goal, mt.VP);
     drawMesh(X, snow ? this.ballMS : this.ballM, this.ballMat(mt.c));
     // futbolcular: iskeletli tek ağ; dört projektör (biri gölgeli ana ışık, üçü dolgu) + soğuk kenar ışığı
     {
@@ -6489,14 +6590,19 @@ Object.assign(Game.prototype, {
       this.vh = this.el.wrap.clientHeight;
       this.checkLink(performance.now());
       if (this.stalled) return;
+      // Efektlerin 50 ms sınırı düşük FPS'de futbolcuyu yavaşlatmasın.
+      // Sekmeden veya bağlantı kesintisinden dönüşte eski girdiyi biriktirme.
+      const motionDt = this.resetMotionClock || raw > 0.25 || document.hidden
+        ? Math.min(raw, 1 / 60) : Math.min(raw, 0.125);
+      this.resetMotionClock = false;
       this.stepPred();
-      this.stepMe(dt);
-      this.stepContact(dt);
-      this.stepCam(dt);
-      this.stepAvs(dt);
-      this.stepRef(dt);
+      this.stepMe(motionDt);
+      this.stepContact(motionDt);
+      this.stepCam(motionDt);
+      this.stepAvs(motionDt);
+      this.stepRef(motionDt);
       this.stepFx(dt);
-      this.net(dt);
+      this.net(motionDt);
       this.stepFans(dt);
       this.stepRain(dt);
       this.crowdMood(dt);
