@@ -5388,7 +5388,7 @@ class Game {
     this.hand = handLoad();
     w.classList.add('ky-courier', 'hand-' + this.hand);
     // Sadece Kurye'nin stil önbelleğini bu sürümle eşleştir.
-    w.dataset.kyVersion = '36';
+    w.dataset.kyVersion = '37';
     const arrow = (angle) => `<svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32" fill="currentColor">
       <path transform="rotate(${angle} 16 16)" d="M14 3a3 3 0 0 1 4 0l11 11a3 3 0 0 1-4 4l-6-6v15a3 3 0 0 1-6 0V12l-6 6a3 3 0 0 1-4-4Z"/>
     </svg>`;
@@ -5732,7 +5732,66 @@ class Game {
            L.bills.some(p => Math.abs(p.d-entrance)<3)) entrance+=2;
     const trees = L.trees.filter(t => !onDeck(t.d,3) && !square(t.s,t.d) && Math.abs(t.d-entrance)>2.5);
     const markers = [{i:2,d:tunnel.a,y:8.57},{i:3,d:bridge.a+7,y:9},{i:4,d:entrance,y:5.27}];
-    return {...L,side,lamps,props,trees,tunnel,bridge,center,markers,labels:L.gates.concat(markers)};
+    return this.neighborhoods({...L,side,lamps,props,trees,tunnel,bridge,center,markers,labels:L.gates.concat(markers)});
+  }
+
+  // Kavşaklar her yarışta farklı. Aradaki mevcut parselleri giydir,
+  // varsa geniş bir cepheyi sokağın simgesi için ayır.
+  neighborhoods(L) {
+    const areas = [
+      {a:L.coast.b, b:L.market.a, colors:[5,3,11,10], shops:[14,12,16,31], floors:2},
+      {a:L.tunnel.b, b:L.bridge.a, colors:[13,6,9], shops:[19,27,30,7], floors:2},
+      {a:L.bridge.b, b:L.center.a, colors:[2,10,6,8], shops:[16,21,28,11], floors:4},
+    ];
+    const venues = [];
+    const signs = [250,500,750,...L.labels.map(l=>l.d)];
+    const side = L.side.map(row => row.map((b,index) => {
+      const mid = b.d+b.w/2;
+      const kind = areas.findIndex(zone => mid>=zone.a && mid<zone.b);
+      if (kind<0) return b;
+      const {colors,shops,floors} = areas[kind];
+      return {...b, street:kind, fl:floors+b.seed%2, col:colors[b.seed%colors.length],
+        roof:kind===0 ? b.roof*.34 : .36+b.roof*.63, bal:kind===0,
+        shop:index%5===0 ? -1 : shops[(index+kind)%shops.length]};
+    }));
+    areas.forEach(({a,b},kind) => {
+      let best = Infinity, lot;
+      side.forEach((row,s) => {
+        for (const p of row) {
+          if (p.street!==kind || p.w<6) continue;
+          const mid = p.d+p.w/2;
+          for (const mount of [p.d+.6,mid,p.d+p.w-.6]) {
+            if (mount<a || mount>b || signs.some(d=>Math.abs(d-mount)<3) ||
+                L.lamps.some(l=>l.s===s && Math.abs(l.d-mount)<1) ||
+                L.trees.some(t=>t.s===s && Math.abs(t.d-mount)<1.8*t.h+.3) ||
+                L.bills.some(l=>l.s===s && Math.abs(l.d-mount)<3) ||
+                L.props.some(l=>l.s===s && Math.abs(l.d-mount)<2.8)) continue;
+            // Yaklaşırken önceki ağacın tacı da simgeyi örtebilir.
+            const shaded = L.trees.some(t=>t.s===s && t.d>p.d-2 && t.d<p.d+p.w+1);
+            const hidden = L.trees.some(t=>t.s===s && t.d<mount && t.d>mount-9*t.h);
+            const score = (hidden ? 80 : 0)+(shaded ? 45 : 0)+Math.abs(mid-(a+b)/2)+
+              Math.abs(p.w-10)+.2*(mount-p.d);
+            if (score < best) { best=score; lot={p,s,mount}; }
+          }
+        }
+      });
+      if (!lot) return;
+      const {p,s,mount} = lot;
+      // Yalnızca yukarıda kopyalanan bina değişir. Gövde ve gölge
+      // mevcut bina ile, zemin kat ve çıkma tabela Kurye ile çizilir.
+      Object.assign(p,{venue:true,fl:2,shop:-1});
+      venues.push({kind,s,mount,d:p.d,w:p.w});
+    });
+    // Tentenin içinden geçen bir taç varsa yalnız Kurye görünümünden çıkar.
+    const trees = L.trees.filter(t=>!venues.some(v=>t.s===v.s && t.d>v.d-1.7*t.h && t.d<v.d+v.w+1.7*t.h));
+    const murals = [];
+    side.forEach((row,s) => row.forEach((p,i) => {
+      const prev=row[i-1];
+      if (p.street!==undefined && prev && p.d-prev.d-prev.w>7) {
+        murals.push({s,d:p.d,kind:p.street});
+      }
+    }));
+    return {...L,side,venues,trees,murals};
   }
 
   underRoof(d) {
@@ -8172,6 +8231,7 @@ class Game {
     const list = [];
     layout.side.forEach((buildings, s) => {
       for (const b of buildings) {
+        if (b.venue) continue;
         const part = Math.floor(b.d / CH);
         const n = b.shop >= 0 && b.w >= 10.5 ? 2 : 1;
         for (let j = 0; j < n; j++) {
@@ -8617,7 +8677,78 @@ class Game {
       }
       g.restore();
     }
+    // Son üç satırda solda çift yönlü simge, sağda vitrin.
+    for (let kind=0; kind<3; kind++) {
+      g.save();
+      g.translate(0,128*(5+kind));
+      this.paintVenue(g,kind);
+      g.restore();
+    }
     return cv;
+  }
+
+  paintVenue(g,kind) {
+    const rect = (x,y,w,h,c) => { g.fillStyle=c; g.fillRect(x,y,w,h); };
+    const dot = (x,y,r,c) => {
+      g.fillStyle=c; g.beginPath(); g.arc(x,y,r,0,2*Math.PI); g.fill();
+    };
+    const ink=['#094440','#12334b','#3a1046'][kind];
+    const trim=['#91f6bb','#ffb340','#ff689b'][kind], cream='#fff3cb';
+    rect(0,0,512,128,ink);
+    rect(4,4,120,120,trim); rect(8,8,112,112,ink);
+    g.save(); g.translate(64,64);
+    if (kind===0) {
+      for (let j=0;j<8;j++) {
+        dot(0,-30,15,j%2 ? '#ffa7bf' : '#fff3e1');
+        g.rotate(Math.PI/4);
+      }
+      dot(0,0,20,ink); dot(0,0,15,'#ffb126');
+    } else if (kind===1) {
+      for (let j=0;j<10;j++) { rect(-7,-47,14,16,trim); g.rotate(Math.PI/5); }
+      dot(0,0,37,trim); dot(0,0,26,ink);
+      g.fillStyle=cream;
+      g.fill(new Path2D('M-19 12L-1 -6Q-4 -18 9 -20L5 -11L11 -6L19 -11Q20 3 7 2L-11 20Z'));
+    } else {
+      g.fillStyle=cream;
+      g.fill(new Path2D('M0 -44L12 -14L45 -13L19 8L27 40L0 22L-27 40L-19 8L-45 -13L-12 -14Z'));
+      for (let j=0;j<8;j++) {
+        for (const x of [-48,48]) dot(x,-45+13*j,2.8,trim);
+      }
+    }
+    g.restore();
+    rect(131,3,378,34,trim);
+    g.textAlign='center'; g.textBaseline='middle'; g.fillStyle=ink;
+    g.font='900 24px '+FONT;
+    g.fillText(['ÇİÇEK SOKAK','ATÖLYELER','YILDIZ SİNEMASI'][kind],320,21,334);
+    for (const x of [144,496]) dot(x,20,5,cream);
+    for (const x of [136,384]) {
+      if (kind===0) {
+        rect(x,43,120,78,'#498783');
+        for (let j=0;j<6;j++) {
+          const u=x+10+20*j, y=64+8*(j%3);
+          rect(u-2,y,4,52,'#9cce5d'); rect(u-8,97,16,20,'#eb845b');
+          dot(u,y,9,['#fc5082',cream,'#ffbf30'][j%3]);
+          dot(u,y,3,ink);
+        }
+      } else if (kind===1) {
+        for (let y=44;y<119;y+=6) rect(x,y,120,5,'#608198');
+        for (let j=0;j<4;j++) rect(x+6+j*28,55,24,13,'#b3e7ed');
+        for (const u of [x,x+112]) for (let j=0;j<4;j++) rect(u,78+j*12,8,6,trim);
+      } else {
+        for (let j=0;j<2;j++) {
+          const u=x+60*j;
+          rect(u,44,56,76,cream); rect(u+3,47,50,70,j ? '#0089a0' : '#ce365c');
+          dot(u+28,73,18,j ? '#ffd258' : '#ffae74');
+          g.fillStyle=ink; g.beginPath(); g.moveTo(u+3,114); g.lineTo(u+21,73);
+          g.lineTo(u+33,93); g.lineTo(u+42,84); g.lineTo(u+53,114); g.fill();
+        }
+      }
+    }
+    rect(266,42,108,86,trim);
+    for (const x of [270,322]) {
+      rect(x,46,48,82,'#21465c'); rect(x+3,50,42,55,'#51939e');
+      rect(x+3,50,42,13,'#8bbdb9'); rect(x===270 ? 312 : 324,77,4,21,cream);
+    }
   }
 
   buildGate(mb, tb, {d,i}) {
@@ -8662,6 +8793,111 @@ class Game {
     mb.box(-4.9,5.32,-KY.LEN-.42,4.9,5.43,-KY.LEN+.42,mint,'b');
   }
 
+  // Kavşağa bakan sağır duvarlar. Aynı gün batımı, sokağa göre değişen siluet.
+  buildMural(mb,{d,s,kind}) {
+    const x=fx(s)*10.65, z=-d+.038;
+    const sky=C(['#147e83','#215470','#563768'][kind]);
+    const ink=C(['#144252','#122f43','#321c50'][kind]);
+    const sun=C('#ffd076',.48), haze=C(['#62c59e','#cf6947','#dc5686'][kind],.15);
+    const band=(l,b,r,t,depth,c)=>{
+      const p=z+depth;
+      mb.quad([x+l,b,p],[x+r,b,p],[x+r,t,p],[x+l,t,p],c);
+    };
+    band(-3.6,.38,3.6,6.64,0,sky);
+    if (s===0) {
+      const cx=x+1, cy=4.28;
+      const rim=i=>[cx+1.48*Math.cos(i*Math.PI/10),cy+1.48*Math.sin(i*Math.PI/10),z+.012];
+      for (let i=0;i<20;i++) mb.tri([cx,cy,z+.012],rim(i),rim(i+1),sun);
+      for (let i=0;i<3;i++) band(-3.6,3.28+i*.39,3.6,3.39+i*.39,.023,sky);
+    } else {
+      // Karşı duvarda ufuk devam eder.
+      for (const [u,y,r] of [[-1.8,4.6,.7],[.1,5.5,.48],[1.5,4.1,.94]]) {
+        const p=z+.014;
+        for (const k of [-1,1]) {
+          mb.tri([x+u,y,p],[x+u+k*r,y+.61*r,p],[x+u,y+.24*r,p],sun);
+        }
+      }
+    }
+    band(-3.6,.38,3.6,2.92,.034,haze);
+    const heights=[[2,2.5,2.2,1.8,2.5,2.35],[1.6,1.85,1.9,1.85,2.1,1.65],[2.6,3.38,2.3,2,3.1,2.2]][kind];
+    heights.forEach((top,i)=>{
+      const a=-3.6+1.2*i;
+      band(a,.38,a+1.2,top,.045,ink);
+      if (kind<2) {
+        mb.tri([x+a,top,z+.045],[x+a+1.2,top,z+.045],[x+a+(kind ? .1 : .6),top+.66,z+.045],ink);
+      }
+      for (let y=1;y<top-.1;y+=.54) band(a+.25,y,a+.7,y+.15,.055,sun);
+    });
+  }
+
+  buildVenue(mb,{s,d,w,mount,kind}) {
+    const end=d+w, side=fx(s);
+    const trim=C(['#ffcf75','#f29530','#ff608a'][kind],.55);
+    const base=C(['#135852','#254255','#541c46'][kind],-.25);
+    const ivory=C('#fff0be',.7);
+    const box=(a,b,y,h,depth,c)=>facadeBox(mb,s,a,b,y,y+h,depth,c);
+    box(d,end,.15,3.1,.76,base);
+    box(d,end,3.18,.14,1.04,trim);
+    for (const a of [d,end-.24]) box(a,a+.24,.16,3.04,.86,trim);
+    // İki yüzden de okunabilen kutunun altı kaldırımdan 3,9 m yukarıda.
+    box(mount-.12,mount+.12,4.1,2.25,2.55,base);
+    for (const y of [4.07,6.35]) box(mount-.14,mount+.14,y,.07,2.57,trim);
+    if (kind===0) {
+      // Çiçekli saçak ve sokağa doğru eğimli bez tente.
+      const leaf=C('#278255'), bloom=[C('#ff3875',.45),ivory,C('#fa7aab',.4)];
+      const n=2*Math.floor(w/.98)+1;
+      for (let i=0;i<n;i++) {
+        const a=d+w*i/n, b=d+w*(i+1)/n;
+        const x=side*5.14, z=side*6.55;
+        mb.quad([x,3.34,-a],[x,3.34,-b],[z,3.91,-b],[z,3.91,-a],i%2 ? base : ivory,[x,2,-a]);
+        facadeQuad(mb,s,a,b,3.17,3.34,i%2 ? base : ivory,1.56);
+        const h=6.32-.25*(i%3);
+        facadeQuad(mb,s,a,b,h,6.72,leaf,.4);
+        facadeQuad(mb,s,a+.06,b-.05,h+.06,h+.36,bloom[i%3],.42);
+      }
+      box(d,end,6.68,.17,.5,base);
+    } else if (kind===1) {
+      // Çelik kafesli atölye ve testere dişli çatı ışıklıkları.
+      for (let i=0;i<3;i++) {
+        const a=d+w*i/3, b=d+w*(i+1)/3;
+        const x=side*6.36, z=side*10.2;
+        mb.tri([x,7,-a],[x,8.65,-a],[x,7,-b],base,[z,7,-a]);
+        mb.quad([x,7,-a],[z,7,-a],[z,8.65,-a],[x,8.65,-a],C('#9cd9e6',.35),[x,7,-b]);
+        mb.quad([x,8.65,-a],[z,8.65,-a],[z,7,-b],[x,7,-b],base,[x,6,-a]);
+        box(a,a+.17,3.28,3.76,.37,base);
+        box(a,a+.17,6.86,1.86,.42,trim);
+      }
+      box(d,end,6.85,.22,.46,base);
+    } else {
+      // Kademeli sinema cephesi ve çift sıra ışıklı markiz.
+      for (const a of [d,end-.84]) {
+        for (let i=0;i<3;i++) {
+          const x=a+i*.28;
+          box(x,x+.27,3.26,i===1 ? 5.5 : 4.72,.51,base);
+          facadeQuad(mb,s,x+.08,x+.19,3.32,i===1 ? 8.63 : 7.85,i===1 ? ivory : trim,.53);
+        }
+      }
+      box(d,end,3.29,.67,1.78,base);
+      for (const y of [3.32,3.8]) box(d,end,y,.1,1.83,trim);
+      const n=Math.ceil(w/.45);
+      for (let i=0;i<n;i++) {
+        const a=d+(i+.5)*w/n;
+        facadeQuad(mb,s,a-.08,a+.08,3.52,3.69,ivory,1.8);
+      }
+    }
+  }
+
+  venuePanels(tb,{s,d,w,mount,kind}) {
+    const v=(kind+5)/8;
+    facadeSign(tb,s,d+.24,d+w-.24,.17,3.17,[.254,v+.002,.996,v+.123],.774);
+    const x=fx(s)*5.32;
+    for (const face of [-1,1]) {
+      const z=-mount+.14*face, half=1.09*face;
+      tb.tquad([x-half,4.13,z],[x+half,4.13,z],[x+half,6.31,z],[x-half,6.31,z],
+        .004,v+.002,.246,v+.123,[x,5,-mount]);
+    }
+  }
+
   buildDistricts(mb, tb, world) {
     const L = world.L, {a,b,pier} = L.coast;
     const offsets = [];
@@ -8679,6 +8915,8 @@ class Game {
         }
       }
       if (here(96)) this.buildLighthouse(mb);
+      for (const wall of L.murals) if (here(wall.d)) this.buildMural(mb,wall);
+      for (const lot of L.venues) if (here(lot.d)) this.buildVenue(mb,lot);
       if (end>KY.LEN-100 && start<=KY.LEN) this.deliveryLights(mb,start,end,L.cross);
       for (const gate of L.gates) if (here(gate.d)) this.buildGate(mb,tb,gate);
       L.festoons.forEach((d,j) => { if (here(d)) this.buildFestoon(mb,d,j); });
@@ -8692,6 +8930,7 @@ class Game {
     const solid = new MB(), signs = new MB('tex'), sea = new MB(), boat = new MB();
     const offsets = this.buildDistricts(solid,signs,this.world);
     for (const marker of this.world.L.markers) this.gatePanels(signs,marker);
+    for (const lot of this.world.L.venues) this.venuePanels(signs,lot);
     this.buildSea(sea);
     this.buildSailboat(boat);
     const night = this.world.tod.night;
@@ -8759,20 +8998,28 @@ class Game {
       }
       gl.uniform4f(wave,0,0,0,0);
     }
-    if (dMin < world.L.market.b || (dMax >= KY.LEN-100 && dMin <= KY.LEN+1)) {
-      this.drawSections(D,world,dMin,dMax);
-    }
+    this.drawSections(D,world,dMin,dMax);
   }
 
   drawDistrictSigns(world,dMin,dMax) {
     const gl = this.X.gl, signs = this.districts.signs;
-    for (const {i,d} of world.L.labels) {
-      if (d < dMin || d > dMax || !world.chunks.has(Math.floor(d/CH))) continue;
+    const {labels,venues} = world.L;
+    const panel = (offset,count) => {
       if (!this.districtTexture) this.districtTexture = makeTexture(this.X,this.districtSigns());
       gl.bindTexture(gl.TEXTURE_2D,this.districtTexture);
       gl.uniform1f(this.X.tex.u.uSelf,.4+.55*world.tod.night);
-      signs.o = 12*i; signs.n = 12;
+      signs.o = offset; signs.n = count;
       drawMesh(this.X,signs,IDENT);
+    };
+    for (const {i,d} of labels) {
+      if (d>=dMin && d<=dMax && world.chunks.has(Math.floor(d/CH))) panel(12*i,12);
+    }
+    for (let i=0;i<venues.length;i++) {
+      const {d,w}=venues[i];
+      const part=Math.floor(d/CH);
+      if (part>=Math.floor(dMin/CH) && d+w>=dMin && d<=dMax && world.chunks.has(part)) {
+        panel(labels.length*12+i*18,18);
+      }
     }
   }
 
@@ -9826,6 +10073,41 @@ class Game {
     }
   }
 
+  // Dar ekranda simge ve saçak, tablette aynı vitrinin tamamı görünür.
+  drawVenues2d(w,h,rw,originY,ppm) {
+    const g=this.g2, margin=(w-rw)/2;
+    if (margin<12) return;
+    for (const {s,d,w:width,kind} of this.world.L.venues) {
+      const y=originY-(d+width)*ppm, height=width*ppm;
+      if (y>h || y+height<0) continue;
+      const sheet=this.districtArt || (this.districtArt=this.districtSigns());
+      const depth=Math.max(0,margin-rw/4);
+      const strip=Math.min(margin*.4,rw/4-Math.max(14,rw*.17));
+      const row=(5+kind)*128;
+      const size=Math.min(34,Math.max(strip-2,margin*.54),height*.56);
+      const base=['#164c41','#20394b','#461436'][kind];
+      const accent=['#fa7aab','#fba635','#ff608a'][kind];
+      g.save();
+      g.translate(s ? w : 0,y);
+      const edge=s ? -depth-strip : depth;
+      g.fillStyle=base; g.fillRect(s ? edge : 0,0,depth+strip,height);
+      g.fillStyle=accent; g.fillRect(edge,1,strip,height-2);
+      const n=Math.ceil(height/7);
+      for (let j=0;j<n;j++) {
+        g.fillStyle=kind===0 ? '#fff1c9' : kind===1 ? '#46556a' : '#ffed9b';
+        g.fillRect(edge+2,1+j*height/n,strip-4,kind===1 ? 2 : 4);
+      }
+      const center=depth ? edge+(strip-size)/2 : (s ? -size : 0);
+      g.drawImage(sheet,1,row+1,126,126,center,(height-size)/2,size,size);
+      if (depth>30) {
+        const span=Math.min(depth-6,3*(height-6));
+        g.drawImage(sheet,130,row+2,380,124,(s ? edge+strip : 0)+(depth-span)/2,
+          (height-span/3)/2,span,span/3);
+      }
+      g.restore();
+    }
+  }
+
   // Tepeden görünen taçları bir kez hazırla. Her karede sadece gölge
   // ve rüzgârın etkilediği taç çizilir.
   makeCrowns() {
@@ -10321,6 +10603,7 @@ class Game {
     this.drawStreet2d(w, h, rw, py + base * ppm, ppm);
     this.drawDaylight2d(w,h,rw,py+base*ppm,ppm);
     this.drawFronts2d(w, h, rw, py + base * ppm, ppm);
+    this.drawVenues2d(w,h,rw,py+base*ppm,ppm);
     this.drawDistricts2d(w, h, rw, py + base * ppm, ppm);
     this.drawLandmarks2d(w,h,rw,py+base*ppm,ppm);
     this.drawNight2d(w,h,rw,py+base*ppm,ppm);
