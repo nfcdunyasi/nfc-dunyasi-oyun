@@ -407,3 +407,69 @@ test("Tek yükleme, ekran dönüşü ve arka planda bekleme tanıtım kararını
   }
   assert.equal(q.opening, true);
 });
+
+test("Tanıtımın ilk yükü hızlı cihazın çözünürlüğünü kalıcı olarak düşürmez", () => {
+  const body = src.slice(src.indexOf("  fitCanvas(w, h) {"), src.indexOf("  skyOf() {"));
+  const methods = Function("window", "return ({" + body + "})")({ devicePixelRatio: 2 });
+  for (const pace of [8.3, 16.7, 33.4, 42]) {
+    const q = new PitchDensity();
+    const g = { ...methods, el: { cv: {} }, vw: 844, vh: 390, scale: 1,
+      view: { phase: "ready" }, pitchDensity: q, q: { lv: 0 } };
+    const lobby = g.resize();
+    g.view = { phase: "play", sub: "intro" };
+    for (const [i, ms] of [50, 920, pace, pace].entries()) {
+      assert.equal(q.checkIntro(ms, true, i > 0), false);
+      assert.deepEqual(g.resize(), lobby);
+    }
+    assert.equal(q.checkIntro(pace, true, true), false);
+    assert.equal(q.introChecked, true);
+    assert.equal(q.previewIntro, false);
+    assert.deepEqual(g.resize(), [1688, 780, 844/390]);
+    for (let i = 0; i < 10; i++) assert.equal(q.checkIntro(80, true, true), false);
+    assert.equal(q.previewIntro, false);
+    assert.equal(q.level, 0);
+  }
+});
+
+test("Tanıtımda lobinin kaçırdığı yavaşlık beş aralıkta yakalanır", () => {
+  const q = new PitchDensity();
+  q.opening = false;
+  const seq = [16, 110, 83, 33.4, 66, 16.7, 50];
+  for (const [i, ms] of seq.entries()) {
+    const done = i === seq.length - 1;
+    assert.equal(q.checkIntro(ms, true, i > 0), done);
+    assert.equal(q.previewIntro, !done);
+  }
+  assert.equal(q.frames, 0);
+  assert.equal(q.opening, false);
+});
+
+test("Dönüş, arka plan ve kalite kilidi tanıtımın geçici ölçümünü ayırır", () => {
+  for (const [ms, continuous] of [[90, false], [1500, true], [NaN, true]]) {
+    const q = new PitchDensity();
+    for (let i = 0; i < 4; i++) assert.equal(q.checkIntro(80, true, i > 0), false);
+    assert.equal(q.introDrops, 2);
+    assert.equal(q.checkIntro(ms, true, continuous), false);
+    assert.equal(q.introDrops, 0);
+    assert.equal(q.checkIntro(80, false, true), false);
+    assert.equal(q.previewIntro, false);
+    assert.equal(q.checkIntro(80, true, true), false);
+    assert.equal(q.introFrames, 0);
+  }
+});
+
+test("Santrada tek 50 ms takılma varsa hızlı ortalama hemen çözünürlük yükseltmez", () => {
+  // 5’e 5 kaydındaki 79 aralık, 1516,6 ms. Bütçe içinde 76 kare
+  // olsa da 760 piksele geçildiğinde 99 karede 15 takılma görüldü.
+  const q = new PitchDensity();
+  q.level = 2;
+  const samples = [[39,16.7], [25,16.6], [4,16.8], [7,33.3], [2,33.4], [1,33.2], [1,50]];
+  for (const [count, ms] of samples) {
+    for (let i = 0; i < count; i++) q.step(ms, true, true);
+  }
+  assert.equal(q.frames, 0);
+  assert.equal(q.level, 2);
+  // Aynı kısa takılma kalıcı düşüşe yol açmaz. Temiz pencere yükseltebilir.
+  for (let i = 0; i < 84; i++) q.step(18, true, true);
+  assert.equal(q.level, 1);
+});

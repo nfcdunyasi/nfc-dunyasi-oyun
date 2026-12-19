@@ -921,6 +921,14 @@ function drawStatic(X, mesh, vp, glow = 1) {
   if (range.n) drawMesh(X, range, ONE_M, ONE, 1, glow);
 }
 
+function drawPitchLines(X, mesh) {
+  const gl = X.gl;
+  gl.enable(gl.POLYGON_OFFSET_FILL);
+  gl.polygonOffset(-1, -3);
+  drawMesh(X, mesh, ONE_M);
+  gl.disable(gl.POLYGON_OFFSET_FILL);
+}
+
 function drawEnvironment(X, mesh, vp) {
   detailOn(X, 0.18, 0.5, 0.5);
   drawStatic(X, mesh, vp);
@@ -3377,6 +3385,8 @@ class PitchDensity {
     this.elapsed = this.frames = this.overBudget = this.drops = this.slow = this.fast = 0;
     this.opening = true;
     this.introLate = this.probes = this.late = 0;
+    this.previewIntro = this.introChecked = false;
+    this.introFrames = this.introDrops = 0;
   }
   // İlk yüklemenin ardından aynı boyutta ardışık kareler ölç. Lobi 10 FPS'ye
   // döndükten sonra bekleme aralıklarını ekran kartı maliyeti sanma.
@@ -3391,6 +3401,28 @@ class PitchDensity {
     if (this.probes < 12) return false;
     this.opening = false;
     return this.late >= 6;
+  }
+  // Lobideki sınırlı tamponu tanıtımın ilk birkaç karesinde koru.
+  // İlk program ve forma yüklemesini atla. En fazla beş aralık içinde
+  // üç hızlı veya üç yavaş kare görünce bu tanıtım için ölçümü bitir.
+  checkIntro(ms, enabled, continuous) {
+    if (!enabled) {
+      this.previewIntro = this.introChecked = false;
+      return false;
+    }
+    if (this.introChecked) return false;
+    if (!this.previewIntro || !continuous || !(ms > 0 && ms < 1500)) {
+      this.previewIntro = true;
+      this.introFrames = this.introDrops = 0;
+      return false;
+    }
+    if (++this.introFrames === 1) return false;
+    if (ms > 42) this.introDrops++;
+    const slow = this.introDrops >= 3;
+    if (!slow && this.introFrames - 1 - this.introDrops < 3) return false;
+    this.previewIntro = this.opening = false;
+    this.introChecked = true;
+    return slow;
   }
   // Lobi düşük çözünürlüktedir. Tam ekran maç tanıtımı art arda
   // takılırsa santraya kadar bekleme. İlk yükleme ve sekme dönüşünü ayır.
@@ -3424,11 +3456,14 @@ class PitchDensity {
     // gidip gelirken de daha ağır çizime geçebiliyor. Bütçe aşımı tek başına
     // kaliteyi düşürmez, yalnızca çözünürlüğün erken yükselmesini önler.
     const headroom = !uneven && this.overBudget * 20 <= this.frames;
+    // Üç ekran yenilemesi süren tek kare bile varsa bir ölçüme güvenme.
+    // Üç iyi pencereyle kademeli dönüş seçeneği açık kalır.
+    const quickRise = mean <= 20 && this.drops === 0;
     this.fast = mean < 25 && headroom ? this.fast + 1 : 0;
     if (this.level < 3 && (mean > (this.level < 2 ? 42 : 50) || this.slow >= 2)) {
       this.level++;
       this.slow = 0;
-    } else if (this.level > 0 && headroom && (mean <= 20 || this.fast >= 3)) {
+    } else if (this.level > 0 && headroom && (quickRise || this.fast >= 3)) {
       // Kısa hızlanmalarda tamponları sürekli yeniden kurma.
       this.level--;
       this.fast = 0;
@@ -5569,52 +5604,46 @@ float dist=length(p-uCam);float r=0.028+0.02*fract(aS.x*91.7)+0.0019*dist;
 vA=0.95*clamp((dist-0.8)/2.5,0.0,1.0)*clamp(1.0-dist/58.0,0.0,1.0)*smoothstep(0.0,0.4,p.y);
 gl_Position=uVP*vec4(p+(uRt*k.x+uUp*k.y)*r,1.0);}`;
 const SNOW_FS = `precision mediump float;varying float vA;varying vec2 vU;uniform vec3 uCol;void main(){float r=dot(vU,vU);if(r>1.0)discard;gl_FragColor=vec4(uCol,vA*(1.0-r)*(1.0-r));}`;
-// Sabit stadyum yüzeyleri aynı ışık, malzeme ve doku hesabını paylaşır.
-// Küçük tribün parçalarında köşe başına, uzun ıslak yüzeylerde piksel başına.
-const ARENA_LIGHT = `uniform vec3 uSun,uSunC,uSky,uGnd,uWarm;
-uniform float uWet,uGlow,uNight;
-void arenaLight(vec3 vW,vec3 n,vec3 vR,vec4 color,out vec2 vUV,out vec3 diffuse,out vec3 spec){
-  vec3 a=abs(n);
-  vUV=a.y>max(a.x,a.z)?vW.xz:(a.x>a.z?vW.zy:vW.xy);
-  vec3 v=-normalize(vR);
-  float wet=uWet*smoothstep(0.82,0.97,n.y)*step(color.a,0.25)*(1.0-smoothstep(0.35,1.2,vW.y));
-  vec3 base=color.rgb*(1.0-0.42*wet);
-  diffuse=base*(mix(uGnd,uSky,n.y*0.5+0.5)+uSunC*max(dot(n,uSun),0.0));
-  float gloss=max(-color.a,wet*0.92);
-  spec=vec3(0.0);
-  if(gloss>0.0){
-    float weight=0.25+0.75*gloss;
-    float shine=pow(max(dot(n,normalize(uSun+v)),0.0),8.0+110.0*gloss*gloss);
-    float fresnel=pow(1.0-clamp(dot(n,v),0.0,1.0),4.0);
-    vec3 reflected=mix(uGnd,uSky,clamp(reflect(-v,n).y*0.5+0.5,0.0,1.0));
-    spec=(uSunC*shine+reflected*fresnel*0.55)*weight;
-  }
-  if(color.a>0.75){diffuse=base*uGlow;spec=vec3(0.0);}
-  else if(color.a>0.25){diffuse*=1.0-uNight;spec=uWarm*(0.7+0.6*color.r)*uNight;}
+// Sabit yüzeylerin doku ekseni ve yayınık ışığı köşelerde hesaplanır.
+// Islak zemin ve camdaki yansıma ise bakış açısıyla her pikselde değişir.
+const ARENA_REFLECTION = `uniform vec3 uSun,uSunC,uSky,uGnd;
+vec3 reflection(vec3 n,vec3 ray,float gloss){
+  vec3 v=-normalize(ray);
+  float weight=0.25+0.75*gloss;
+  float shine=pow(max(dot(n,normalize(uSun+v)),0.0),8.0+110.0*gloss*gloss);
+  float fresnel=pow(1.0-clamp(dot(n,v),0.0,1.0),4.0);
+  vec3 reflected=mix(uGnd,uSky,clamp(reflect(-v,n).y*0.5+0.5,0.0,1.0));
+  return (uSunC*shine+reflected*fresnel*0.55)*weight;
 }`;
 const ARENA_VS = `attribute vec3 aP,aN;
 attribute vec4 aC;
 uniform mat4 uVP,uM;
-uniform vec3 uCam;
+uniform vec3 uCam,uWarm;
+uniform float uWet,uGlow,uNight;
 varying vec3 vR,diffuse,spec;
 varying vec2 vUV;
-${ARENA_LIGHT}
+#ifdef ENV_PER_PIXEL
+varying vec4 vGloss;
+#endif
+${ARENA_REFLECTION}
 void main(){
   vec4 w=uM*vec4(aP,1.0);
+  gl_Position=uVP*w;
   vR=w.xyz-uCam;
-  gl_Position=uVP*w;
-  arenaLight(w.xyz,normalize(aN),vR,aC,vUV,diffuse,spec);
-}`;
-const ENV_VS = `attribute vec3 aP,aN;
-attribute vec4 aC;
-uniform mat4 uVP,uM;
-uniform vec3 uCam;
-varying vec3 vR,vW,vN;
-varying vec4 vC;
-void main(){
-  vec4 w=uM*vec4(aP,1.0);
-  gl_Position=uVP*w;
-  vR=w.xyz-uCam;vW=w.xyz;vN=aN;vC=aC;
+  vec3 n=normalize(aN),a=abs(n);
+  vUV=a.y>max(a.x,a.z)?w.xz:(a.x>a.z?w.zy:w.xy);
+  float wet=uWet*smoothstep(0.82,0.97,n.y)*step(aC.a,0.25)*(1.0-smoothstep(0.35,1.2,w.y));
+  vec3 base=aC.rgb*(1.0-0.42*wet);
+  diffuse=base*(mix(uGnd,uSky,n.y*0.5+0.5)+uSunC*max(dot(n,uSun),0.0));
+  float gloss=max(-aC.a,wet*0.92);
+  spec=vec3(0.0);
+#ifdef ENV_PER_PIXEL
+  vGloss=vec4(n,gloss);
+#else
+  if(gloss>0.0)spec=reflection(n,vR,gloss);
+#endif
+  if(aC.a>0.75)diffuse=base*uGlow;
+  else if(aC.a>0.25){diffuse*=1.0-uNight;spec=uWarm*(0.7+0.6*aC.r)*uNight;}
 }`;
 const ARENA_FS = `#ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
@@ -5625,19 +5654,16 @@ uniform vec2 uFogR;
 uniform vec3 uFog;
 uniform sampler2D uDet;
 uniform vec4 uDetK;
-#ifdef ENV_PER_PIXEL
-varying vec3 vR,vW,vN;
-varying vec4 vC;
-${ARENA_LIGHT}
-#else
 varying vec3 vR,diffuse,spec;
 varying vec2 vUV;
+#ifdef ENV_PER_PIXEL
+varying vec4 vGloss;
+${ARENA_REFLECTION}
 #endif
 void main(){
+  vec3 shine=spec;
 #ifdef ENV_PER_PIXEL
-  vec2 vUV;
-  vec3 diffuse,spec;
-  arenaLight(vW,normalize(vN),vR,vC,vUV,diffuse,spec);
+  if(vGloss.w>0.0)shine=reflection(normalize(vGloss.xyz),vR,vGloss.w);
 #endif
   float detail=1.0;
   if(uDetK.w>0.5){
@@ -5647,7 +5673,7 @@ void main(){
     detail+=dot(vec3(q,q2)-0.5,vec3(0.75,0.25,0.55))*uDetK.x;
   }
   float f=smoothstep(uFogR.x,uFogR.y,length(vR));
-  gl_FragColor=vec4(mix(diffuse*detail+spec,uFog,f),1.0);
+  gl_FragColor=vec4(mix(diffuse*detail+shine,uFog,f),1.0);
 }`;
 
 // Halı saha zemini: motorun ışıklı gölgelendiricisinin sahaya özel kopyası. Çok ölçekli lif dokusu ve renk dalgası,
@@ -5699,6 +5725,49 @@ vec4 turfLight(vec3 p,vec3 v,float alpha,float wt,float sh){
     spec+=mix(uGnd,uSky,clamp(v.y*0.5+0.5,0.0,1.0))*fr*st*0.55;
   }
   return vec4(spec,fl);
+}`;
+// En uzak mobil kamera için biçim yönü ve sis değişimi metre başına
+// örneklenir. Şerit kenarları ve sentetik lif dokusu piksel başına kalır.
+const TURF_WIDE_VS = `attribute vec3 aP;attribute vec4 aC;
+uniform mat4 uVP,uM;
+uniform vec3 uCam,uSun,uSunC,uSky,uGnd;
+uniform vec2 uFogR;
+uniform vec4 uTurf;
+uniform float uWet;
+varying vec4 vBase,vLight;
+varying vec3 vField;
+${TURF_LIGHT}
+void main(){
+  vec4 w=uM*vec4(aP,1.0);
+  vec3 ray=w.xyz-uCam,v=-normalize(ray);
+  gl_Position=uVP*w;
+  vField=vec3(w.xz,smoothstep(uFogR.x,uFogR.y,length(ray)));
+  vBase.rgb=aC.rgb*(1.0-0.32*uWet)*(uSky+uSunC*max(uSun.y,0.0));
+  vBase.a=uTurf.x*v.z*uTurf.z*clamp(1.0-v.y*1.2,0.0,1.0);
+  vLight=turfLight(w.xyz,v,aC.a,uWet,1.0);
+}`;
+const TURF_WIDE_FS = `#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+uniform sampler2D uGrass,uDet;
+uniform vec4 uTurf,uDetK;
+uniform vec3 uSunC,uFog;
+uniform float uWet;
+varying vec4 vBase,vLight;
+varying vec3 vField;
+void main(){
+  vec2 p=vField.xy;
+  vec2 macroColor=texture2D(uDet,p*0.07+0.71).rg;
+  float g=texture2D(uGrass,p).r;
+  float dt=1.0+(macroColor.g-0.5)*0.11*uDetK.w+(g-0.5)*0.62*uTurf.w;
+  float sb=mod(floor((p.x+20.0)*0.25),2.0)*2.0-1.0;
+  float cut=smoothstep(-0.045,0.045,abs(fract(p.y*0.125+0.25)-0.5)-0.25);
+  dt*=(1.0-vBase.a*sb*step(abs(p.x),20.0))*mix(0.947,1.053,cut);
+  vec3 c=vBase.rgb*dt*mix(vec3(1.04,1.02,0.91),vec3(0.96,0.99,1.06),macroColor.r);
+  c+=uSunC*vLight.a*(uTurf.y*(0.25+1.5*g*g)+uWet*0.24)+vLight.rgb;
+  gl_FragColor=vec4(mix(c,uFog,vField.z),1.0);
 }`;
 const TURF_FAST_VS = `attribute vec3 aP;attribute vec3 aN;attribute vec4 aC;
 uniform mat4 uVP;uniform mat4 uM;uniform vec3 uCam;
@@ -5931,13 +6000,18 @@ Object.assign(Game.prototype, {
     this.splProg = X.mkProg(SPL_VS, SPL_FS, ['aS']);
     try { this.turfProg = X.mkProg(TURF_VS, TURF_FS, ['aP', 'aN', 'aC']); } catch (err) { this.turfProg = null; console.warn('[hs] zemin gölgelendiricisi', err && err.message); }
     this.envProg = null;
-    try { this.envProg = X.mkProg(ENV_VS, '#define ENV_PER_PIXEL\n' + ARENA_FS, ['aP', 'aN', 'aC']); }
+    try {
+      const env = '#define ENV_PER_PIXEL\n';
+      this.envProg = X.mkProg(env + ARENA_VS, env + ARENA_FS, ['aP', 'aN', 'aC']);
+    }
     catch (err) { console.warn('[hs] standart çevre ışığına dönüldü', err && err.message); }
     this.arenaProg = null;
     try { this.arenaProg = X.mkProg(ARENA_VS, ARENA_FS, ['aP', 'aN', 'aC']); }
     catch (err) { console.warn('[hs] standart tribün ışığına dönüldü', err && err.message); }
-    this.fastTurf = this.midTurf = null;
+    this.wideTurf = this.fastTurf = this.midTurf = null;
     if (this.turfProg) {
+      try { this.wideTurf = X.mkProg(TURF_WIDE_VS, TURF_WIDE_FS, ['aP', 'aN', 'aC']); }
+      catch (err) { console.warn('[hs] uzak zeminde standart çizim', err && err.message); }
       const mid = '#define TURF_MID\n';
       try { this.midTurf = X.mkProg(mid + TURF_VS, mid + TURF_FS, ['aP', 'aN', 'aC']); }
       catch (err) { console.warn('[hs] standart gölgeli zemine dönüldü', err && err.message); }
@@ -6742,7 +6816,7 @@ Object.assign(Game.prototype, {
     const w = this.vw || 1, h = this.vh || 1;
     const density = Math.min(window.devicePixelRatio || 1, 2);
     const target = this.eco ? Math.min(1.2, density * Math.min(this.scale, 0.8)) : density * this.scale;
-    const dpr = this.view?.phase !== 'play'
+    const dpr = this.view?.phase !== 'play' || this.pitchDensity.previewIntro
       ? Math.min(target, 0.9, Math.sqrt(300000 / (w * h)))
       : this.q?.lv === 6 ? this.pitchDensity.fit(target, w, h, this.view.sub === 'goal') : target;
     const W = Math.max(2, Math.round(w * dpr)), H = Math.max(2, Math.round(h * dpr));
@@ -6818,7 +6892,7 @@ Object.assign(Game.prototype, {
     // Yalnız 3B sahnenin maliyetini düşür. Arayüz ve dokunma alanları CSS pikselinde kalır.
     // Lobi ve sonuç kartlarının örttüğü sahneye gölge ve son işlem çizme.
     if (this.eco || this.q?.lv >= 4) this.upgradeAt = this.time + 0.7;
-    const behindPanel = v.phase !== 'play';
+    const behindPanel = v.phase !== 'play' || this.pitchDensity.previewIntro;
     X.shdOff = behindPanel || this.eco || this.q?.shd === 0;
     X.postOff = behindPanel || this.eco || this.q?.post === 0;
     const [Wp, Hp, asp] = this.resize();
@@ -6862,7 +6936,9 @@ Object.assign(Game.prototype, {
     if (X.lit.u.uFogR) gl.uniform2f(X.lit.u.uFogR, fogA, fogB);
     // halı saha zemini (kendi gölgelendiricisi: lif dokusu, tarama şeritleri, projektör parlaması) + çizgiler
     const mid = !X.shdOff && this.q?.lv === 3 && this.midTurf;
-    const turf = X.shdOff && this.fastTurf ? this.fastTurf : mid || this.turfProg;
+    const distant = X.shdOff && !snow && !this.rpOn && this.q?.lv === 6 &&
+      Math.hypot(c.ex - c.lx, c.ey - c.ly, c.ez - c.lz) >= 13;
+    const turf = (distant && this.wideTurf) || (X.shdOff && this.fastTurf) || mid || this.turfProg;
     if (turf) {
       useProg(X, turf, F, tod);
       const tu = turf.u;
@@ -6870,8 +6946,7 @@ Object.assign(Game.prototype, {
       if (tu.uTurf) gl.uniform4f(tu.uTurf, 0.08, tod.stars ? 0.085 : 0.055, c.side || 1, 0.55);
       if (tu.uSnow) gl.uniform1f(tu.uSnow, snow ? 1 : 0);
       if (tu.uGrass && this.tex.grass) {
-        const wide = !!tu.uWide && !snow && !this.rpOn && this.q?.lv === 6 &&
-          Math.hypot(c.ex - c.lx, c.ey - c.ly, c.ez - c.lz) >= 13;
+        const wide = distant && (turf === this.wideTurf || !!tu.uWide);
         if (tu.uWide) gl.uniform1f(tu.uWide, wide ? 1 : 0);
         gl.activeTexture(gl.TEXTURE3);
         gl.bindTexture(gl.TEXTURE_2D, this.tex.grass);
@@ -6892,12 +6967,13 @@ Object.assign(Game.prototype, {
       drawTurf(X, W.turf);
       detailOn(X, 0);
     }
-    gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-1, -3);
-    drawMesh(X, W.lines, ONE_M);
-    gl.disable(gl.POLYGON_OFFSET_FILL);
-    // Gölge açıkken veya özel program yüklenmediyse standart çevre ışığını koru.
+    // Gölge açıkken standart aydınlatmayı koru. Aksi halde zeminle
+    // aynı yansımayı alan saha çizgilerini çevreyle birlikte işle.
     const env = X.shdOff && this.envProg;
-    if (!env) drawEnvironment(X, W.env, mt.VP);
+    if (!env) {
+      drawPitchLines(X, W.lines);
+      drawEnvironment(X, W.env, mt.VP);
+    }
     drawMesh(X, snow ? this.ballMS : this.ballM, this.ballMat(mt.c, replay?.ball));
     if (X.shdOff && this.arenaProg) {
       useProg(X, this.arenaProg, F, tod);
@@ -6986,6 +7062,7 @@ Object.assign(Game.prototype, {
     if (env) {
       useProg(X, env, F, tod);
       gl.uniform2f(env.u.uFogR, fogA, fogB);
+      drawPitchLines(X, W.lines);
       drawEnvironment(X, W.env, mt.VP);
     }
     // saydamlar
@@ -7663,9 +7740,11 @@ Object.assign(Game.prototype, {
         const sameSize = this.drawWidth === this.vw && this.drawHeight === this.vh;
         const intro = this.view?.sub === 'intro' && window.__qKilit == null && this.X &&
           !document.hidden && !this.lost && !this.el.settings.open && this.q?.lv < 6;
-        const slowIntro = this.pitchDensity.introSlow(raw * 1000, intro && sameSize && afterIntro);
+        const continuous = sameSize && afterIntro;
+        const slowIntro = this.pitchDensity.checkIntro(raw * 1000, intro, continuous) ||
+          this.pitchDensity.introSlow(raw * 1000, intro && continuous && !this.pitchDensity.previewIntro);
         this.lastIntro = intro ? now : null;
-        if (slowIntro || (probe && this.q && this.pitchDensity.probe(raw * 1000, afterProbe && sameSize))) {
+        if (slowIntro || (probe && !intro && this.q && this.pitchDensity.probe(raw * 1000, afterProbe && sameSize))) {
           // Sadece bu maçın otomatik başlangıç kademesi. Hızlanınca normal
           // kalite denetimi geri yükseltir. Kullanıcı tercihini değiştirme.
           Object.assign(this.q, { lv: 6, post: 0, shd: 0, act: 0 });
