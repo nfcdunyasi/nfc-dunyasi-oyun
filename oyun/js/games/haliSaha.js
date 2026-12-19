@@ -4715,14 +4715,18 @@ class Game {
       e.n = n; e.bot = !!bot; e.i = i;
       return e;
     });
-    old.forEach((e) => { if (!used.has(e) && this.freeEnt) this.freeEnt(e); });
+    // Ad ve dayanıklılık son değerleriyle birlikte aynı etikette kalmalı.
+    // Antrenman geçişinde yalnız sahadan ayrılanların etiketini kaldır.
+    old.forEach((e) => {
+      if (used.has(e)) { e.lblDy = null; return; }
+      e.lbl?.remove();
+      this.freeEnt(e);
+    });
     this.meI = v.me;
     const me = this.ents[this.meI];
     this.myTeam = me ? me.team : 0;
     if (this.el.settings.open) this.previewLook();
     this.cam.side = this.myTeam === 1 ? -1 : 1;
-    this.el.lbls.innerHTML = '';
-    this.ents.forEach((e) => { e.lbl = null; });
   }
   syncClock(v) {
     if (!v.pg || !v.srv) return;
@@ -6814,7 +6818,11 @@ Object.assign(Game.prototype, {
       const top = 2 * (pad + 20) / this.vh - 1;
       // Radarın güvenli alan payını yalnızca ekran boyutu değiştiğinde oku.
       const radar = this.el?.radar;
-      if (radar && (c.rw !== this.vw || c.rh !== this.vh) && radar.offsetHeight) {
+      if (asp <= 1 || drill || radar?.style?.display === 'none') {
+        // Gizli radarın boyutunu okumak her tanıtım karesinde düzen hesabı
+        // gerektirebilir. Görünür olunca güncel güvenli alanı yeniden ölç.
+        c.rw = c.rh = c.radarDepth = 0;
+      } else if (radar && (c.rw !== this.vw || c.rh !== this.vh) && radar.offsetHeight) {
         c.rw = this.vw; c.rh = this.vh;
         c.radarDepth = this.vh - radar.offsetTop;
       }
@@ -6979,6 +6987,29 @@ Object.assign(Game.prototype, {
     if (this.ref && ref && ref.visible !== false && this.view.phase === 'play') R.cast(this.ref.mm, ref);
     R.castEnd();
   },
+  drawGrass(turf, F, tod, fogA, fogB, side, snow, distant, mid) {
+    const X = this.X, gl = X.gl;
+    useProg(X, turf, F, tod);
+    const tu = turf.u;
+    if (tu.uFogR) gl.uniform2f(tu.uFogR, fogA, fogB);
+    if (tu.uTurf) gl.uniform4f(tu.uTurf, 0.08, tod.stars ? 0.085 : 0.055, side || 1, 0.55);
+    if (tu.uSnow) gl.uniform1f(tu.uSnow, snow ? 1 : 0);
+    if (tu.uGrass && this.tex.grass) {
+      const wide = distant && (turf === this.wideTurf || !!tu.uWide);
+      if (tu.uWide) gl.uniform1f(tu.uWide, wide ? 1 : 0);
+      gl.activeTexture(gl.TEXTURE3);
+      gl.bindTexture(gl.TEXTURE_2D, this.tex.grass);
+      const filter = wide ? 1 : mid ? Math.min(2, this.grassMax) : this.grassMax;
+      if (X.aniso && this.grassFilter !== filter) {
+        gl.texParameterf(gl.TEXTURE_2D, X.aniso.TEXTURE_MAX_ANISOTROPY_EXT, filter);
+        this.grassFilter = filter;
+      }
+      gl.uniform1i(tu.uGrass, 3);
+      gl.activeTexture(gl.TEXTURE0);
+    }
+    detailOn(X, 0.24, 3.2, 3.2);
+    drawIndexed(X, this.W.turf);
+  },
   draw() {
     const X = this.X;
     const v = this.view;
@@ -7031,45 +7062,23 @@ Object.assign(Game.prototype, {
       drawSky(X, F, tod);
     }
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
-    useProg(X, X.lit, F, tod);
     const fogA = rain ? 48 : snow ? 38 : 70, fogB = rain ? 160 : snow ? 150 : 210;
-    if (X.lit.u.uFogR) gl.uniform2f(X.lit.u.uFogR, fogA, fogB);
-    // halı saha zemini (kendi gölgelendiricisi: lif dokusu, tarama şeritleri, projektör parlaması) + çizgiler
     const mid = !X.shdOff && this.q?.lv === 3 && this.midTurf;
     const distant = X.shdOff && !snow && !this.rpOn && this.q?.lv === 6 &&
       Math.hypot(c.ex - c.lx, c.ey - c.ly, c.ez - c.lz) >= 13;
     const turf = (distant && this.wideTurf) || (X.shdOff && this.fastTurf) || mid || this.turfProg;
-    if (turf) {
-      useProg(X, turf, F, tod);
-      const tu = turf.u;
-      if (tu.uFogR) gl.uniform2f(tu.uFogR, fogA, fogB);
-      if (tu.uTurf) gl.uniform4f(tu.uTurf, 0.08, tod.stars ? 0.085 : 0.055, c.side || 1, 0.55);
-      if (tu.uSnow) gl.uniform1f(tu.uSnow, snow ? 1 : 0);
-      if (tu.uGrass && this.tex.grass) {
-        const wide = distant && (turf === this.wideTurf || !!tu.uWide);
-        if (tu.uWide) gl.uniform1f(tu.uWide, wide ? 1 : 0);
-        gl.activeTexture(gl.TEXTURE3);
-        gl.bindTexture(gl.TEXTURE_2D, this.tex.grass);
-        const filter = wide ? 1 : mid ? Math.min(2, this.grassMax) : this.grassMax;
-        if (X.aniso && this.grassFilter !== filter) {
-          gl.texParameterf(gl.TEXTURE_2D, X.aniso.TEXTURE_MAX_ANISOTROPY_EXT, filter);
-          this.grassFilter = filter;
-        }
-        gl.uniform1i(tu.uGrass, 3);
-        gl.activeTexture(gl.TEXTURE0);
-      }
-      detailOn(X, 0.24, 3.2, 3.2);
-      drawIndexed(X, W.turf);
-      useProg(X, X.lit, F, tod);
-      if (X.lit.u.uFogR) gl.uniform2f(X.lit.u.uFogR, fogA, fogB);
-    } else {
+    const env = X.shdOff && this.envProg;
+    // Uzak kamerada kaleler ve oyuncular çimden önce derinlik yazsın.
+    // Örtülen pikseller için lif ve projektör hesabı böylece atlanabilir.
+    const lateGrass = env && distant && this.wideTurf;
+    if (turf && !lateGrass) this.drawGrass(turf, F, tod, fogA, fogB, c.side, snow, distant, mid);
+    useProg(X, X.lit, F, tod);
+    if (X.lit.u.uFogR) gl.uniform2f(X.lit.u.uFogR, fogA, fogB);
+    if (!turf) {
       detailOn(X, 0.2, 3.2, 3.2);
       drawIndexed(X, W.turf);
       detailOn(X, 0);
     }
-    // Gölge açıkken standart aydınlatmayı koru. Aksi halde zeminle
-    // aynı yansımayı alan saha çizgilerini çevreyle birlikte işle.
-    const env = X.shdOff && this.envProg;
     if (!env) {
       drawPitchLines(X, W.lines);
       drawEnvironment(X, W.env, mt.VP);
@@ -7160,6 +7169,7 @@ Object.assign(Game.prototype, {
     }
     // Önce opak yakın nesneler derinlik yazsın. Çevre, ağ ve yağmurdan önce tamamlanmalı.
     if (env) {
+      if (lateGrass) this.drawGrass(turf, F, tod, fogA, fogB, c.side, snow, distant, mid);
       useProg(X, env, F, tod);
       gl.uniform2f(env.u.uFogR, fogA, fogB);
       drawPitchLines(X, W.lines);
@@ -7577,9 +7587,10 @@ Object.assign(Game.prototype, {
     }
     if (play && v.sub === 'ko' && own && this.koTip !== v.rs) { this.koTip = v.rs; this.tip('Başlama vuruşu sende · Pas ver veya şut çek', 3000); }
     // radar
-    this.radT = (this.radT || 0) + dt;
-    if (this.radT > 0.08 && play && this.X) { this.radT = 0; this.radar(); }
-    el.radar.style.display = play && this.X ? '' : 'none';
+    const radarOn = play && this.X && this.vw > this.vh && !v.drill && !el.wrap.classList.contains('playbreak');
+    el.radar.style.display = radarOn ? '' : 'none';
+    this.radT = radarOn ? (this.radT || 0) + dt : 0.08;
+    if (this.radT > 0.08) { this.radT = 0; this.radar(); }
     // geri sayım (hazır ekranı)
     if (this.cdEl && v.phase === 'ready') {
       const left = Math.max(0, Math.ceil((v.startAt - this.srvNow()) / 1000));
@@ -7673,14 +7684,17 @@ Object.assign(Game.prototype, {
       const call = (e.st & 64) && e.team === this.myTeam;
       const meL = i === this.meI, st = meL ? this.me.stam : 1;
       const cls = `lbl t${e.team}${meL ? ' me' : ''}${call ? ' call' : ''}${meL && st < 0.3 ? ' lo' : ''}`;
-      if (e.lbl.className !== cls) e.lbl.className = cls;
+      if (e.lbl.className !== cls) {
+        if (e.lbl.classList.contains('call') !== !!call) e.lblW = 0;
+        e.lbl.className = cls;
+      }
       if (meL && Math.abs((e.lblSt ?? -1) - st) > 0.02) { e.lblSt = st; e.lbl.style.setProperty('--st', st.toFixed(2)); }
       const nm = i === this.meI ? 'SEN' : e === this.mark ? 'MARKAJ' : `${e.num} · ${e.n.replace(/\s*[\u{1F916}\u{1F9E4}]\s*$/u, '')}`;
       if (e.lblN !== nm) { e.lblN = nm; e.lbl.textContent = nm; e.lblW = 0; }
       const p = this.project(e.rx, 2.12, e.rz);
       if (!p) { e.lbl.style.display = 'none'; return; }
       const d = Math.hypot(e.rx - this.cam.ex, e.rz - this.cam.ez);
-      L.push({ o: { lbl: e.lbl, get lblW() { return e.lblW; }, set lblW(x) { e.lblW = x; }, get lblDy() { return e.lblDy; }, set lblDy(x) { e.lblDy = x; } }, x: p[0], y: p[1], op: i === this.meI || call ? 1 : 0.85, sc: clamp(22 / d, 0.75, 1.05) });
+      L.push({ o: e, x: p[0], y: p[1], op: i === this.meI || call ? 1 : 0.85, sc: clamp(22 / d, 0.75, 1.05) });
     });
     // İkili mücadelede etiketlerin kayarak birbirinin üstünden geçmesini engelle.
     const self = this.ents[this.meI]?.lbl;

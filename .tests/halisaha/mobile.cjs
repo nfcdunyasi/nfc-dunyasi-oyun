@@ -556,3 +556,79 @@ test("Düşük çözünürlükte geçen akıcı süre üst kaliteye geçiş içi
     assert.ok(!g.errLogged);
   }
 });
+
+test("Antrenman değişince SEN ve dayanıklılık korunur, ayrılan oyuncunun etiketi kaldırılır", () => {
+  const g = field();
+  g.ents = [];
+  g.el.settings = { open: false };
+  g.el.lbls = {};
+  g.cam = {};
+  const me = ["local","Oyuncu",0,0,7,0,0], bot = ["bot","Rüzgâr",0,1,11,0,1];
+  g.syncRoster({ T: [me,bot], me: 0 });
+  const mine = { textContent: "SEN", remove: () => assert.fail("Oyuncu sahada") };
+  let removed = 0;
+  Object.assign(g.ents[0], { lbl: mine, lblN: "SEN", lblSt: 0.72, lblDy: -26 });
+  g.ents[1].lbl = { remove: () => removed++ };
+  g.syncRoster({ T: [me], me: 0 });
+  assert.equal(g.ents[0].lbl, mine);
+  assert.equal(g.ents[0].lblSt, 0.72);
+  assert.equal(g.ents[0].lblDy, null);
+  assert.equal(removed, 1);
+  g.syncRoster({ T: [bot,me], me: 1 });
+  assert.equal(g.ents[1].lbl, mine);
+  assert.equal(removed, 1);
+});
+
+test("Kamera gizli radarı ölçmez, yataya dönünce güvenli alanı yeniden alır", () => {
+  const g = Object.assign(field(), { vw: 844, vh: 390, cam: { side: 1 }, ball: { x: 0, y: 0.17, z: 0 } });
+  let reads = 0, depth = 80;
+  g.el.radar = { get offsetHeight() { reads++; return g.vw > g.vh ? 70 : 0; },
+    get offsetTop() { return g.vh - depth; } };
+  g.stepCam(1/60);
+  assert.equal(g.cam.radarDepth, 80);
+  g.vw = 390; g.vh = 844;
+  for (let i=0;i<12;i++) g.stepCam(1/60);
+  assert.equal(reads, 1);
+  depth = 106; g.vw = 844; g.vh = 390;
+  g.stepCam(1/60);
+  assert.equal(g.cam.radarDepth, 106);
+  assert.equal(reads, 2);
+  g.view.drill = { kind: "pass" };
+  for (let i=0;i<12;i++) g.stepCam(1/60);
+  assert.equal(reads, 2);
+  delete g.view.drill;
+  g.view.sub = "intro";
+  g.el.radar.style = { display: "none" };
+  for (let i=0;i<20;i++) g.stepCam(1/60);
+  assert.equal(reads, 2);
+  g.view.sub = "ko";
+  g.el.radar.style.display = "";
+  g.stepCam(1/60);
+  assert.equal(reads, 3);
+});
+
+test("Radar görünür olduğu ilk karede güncellenir, antrenmanda ve gol arasında çizilmez", () => {
+  const radarStep = Function("v","el","play","dt",
+    part("    const radarOn = play", "    // geri sayım (hazır ekranı)"));
+  let paints = 0, paused = false;
+  const g = { X: {}, vw: 844, vh: 390, radar() { paints++; } };
+  const el = { radar: { style: {} }, wrap: { classList: { contains: name => name === "playbreak" && paused } } };
+  function frame(drill = null) { radarStep.call(g, { drill }, el, true, 1/60); }
+  for (let i=0;i<30;i++) frame({ kind: "curl" });
+  assert.equal(paints, 0);
+  frame();
+  assert.equal(paints, 1);
+  frame();
+  assert.equal(paints, 1);
+  paused = true;
+  for (let i=0;i<30;i++) frame();
+  paused = false;
+  g.vw = 320; g.vh = 568;
+  for (let i=0;i<30;i++) frame();
+  assert.equal(paints, 1);
+  assert.equal(el.radar.style.display, "none");
+  g.vw = 568; g.vh = 320;
+  frame();
+  assert.equal(paints, 2);
+  assert.equal(el.radar.style.display, "");
+});
