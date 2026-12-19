@@ -754,19 +754,28 @@ function fenceModel(mb, mbN, side, split) {
   }
 }
 // kale: direkler + üst direk (beyaz, parlak), arka çerçeve; file ayrı (saydam doku)
-function goalFrameModel(mb, s) {
+function goalFrameModel(mb, s, split) {
+  // Her direk ve çubuk kendi sınırını taşır. İki ucu da kadraj dışında
+  // kalan üst direğin ortası görünüyorsa çubuğun tamamını çiz.
   const Wc = C('#ebf1f5', 1), G = C('#c9ccd2', -0.5);
   const x0 = s * HX, x1 = s * (HX + GD);
   for (const z of [-GW / 2, GW / 2]) {
     mb.cyl(x0, 0, z, PR, GH, PR, 12, Wc);
+    split();
     // arka direkler ve yan alt çubuk
     mb.cyl(x1, 0, z, 0.03, GH * 0.82, 0.03, 8, G);
+    split();
     limbBar(mb, [x0, GH, z], [x1, GH * 0.82, z], 0.03, G);
+    split();
     limbBar(mb, [x0, 0.03, z], [x1, 0.03, z], 0.03, G);
+    split();
   }
   limbBar(mb, [x0, GH, -GW / 2 - PR], [x0, GH, GW / 2 + PR], PR, Wc);
+  split();
   limbBar(mb, [x1, GH * 0.82, -GW / 2], [x1, GH * 0.82, GW / 2], 0.03, G);
+  split();
   limbBar(mb, [x1, 0.03, -GW / 2], [x1, 0.03, GW / 2], 0.03, G);
+  split();
 }
 function limbBar(mb, a, b, r, col) {
   const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], L = Math.hypot(dx, dy, dz) || 1e-6;
@@ -1220,6 +1229,9 @@ function envModel(mb, mbT, seed, split) {
     club(s, false);
     facade(1.81, 6.11, -11.25, 0.1, 22.5, led);
     mb.box(front - s * 0.8 - 1, 6.02, -11.3, front - s * 0.8 + 1, 6.5, 11.3, dark);
+    // Skor panosunun yakın çerçevesi, gerideki saçak ve duvarların
+    // sınırlarını genişletmesin.
+    split(12);
     const x = s * (HX + 0.04);
     mb.box(x - 0.13, 3.98, -3.88, x + 0.13, 6.10, 3.88, dark);
     const face = x - s * 0.17;
@@ -6807,7 +6819,9 @@ Object.assign(Game.prototype, {
       const L = staticMesh(X, (mb, split) => fenceModel(mb, net, sd, split), true, 48);
       return { L, N: quadMesh(X, net, 8), sd };
     });
-    W.goalF = [-1, 1].map(s => staticMesh(X, mb => goalFrameModel(mb, s), true));
+    // Çoklu çizim yoksa görünen ilk ve son çubuk arasını tek çağrıda tut.
+    W.goalF = [-1, 1].map(s => staticMesh(X,
+      (mb, split) => goalFrameModel(mb, s, split), true, X.surfaceDraw ? 24 : Infinity));
     W.goalN = [-1, 1].map(s => buildIndexed(X, goalNetModel(new MB('tex'), s)));
     W.masts = staticMesh(X, (mb, split) => {
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) {

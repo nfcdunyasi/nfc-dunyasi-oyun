@@ -92,7 +92,7 @@ test("Tribün, çit, projektör ve kale köşeleri paylaşılırken renk, normal
   };
   const X={gl,cur:{u:{uGlow:1}}};
   const models = [
-    ...[-1,1].map(s=>mb=>goalFrameModel(mb,s)),
+    ...[-1,1].map(s=>(mb,split)=>goalFrameModel(mb,s,split)),
     (mb,split) => {
       for (const sx of [-1,1]) for (const sz of [-1,1]) {
         lightMastModel(mb,sx*(HS.HX+3.6),sz*(HS.HZ+3.4),[],split);
@@ -163,9 +163,33 @@ test("Saha kapanınca tüm köşe ve indeks tamponları yalnız bir kez silinir"
   assert.equal(removed.length,expected.length);
 });
 
+test("Yalnız kale ortası kadrajdaysa iki yan direk elenir ve enine çubuklar kalır", () => {
+  for (const side of [-1,1]) {
+    const fill = (mb,split) => goalFrameModel(mb,side,split);
+    for (const gap of [24,Infinity]) {
+      const mesh = staticMesh(null,fill,false,gap);
+      const vp = new Float32Array(16);
+      // Ekranın yatay ekseni saha z ekseni. İki direk dışarıda, üst
+      // çubuğun iki ucu da dışarıda ama ortası kadrajdan geçiyor.
+      vp[8] = 1; vp[15] = 1;
+      const calls = [];
+      drawStatic(calls,mesh,vp);
+      assert.equal(calls.length,1);
+      const [first,n] = calls[0];
+      assert.ok(first > 0 && first+n === mesh.n);
+      assert.ok(mesh.parts.filter(p => p.first >= first).every(p => p.lo[2] < -1 && p.hi[2] > 1));
+      vp[8] = 0;
+      const full = [];
+      drawStatic(full,mesh,vp);
+      assert.deepEqual(full,[[0,mesh.n]]);
+    }
+  }
+});
+
 test("Kale ve tribün açılarında yalnızca tümüyle kadraj dışındaki üçgenler atlanır", () => {
   const meshes = [staticMesh(null, (mb, split) => envModel(mb, new MB("tex"), 29, split))];
   for (const side of [-1, 1]) {
+    meshes.push(staticMesh(null, (mb, split) => goalFrameModel(mb, side, split)));
     meshes.push(staticMesh(null, (mb, split) => standModel(mb, side, 48, split)));
   }
   for (const side of [-1, 0, 1]) {
