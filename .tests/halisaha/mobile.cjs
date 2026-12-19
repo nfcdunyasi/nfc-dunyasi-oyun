@@ -9,7 +9,8 @@ const src = readFileSync(join(__dirname, "../../oyun/js/games/haliSaha.js"), "ut
 const part = (a, b) => src.slice(src.indexOf(a), src.indexOf(b, src.indexOf(a)));
 const Game = Function("window", "clamp", "lerp", [
   "const requestAnimationFrame = () => 0, document = { hidden:false }, autoRes = () => {};",
-  part("const TAU =", "\n"), part("const angLerp =", "\n"), part("const sst =", "\n"),
+  part("const TAU =", "\n"), part("const INTERP =", "\n"),
+  part("const angLerp =", "\n"), part("const sst =", "\n"),
   part("// ==HS==", "// ==/HS=="),
   "const { HX, HZ } = HS;",
   part("const LINK_TIMEOUT =", "class Game {"),
@@ -301,4 +302,18 @@ test("100 ms geçen karede birikmiş şut ve pas tek kez uygulanır", () => {
     assert.equal(g.me.wind, null);
     assert.ok(!g.errLogged);
   }
+});
+
+test("Gecikmiş rakip konumu birkaç kareye yayılır, yeni başlangıçta doğrudan yerleşir", () => {
+  const g = onlineField(), e = g.ents[1];
+  Object.assign(e, { rx:-3.64, rz:4.21, rf:0 });
+  const target = -1.44;
+  g.snaps = [{ t:4895, P:[null, [target,4.21,0,7.07,0,0]] }];
+  g.stepEnts(0.117, 5000);
+  assert.ok(e.rx > -2.6 && e.rx < -2.45);
+  for (let i = 0; i < 4; i++) g.stepEnts(0.1, 5000);
+  assert.ok(Math.abs(e.rx - target) < 0.002);
+  e.rx = -12;
+  g.stepEnts(0.1, 5000);
+  assert.equal(e.rx, target);
 });

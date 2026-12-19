@@ -4795,8 +4795,16 @@ class Game {
         } else e.dive = null;
       }
       const sm = 1 - Math.exp(-dt * 22);
-      if (e.dive || e.rx === undefined || Math.hypot(x - e.rx, z - e.rz) > 4) { e.rx = x; e.rz = z; e.rf = f; }
-      else { e.rx += (x - e.rx) * sm; e.rz += (z - e.rz) * sm; e.rf = angLerp(e.rf, f, sm); }
+      const gap = e.rx === undefined ? Infinity : Math.hypot(x - e.rx, z - e.rz);
+      if (e.dive || gap > 4) { e.rx = x; e.rz = z; e.rf = f; }
+      else {
+        // Eksik konumun ardından uzaktaki oyuncu farkı birkaç karede kapatsın.
+        // Vuruş, kayma, kaleci ve yeniden bağlanma kendi zamanlamasını korur.
+        const running = !e.bot && !e.kp && !e.slide && !e.sk && this.view.sub === 'live' &&
+          !(e.st & (8 | 32 | 128)) && !(e.kickAt > rt - 240);
+        const k = running && gap > 0 ? Math.min(sm, HS.RUN * 1.5 * dt / gap) : sm;
+        e.rx += (x - e.rx) * k; e.rz += (z - e.rz) * k; e.rf = angLerp(e.rf, f, sm);
+      }
       e.vx = vx; e.vz = vz;
     }
   }
