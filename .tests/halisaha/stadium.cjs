@@ -301,3 +301,23 @@ test("Yağışta kalite geçişi tohumları ve üçgen sırasını değiştirmez
   assert.deepEqual(uploads[2],v);
   assert.deepEqual(uploads[3],ix);
 });
+
+test("İndisli top normal ve karlı zeminde bütün üçgenleri, renkleri ve normalleri korur", () => {
+  const { ballModel, ballGrid } = Function("MB", [
+    part("const hexRGB =", "\n", engine), part("const C = (h,", "\n", engine),
+    part("const ICO =", "/* ============================ ses"),
+    "return {ballModel,ballGrid}"
+  ].join("\n"))(MB);
+  for (const snow of [false,true]) {
+    const flat = new MB();
+    ballModel(flat,snow);
+    const {mb,ix} = ballGrid(snow);
+    assert.ok(ix instanceof Uint16Array);
+    assert.equal(ix.length,4284);
+    assert.equal(flat.d.length,ix.length*10);
+    assert.ok(mb.d.length<flat.d.length/5);
+    for (let i=0; i<ix.length; i++) {
+      for (let j=0; j<10; j++) assert.equal(mb.d[10*ix[i]+j],flat.d[10*i+j]);
+    }
+  }
+});

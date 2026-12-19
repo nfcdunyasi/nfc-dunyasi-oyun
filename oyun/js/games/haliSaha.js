@@ -593,8 +593,8 @@ function turfGrid(seed) {
   return { mb, ix: new Uint16Array(ix) };
 }
 
-function buildTurf(X, seed) {
-  const { mb, ix } = turfGrid(seed), gl = X.gl;
+function buildIndexed(X, { mb, ix }) {
+  const gl = X.gl;
   const mesh = mb.build(X);
   mesh.ib = gl.createBuffer();
   mesh.count = ix.length;
@@ -604,17 +604,18 @@ function buildTurf(X, seed) {
   return mesh;
 }
 
-function drawTurf(X, mesh) {
+function drawIndexed(X, mesh, model = ONE_M) {
   const gl = X.gl;
   gl.bindBuffer(gl.ARRAY_BUFFER, mesh.b);
-  // MB lit düzeni: konum, normal, renk. Hem özel çim hem yedek ışık programı.
+  // Çim ve top aynı konum, normal ve renk düzenini kullanır.
   for (let i = 0; i < 3; i++) {
     gl.enableVertexAttribArray(i);
     gl.vertexAttribPointer(i, i === 2 ? 4 : 3, gl.FLOAT, false, 40, i * 12);
   }
   X.lastBuf = mesh.b;
   const u = X.cur.u;
-  gl.uniformMatrix4fv(u.uM, false, ONE_M);
+  gl.uniformMatrix4fv(u.uM, false, model);
+  if (u.uAlpha) gl.uniform1f(u.uAlpha, 1);
   if (u.uTint) gl.uniform3fv(u.uTint, ONE3);
   if (u.uGlow) gl.uniform1f(u.uGlow, 1);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ib);
@@ -1258,6 +1259,30 @@ const ICO = (() => {
   for (const a of [-1, 1]) for (const b of [-1, 1]) { L.push([0, a, b * p], [a, b * p, 0], [b * p, 0, a]); }
   return L.map((v) => { const l = Math.hypot(...v); return v.map((x) => x / l); });
 })();
+// Küre üreticisi aynı noktayı komşu üçgenlere aynı nesneyle verir.
+// Konuma göre yuvarlama yapma, kutupların ve dikişlerin sırası korunsun.
+class BallGrid extends MB {
+  constructor() {
+    super('lit');
+    this.ids = new Map();
+    this.indices = [];
+  }
+  vtx(p, normal, color) {
+    let id = this.ids.get(p);
+    if (id === undefined) {
+      id = this.ids.size;
+      this.ids.set(p, id);
+      super.vtx(p, normal, color);
+    }
+    this.indices.push(id);
+    return this;
+  }
+}
+function ballGrid(snow) {
+  const mb = new BallGrid();
+  ballModel(mb, snow);
+  return { mb, ix: new Uint16Array(mb.indices) };
+}
 // top: klasik beyaz-siyah; karda turuncu (karlı zeminde görünsün)
 function ballModel(mb, snow = false) {
   const Wt = C(snow ? '#ff7417' : '#f7f7f3', -0.55), Bk = C(snow ? '#1a1b22' : '#16171c', -0.55), Sm = C(snow ? '#d9561a' : '#b9bcc4', -0.4);
@@ -2627,6 +2652,7 @@ function skinInFrame(a, vp, boxes) {
 class AthR {
   constructor(X) {
     this.X = X;
+    this.vao = X.gl.getExtension?.('OES_vertex_array_object');
     const attrs = ['aP', 'aN', 'aC', 'aT', 'aB'];
     this.P = X.mkProg(ATH_VS, ATH_FS, attrs);
     // Uzakta dört ışığın rengini koru, parlak yansımayı yalnızca ana ışık için hesapla.
@@ -2681,9 +2707,31 @@ class AthR {
     const gl = this.X.gl;
     if (gl.isContextLost()) return;
     for (const mesh of [m.near, m.far, m.distant]) {
-      if (mesh) { gl.deleteBuffer(mesh.vb); gl.deleteBuffer(mesh.ib); }
+      if (!mesh) continue;
+      if (mesh.colorLayout) this.vao.deleteVertexArrayOES(mesh.colorLayout);
+      if (mesh.shadowLayout) this.vao.deleteVertexArrayOES(mesh.shadowLayout);
+      gl.deleteBuffer(mesh.vb); gl.deleteBuffer(mesh.ib);
     }
     if (m.tex) gl.deleteTexture(m.tex);
+  }
+  // Renk ve gölge programlarında kemik verisi farklı konumlarda.
+  // Model değiştiğinde önceki dizinin indis tamponuna dokunma.
+  drawMesh(m, depth) {
+    const gl = this.X.gl, vao = this.vao;
+    const key = depth ? 'shadowLayout' : 'colorLayout';
+    const first = vao && m[key] === undefined;
+    if (first) m[key] = vao.createVertexArrayOES();
+    const layout = vao && m[key];
+    if (layout) vao.bindVertexArrayOES(layout);
+    try {
+      if (!layout || first) this.bind(m, depth);
+      gl.drawElements(gl.TRIANGLES, m.n, gl.UNSIGNED_SHORT, 0);
+    } finally {
+      if (layout) {
+        vao.bindVertexArrayOES(null);
+        this.X.lastBuf = null;
+      }
+    }
   }
   bind(m, depth) {
     const gl = this.X.gl;
@@ -2738,11 +2786,10 @@ class AthR {
     const program = actor.small && this.X.shdOff && this.fast ? this.fast : this.P;
     this.use(program);
     const gl = this.X.gl, u = program.u;
-    this.bind(m, false);
     gl.bindTexture(gl.TEXTURE_2D, actor.tex || this.white());
     gl.uniformMatrix4fv(u.uB, false, a.S);
     gl.uniform3fv(u.uTint, tint || ONE3);
-    gl.drawElements(gl.TRIANGLES, m.n, gl.UNSIGNED_SHORT, 0);
+    this.drawMesh(m, false);
   }
   end() {
     const X = this.X, gl = X.gl;
@@ -2754,9 +2801,8 @@ class AthR {
   cast(actor, a) {
     const m = this.mesh(actor, a);
     const gl = this.X.gl;
-    this.bind(m, true);
     gl.uniformMatrix4fv(this.D.u.uB, false, a.S);
-    gl.drawElements(gl.TRIANGLES, m.n, gl.UNSIGNED_SHORT, 0);
+    this.drawMesh(m, true);
   }
   castEnd() {
     const X = this.X, gl = X.gl;
@@ -6102,8 +6148,8 @@ Object.assign(Game.prototype, {
     this.makeAds();
     this.W = null;
     this.sh = null;
-    this.ballM = mk(ballModel);
-    this.ballMS = mk((mb) => ballModel(mb, true));
+    this.ballM = buildIndexed(X, ballGrid(false));
+    this.ballMS = buildIndexed(X, ballGrid(true));
   },
   makeAds() {
     const X = this.X;
@@ -6118,7 +6164,7 @@ Object.assign(Game.prototype, {
     this.freeWorld();
     const glow = [];
     const W = { seed };
-    W.turf = buildTurf(X, seed);
+    W.turf = buildIndexed(X, turfGrid(seed));
     W.lines = mk(linesModel);
     {
       const a = new MB(), t = new MB('tex');
@@ -6921,7 +6967,7 @@ Object.assign(Game.prototype, {
   },
   // gölge geçişi ve ana çizimde ortak: karakterler + top + kaleler
   casters(D, replay) {
-    D(this.snowy() ? this.ballMS : this.ballM, this.ballMat(this.mats.c, replay?.ball));
+    drawIndexed(this.X, this.snowy() ? this.ballMS : this.ballM, this.ballMat(this.mats.c, replay?.ball));
     D(this.W.goalF[0], ONE_M); D(this.W.goalF[1], ONE_M);
     const R = this.athR;
     R.castBegin();
@@ -7013,12 +7059,12 @@ Object.assign(Game.prototype, {
         gl.activeTexture(gl.TEXTURE0);
       }
       detailOn(X, 0.24, 3.2, 3.2);
-      drawTurf(X, W.turf);
+      drawIndexed(X, W.turf);
       useProg(X, X.lit, F, tod);
       if (X.lit.u.uFogR) gl.uniform2f(X.lit.u.uFogR, fogA, fogB);
     } else {
       detailOn(X, 0.2, 3.2, 3.2);
-      drawTurf(X, W.turf);
+      drawIndexed(X, W.turf);
       detailOn(X, 0);
     }
     // Gölge açıkken standart aydınlatmayı koru. Aksi halde zeminle
@@ -7028,7 +7074,7 @@ Object.assign(Game.prototype, {
       drawPitchLines(X, W.lines);
       drawEnvironment(X, W.env, mt.VP);
     }
-    drawMesh(X, snow ? this.ballMS : this.ballM, this.ballMat(mt.c, replay?.ball));
+    drawIndexed(X, snow ? this.ballMS : this.ballM, this.ballMat(mt.c, replay?.ball));
     if (X.shdOff && this.arenaProg) {
       useProg(X, this.arenaProg, F, tod);
       gl.uniform2f(this.arenaProg.u.uFogR, fogA, fogB);
@@ -7837,6 +7883,9 @@ Object.assign(Game.prototype, {
   dispose() {
     if (this.dead) return;
     this.dead = true;
+    // Geri yükleme olayı maçtan çıkıldıktan sonra da gelebilir.
+    this.el.cv.removeEventListener('webglcontextlost', this.onLost);
+    this.el.cv.removeEventListener('webglcontextrestored', this.onRestore);
     try { this.emo && this.emo.dispose(); } catch { /* yok say */ }
     cancelAnimationFrame(this.raf);
     this.snd.stopAll();
@@ -7854,7 +7903,10 @@ Object.assign(Game.prototype, {
         this.freeWorld();
         this.ents.forEach((e) => this.freeEnt(e));
         if (this.sh) [this.sh.upper, this.sh.fore, this.sh.lids, ...this.sh.all()].forEach((mm) => freeMesh(this.X, mm));
-        freeMesh(this.X, this.ballM); freeMesh(this.X, this.ballMS);
+        for (const mesh of [this.ballM, this.ballMS]) {
+          freeMesh(this.X, mesh);
+          if (mesh?.ib) this.X.gl.deleteBuffer(mesh.ib);
+        }
         Object.values(this.tex || {}).forEach((t) => t && this.X.gl.deleteTexture(t));
         if (this.X.weatherMesh) {
           this.X.gl.deleteBuffer(this.X.weatherMesh.b);

@@ -289,3 +289,88 @@ test("Forma örgüsünün iki çözünürlükte rengi ve alfa kanalı aynen koru
     assert.deepEqual(rgba,expected);
   }
 });
+
+function playerRenderer(support) {
+  const calls = { layouts: [], deleted: [], draws: [], buffers: [] };
+  let current = null;
+  const r = Object.create(AthR.prototype);
+  r.vao = support && {
+    createVertexArrayOES() {
+      const layout = support === "full" ? { offsets: [] } : null;
+      calls.layouts.push(layout);
+      return layout;
+    },
+    bindVertexArrayOES(layout) { current = layout; },
+    deleteVertexArrayOES(layout) { calls.deleted.push(layout); }
+  };
+  const gl = {
+    ELEMENT_ARRAY_BUFFER: 1, isContextLost: () => false,
+    enableVertexAttribArray() {}, disableVertexAttribArray() {},
+    bindBuffer(key, value) {
+      if (key === this.ELEMENT_ARRAY_BUFFER) (current || this).ib = value;
+    },
+    offsets: [],
+    vertexAttribPointer(i, n, type, normalize, stride, offset) {
+      (current || this).offsets.push(offset);
+    },
+    drawElements(mode, count) { calls.draws.push([(current || this).ib, count]); },
+    deleteBuffer(b) { calls.buffers.push(b); }
+  };
+  r.X = { gl };
+  return { r, gl, calls, bound: () => current };
+}
+
+test("Renk, gölge ve uzak oyuncu ayrı dizileri tekrar kullanır, çıkışta hepsi serbest kalır", () => {
+  const { r, gl, calls, bound } = playerRenderer("full");
+  const near = { vb: 1, ib: 2, n: 90 }, far = { vb: 3, ib: 4, n: 24 };
+  for (let i=0; i<2; i++) {
+    r.drawMesh(near, false);
+    r.drawMesh(near, true);
+    r.drawMesh(far, false);
+    assert.equal(bound(), null);
+    assert.equal(r.X.lastBuf, null);
+  }
+  assert.deepEqual(calls.draws, [[2,90],[2,90],[4,24],[2,90],[2,90],[4,24]]);
+  assert.deepEqual(calls.layouts.map(l => l.offsets), [[0,12,24,40,48],[0,48],[0,12,24,40,48]]);
+  assert.deepEqual(gl.offsets, []);
+  gl.drawElements = () => { throw new Error("kesinti"); };
+  assert.throws(() => r.drawMesh(near, true), /kesinti/);
+  assert.equal(bound(), null);
+  r.free({ near, far });
+  assert.deepEqual(calls.deleted, calls.layouts);
+  assert.deepEqual(calls.buffers, [1,2,3,4]);
+});
+
+test("Dizi uzantısı veya ayrılabilen kaynak yoksa geleneksel çizim sürer", () => {
+  for (const support of [null, "unavailable"]) {
+    const { r, gl, calls } = playerRenderer(support);
+    const near = { vb: 1, ib: 2, n: 90 };
+    for (const depth of [false, true, false]) r.drawMesh(near, depth);
+    assert.deepEqual(calls.draws, [[2,90],[2,90],[2,90]]);
+    assert.deepEqual(gl.offsets, [0,12,24,40,48,0,48,0,12,24,40,48]);
+    assert.equal(calls.layouts.length, support ? 2 : 0);
+    r.free({ near });
+    assert.deepEqual(calls.deleted, []);
+  }
+});
+
+test("Maç kapatıldıktan sonra gelen WebGL geri yükleme olayı artık oyuncuları kurmaz", () => {
+  const doc = Object.assign(new EventTarget(), { documentElement: { style: {} } });
+  const dispose = Function("window", "document", "cancelAnimationFrame",
+    "return ({" + part("  dispose() {\n    if (this.dead)", "\n});") + "}).dispose;"
+  )(new EventTarget(), doc, () => {});
+  const cv = new EventTarget();
+  let events = 0;
+  const game = {
+    el: { cv, settings: {}, wrap: { remove() {} } }, snd: { stopAll() {} },
+    X: { gl: { isContextLost: () => true } },
+    onLost: () => events++, onRestore: () => events++
+  };
+  cv.addEventListener("webglcontextlost", game.onLost);
+  cv.addEventListener("webglcontextrestored", game.onRestore);
+  cv.dispatchEvent(new Event("webglcontextlost"));
+  dispose.call(game);
+  cv.dispatchEvent(new Event("webglcontextrestored"));
+  cv.dispatchEvent(new Event("webglcontextlost"));
+  assert.equal(events, 1);
+});
