@@ -5336,7 +5336,8 @@ class Game {
     this.motionPref = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     this.scale = 1;
     this.frameAvg = 16;
-    this.touchDisplay = navigator.maxTouchPoints > 0;
+    // Bazı WebKit sürümleri dokunmatik ana işaretçiye rağmen sıfır nokta bildirir.
+    this.touchDisplay = navigator.maxTouchPoints > 0 || !!window.matchMedia?.('(pointer: coarse)').matches;
     this.slowFor = 0;
     this.fastFor = 0;
     this.cam = { x: 0, y: 6, z: 8, tx: 0, ty: 1, tz: -10, mode: '', blend: 1, lift: 0, px: 0, py: 0, pz: 0, ptx: 0, pty: 0, ptz: 0 };
@@ -5390,7 +5391,7 @@ class Game {
     this.hand = handLoad();
     w.classList.add('ky-courier', 'hand-' + this.hand);
     // Sadece Kurye'nin stil önbelleğini bu sürümle eşleştir.
-    w.dataset.kyVersion = '47';
+    w.dataset.kyVersion = '48';
     const arrow = (angle) => `<svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32" fill="currentColor">
       <path transform="rotate(${angle} 16 16)" d="M14 3a3 3 0 0 1 4 0l11 11a3 3 0 0 1-4 4l-6-6v15a3 3 0 0 1-6 0V12l-6 6a3 3 0 0 1-4-4Z"/>
     </svg>`;
@@ -5482,6 +5483,7 @@ class Game {
       bottom: 'auto', animation: 'none',
     });
     this.dots = new Map();
+    this.routePositions = new WeakMap();
     this.prevOverflow = document.documentElement.style.overflow;
     document.documentElement.style.overflow = 'hidden';
     // ev sahibi çıkışı: iki dokunuşla
@@ -5875,6 +5877,7 @@ class Game {
   }
 
   makeWorld(seed, tod) {
+    this.nextScene = null;
     this.releaseDistricts();
     if (this.street && !this.lost) freeMesh(this.X, this.street.mesh);
     if (this.fronts && !this.lost) freeMesh(this.X, this.fronts.mesh);
@@ -6330,6 +6333,7 @@ class Game {
       if (this.fairing) freeMesh(this.X,this.fairing);
       this.fairing = null;
       this.bike = model;
+      this.nextScene = null;
       try { localStorage.setItem(this.garageKey,id); } catch { /* Seçim bu oyunda kalır. */ }
     }
     return true;
@@ -6382,6 +6386,7 @@ class Game {
     if (style!==this.gear[key]) {
       this.clearGearMeshes();
       this.gear[key] = style;
+      this.nextScene = null;
       const {helmet,jacket} = this.gear;
       try { localStorage.setItem(this.gearKey,JSON.stringify({helmet:helmet.id,jacket:jacket.id})); }
       catch { /* Depolama kapalıysa oyun belleğindeki seçim geçerli. */ }
@@ -6476,7 +6481,11 @@ class Game {
       }
       dialog.close();
     };
-    dialog.onclose = ()=>dialog.remove();
+    this.garageDialog = dialog;
+    dialog.onclose = ()=>{
+      if (this.garageDialog===dialog) this.garageDialog = null;
+      dialog.remove();
+    };
     dialog.showModal();
   }
 
@@ -6745,6 +6754,8 @@ class Game {
     }
     if (key !== this.panelKey) {
       this.panelKey = key;
+      this.garageDialog = null;
+      this.nextScene = null;
       const p = this.el.panel;
       p.innerHTML = html;
       p.classList.toggle('on', !!html);
@@ -11593,6 +11604,19 @@ class Game {
     if (deliveryInfo.textContent!==info) deliveryInfo.textContent = info;
   }
 
+  // Çubuk ekrandan dar. Dokunmatikte en çok yarım CSS pikseli
+  // yuvarlayarak aynı konumu tekrar tekrar yazmaktan kaçın.
+  routePosition(node, property, distance) {
+    let ratio = clamp(distance / KY.LEN, 0, 1);
+    if (this.touchDisplay) {
+      const steps = Math.max(320, this.vw || 0);
+      ratio = Math.round(ratio * steps) / steps;
+    }
+    if (this.routePositions.get(node) === ratio) return;
+    this.routePositions.set(node,ratio);
+    node.style[property] = `${ratio * 100}%`;
+  }
+
   hud(sNow) {
     const v = this.view;
     if (!v) return;
@@ -11613,7 +11637,7 @@ class Game {
       const s = Math.max(0, Math.ceil((end - sNow) / 1000));
       if (this.cdEl.textContent !== String(s)) {
         this.cdEl.textContent = String(s);
-        const timer = this.el.panel.querySelector('.ky-garage .ky-back span');
+        const timer = this.garageDialog?.querySelector('.ky-back span');
         if (timer) timer.textContent = ' · '+s+' sn';
       }
     }
@@ -11634,7 +11658,8 @@ class Game {
     this.showDelivery(r,v.phase);
     if (note !== this.noteText) { this.noteText = note; this.el.note.textContent = note; this.el.note.classList.toggle('on', !!note); }
     this.showCombo(racing ? r : null);
-    this.el.lbls.hidden = v.phase !== 'race';
+    const hideLabels = v.phase !== 'race';
+    if (this.el.lbls.hidden !== hideLabels) this.el.lbls.hidden = hideLabels;
     if (!racing) return;
     // süre
     const raceMs = r && r.done ? (this.myServer?.f ?? this.finishMs) : Math.max(0, sNow - v.startAt);
@@ -11664,13 +11689,13 @@ class Game {
         this.el.bar.appendChild(d);
         this.dots.set(s.id, d);
       }
-      d.style.left = `${clamp((s.f != null ? KY.LEN : s.d) / KY.LEN, 0, 1) * 100}%`;
+      this.routePosition(d,'left',s.f != null ? KY.LEN : s.d);
     });
     this.dots.forEach((d, id) => { if (!seen.has(id)) { d.remove(); this.dots.delete(id); } });
     // İzleyici liderin mesafesini takip eder, kişisel sayaçlar yalnızca yarışçıya aittir.
     const distance = r ? (r.done ? KY.LEN : r.d) : (st[0]?.f != null ? KY.LEN : st[0]?.d ?? 0);
     const progress = clamp(distance, 0, KY.LEN);
-    this.el.fill.style.width = `${progress / KY.LEN * 100}%`;
+    this.routePosition(this.el.fill,'width',progress);
     const remaining = Math.ceil(KY.LEN - progress);
     if (remaining !== this.lastRemaining) {
       this.lastRemaining = remaining;
@@ -11804,6 +11829,15 @@ class Game {
     } catch { /* yok say */ }
   }
 
+  // Sadece kartların arkasındaki sahneyi seyrek çiz. Geri sayım,
+  // sürüş, ses, ağ ve göstergeler her ekran yenilemesinde çalışır.
+  backdropRate(sNow) {
+    if (!this.touchDisplay) return 0;
+    const v = this.view;
+    if (v?.phase==='ready' && v.startAt-sNow>3300) return this.garageDialog?.open ? 15 : 30;
+    return v?.phase==='result' || v?.phase==='final' ? 15 : 0;
+  }
+
   /* ---------- ana döngü ---------- */
   frame(now) {
     if (this.dead) return;
@@ -11815,6 +11849,7 @@ class Game {
     dt = Math.min(dt, 0.1);
     this.time += dt;
     try {
+      const oldWidth = this.vw, oldHeight = this.vh;
       this.vw = this.el.wrap.clientWidth;
       this.vh = this.el.wrap.clientHeight;
       const sNow = this.ctx.serverNow();
@@ -11841,17 +11876,22 @@ class Game {
         }
       }
       this.net(sNow);
-      // Sonuç kartının arkasındaki sahne için 15 kare/sn yeterli.
-      // Simülasyon, ağ ve geri sayım aynı sıklıkta çalışmaya devam eder.
-      const backdrop = this.touchDisplay && (v?.phase==='result' || v?.phase==='final');
-      if (!backdrop || this.backdropAt == null || now-this.backdropAt >= 1000/15-.5) {
+      const rate = this.backdropRate(sNow);
+      const reset = rate !== this.sceneRate || this.nextScene == null ||
+        this.vw !== oldWidth || this.vh !== oldHeight;
+      if (!rate || reset || now+.5 >= this.nextScene) {
         this.draw(sNow);
-        this.backdropAt = backdrop ? now : null;
+        this.sceneRate = rate;
+        if (rate) {
+          // Küçük zaman sapmalarını taşı, sekme uykusundan kalan kareleri biriktirme.
+          const period = 1000/rate;
+          this.nextScene = (reset || now-this.nextScene >= period ? now : this.nextScene) + period;
+        }
       }
       this.hud(sNow);
       this.emo.frame((pid) => this.emoAnchor(pid), (pid) => this.emoName(pid));
       // Az çizilen arka planı yarış performansına katma.
-      if (!backdrop) autoRes(this, raw);
+      if (!rate || !this.q || window.__qKilit != null) autoRes(this, raw);
     } catch (e) {
       if (!this.errLogged) { this.errLogged = true; console.error('[kurye]', e); }
     }
@@ -11859,6 +11899,7 @@ class Game {
 
   restore() {
     try {
+      this.nextScene = null;
       this.trafficKit = null;
       this.districts = this.districtTexture = null;
       this.walkKit = this.foliage = null;

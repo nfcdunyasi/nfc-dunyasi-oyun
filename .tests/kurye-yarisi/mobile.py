@@ -1,15 +1,19 @@
 """Measure real canvas buffer sizes, never infer hardware FPS from software WebGL."""
+from pathlib import Path
 import sys
 sys.dont_write_bytecode = True
 from browser import SETUP, local, close_game, sync_playwright
 
 baseline = '--baseline' in sys.argv
 with sync_playwright() as pw:
-    for gl in [False, True]:
-        chromium = pw.chromium.launch(executable_path='/usr/bin/chromium',
-            args=['--enable-unsafe-swiftshader' if gl else '--disable-webgl'])
+    for mode in (['webkit'] if '--webkit' in sys.argv else ['2d','webgl']):
+        if mode=='webkit':
+            browser = pw.webkit.launch(executable_path=pw.webkit.executable_path)
+        else:
+            browser = pw.chromium.launch(executable_path='/usr/bin/chromium',
+                args=['--enable-unsafe-swiftshader' if mode=='webgl' else '--disable-webgl'])
         for touch, width, height in [(True,1024,768), (True,390,844), (False,800,600)]:
-            page = chromium.new_page(has_touch=touch,is_mobile=touch,device_scale_factor=2,
+            page = browser.new_page(has_touch=touch,is_mobile=touch,device_scale_factor=2,
                 viewport={'width':width,'height':height})
             errors = []
             page.on('pageerror', lambda e: errors.append(str(e)))
@@ -25,7 +29,9 @@ with sync_playwright() as pw:
                 g.vw=g.el.wrap.clientWidth;
                 g.vh=g.el.wrap.clientHeight;
             }""")
-            assert page.evaluate("!!g.X")==gl
+            gl = page.evaluate("!!g.X")
+            if mode!='webkit': assert gl==(mode=='webgl')
+            if not baseline: assert page.evaluate("g.touchDisplay")==touch
             def measure(level):
                 return page.evaluate("""lv=>{
                     window.__qKilit=lv;
@@ -51,7 +57,7 @@ with sync_playwright() as pw:
                 if touch: assert small[0]<w and small[1]<h
                 page.set_viewport_size({'width':height,'height':width})
                 assert measure(0)==[h,w,height,width]
-                assert page.evaluate("""()=>{
+                assert page.evaluate("""touch=>{
                     // Count draws only. The HUD must still tick each animation frame.
                     let draws=0,ticks=0;
                     g.draw=()=>draws++;
@@ -65,7 +71,7 @@ with sync_playwright() as pw:
                         const start=now;
                         for(let i=1;i<=n;i++){now=start+1000*i/n;step(n);}
                         if(ticks!==n || g.cdEl.textContent!=='9')return false;
-                        if(navigator.maxTouchPoints ? draws<13 || draws>16 : draws!==n)return false;
+                        if(touch ? draws<13 || draws>16 : draws!==n)return false;
                         g.view.phase='race';
                         g.view.startAt=now+1000;
                         g.panel();
@@ -74,8 +80,18 @@ with sync_playwright() as pw:
                         if(draws!==10)return false;
                     }
                     return !g.errLogged;
-                }""")
+                }""",touch)
             close_game(page,'kurye-yarisi')
+            if not baseline:
+                page.evaluate("""() => {
+                    now=10000;
+                    openGame('kurye-yarisi',{phase:'ready',racing:true});
+                    window.g=games['kurye-yarisi']._dbg().G;
+                    cancelAnimationFrame(g.raf);
+                }""")
+                stats=page.evaluate(Path(__file__).with_name('mobile_frames.js').read_text(),touch)
+                print('Synthetic draws and bar writes',stats)
+                close_game(page,'kurye-yarisi')
             assert not errors,errors
             page.close()
-        chromium.close()
+        browser.close()
