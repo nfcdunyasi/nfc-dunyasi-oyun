@@ -348,6 +348,44 @@ function playerRenderer(support) {
   return { r, gl, calls, bound: () => current };
 }
 
+test("Uzak saha modelinde şort, bacak ve krampon aralığı gövdeden önce biter", () => {
+  for (const keeper of [true,false]) for (const tier of ["near","replay","far","distant"]) {
+    const mesh = athGeo(model(keeper),tier);
+    if (tier === "near" || tier === "replay") {
+      assert.equal(mesh.lowerCount,undefined);
+      continue;
+    }
+    const n = mesh.lowerCount;
+    assert.ok(n > 0 && n < mesh.ix.length && n % 3 === 0);
+    const heights = mesh.ix.slice(0,n).map(i => mesh.v[i*15+1]);
+    assert.ok(Math.max(...heights) <= 1.06 && Math.min(...heights) < 0.05);
+    assert.ok(mesh.ix.slice(n).some(i => mesh.v[i*15+1] > 1.6));
+  }
+});
+
+test("Yalnız saha renginde arka yüzler elenir, kesintide ve ikinci aralıkta durum geri alınır", () => {
+  for (const support of [false,"full"]) {
+    const { r, gl, bound } = playerRenderer(support);
+    const far = {vb:1,ib:2,n:99,lowerCount:60};
+    const rows = [];
+    let cull = false;
+    gl.CULL_FACE = 11;
+    gl.enable = v => { assert.equal(v,11); cull = true; };
+    gl.disable = v => { assert.equal(v,11); cull = false; };
+    gl.drawElements = (_,n,type,offset) => rows.push([n,offset,cull]);
+    r.drawMesh(far,false);
+    r.fieldView = true;
+    r.drawMesh(far,false);
+    r.drawMesh(far,true);
+    r.drawMesh({vb:3,ib:4,n:120},false);
+    assert.deepEqual(rows,[[99,0,false],[60,0,true],[39,120,false],[99,0,false],[120,0,false]]);
+    gl.drawElements = () => { throw Error("kesinti"); };
+    assert.throws(() => r.drawMesh(far,false),/kesinti/);
+    assert.equal(cull,false);
+    assert.equal(bound(),null);
+  }
+});
+
 test("Renk, gölge ve uzak oyuncu ayrı dizileri tekrar kullanır, çıkışta hepsi serbest kalır", () => {
   const { r, gl, calls, bound } = playerRenderer("full");
   const near = { vb: 1, ib: 2, n: 90 }, far = { vb: 3, ib: 4, n: 24 };

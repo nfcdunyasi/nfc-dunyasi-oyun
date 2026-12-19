@@ -456,6 +456,49 @@ test("Dört yanıtsız isteğin ardından elle yenileme, tek dokunuşla sadece d
   assert.equal(g.canAct(),true);
 });
 
+test("Ağ dönüşü uzun beklemeyi kısaltır, çift bildirim sonraki isteği erkene çekmez", () => {
+  const g = onlineField();
+  for (const now of [1300,2500,4900]) g.checkLink(now);
+  g.retrySync(5100,true);
+  g.retrySync(5700,true);
+  g.checkLink(6099);
+  assert.equal(g.sent.length,3);
+  g.checkLink(6100);
+  assert.equal(g.sent.length,4);
+  g.checkLink(7300);
+  assert.equal(g.el.retry.hidden,false);
+  assert.equal(g.sent.length,4);
+});
+
+test("Son otomatik isteğin yanıtını beklerken ağ dönerse tek yenileme saklanır", () => {
+  const g = onlineField();
+  for (const now of [1300,2500,4900,9700]) g.checkLink(now);
+  g.retrySync(9900,true);
+  g.retrySync(10000,true);
+  g.checkLink(10899);
+  assert.equal(g.sent.length,4);
+  g.checkLink(10900);
+  assert.deepEqual(g.sent.slice(4),[{action:"sync",payload:{}}]);
+  assert.equal(g.el.retry.hidden,true);
+  g.retrySync(10901,true);
+  g.checkLink(12100);
+  g.checkLink(24000);
+  assert.equal(g.sent.length,5);
+  assert.equal(g.el.retry.hidden,false);
+});
+
+test("Erken gelen paket, ağ dönüşünde bekleyen isteği yeni kesintiye taşımaz", () => {
+  const g = onlineField();
+  for (const now of [1300,2500,4900,9700]) g.checkLink(now);
+  g.retrySync(9900,true);
+  g.ingest({srv:11000,rs:5,ctl:1,P:[[6,-3,1,2,1,0]]});
+  assert.equal(g.stalled,false);
+  g.lastStateAt = 10000;
+  for (const now of [10900,11200,12400,14800,19600,20800]) g.checkLink(now);
+  assert.equal(g.sent.length,8);
+  assert.equal(g.el.retry.hidden,false);
+});
+
 test("Yenileme maç bitince veya görüntü yokken kapalı, grafik geri yüklenince tekrar açılır", () => {
   const g = onlineField();
   for (const now of [1300, 2500, 4900, 9700, 11000]) g.checkLink(now);

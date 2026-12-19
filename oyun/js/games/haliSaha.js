@@ -2516,7 +2516,7 @@ function athGeo(o, detail = 'near') {
   const yT = 1.526, yB = 0.93;
   const tl = loftY(profile(TOR, distant ? [0, 2, 4, 6, 9, 13] : [0, 2, 4, 6, 8, 10, 12, 13]), ST, (i, k, p, r) => ({ c: WT, uv: UVW, b: r.y < 1.07 ? [BN.pel, BN.spi, sst(0.95, 1.09, r.y)] : [BN.spi, BN.che, sst(1.1, 1.34, r.y)] }));
   tl.G.forEach((row, i) => { const us = arcU(row.map((qq) => qq.p), ST); row.forEach((qq, k) => { qq.uv = [us[k], ((yT - qq.p[1]) / (yT - yB)) * 0.5]; }); });
-  mb.grid(tl.G, tl.cen);
+  if (!far) mb.grid(tl.G, tl.cen);
   // şort gövdesi (kalça)
   const SHR = [[1.06, 0.134, 0.087, 0.09, 0.95, 0], [1.02, 0.145, 0.094, 0.1, 0.95, -0.002], [0.97, 0.157, 0.1, 0.11, 0.92, -0.004], [0.925, 0.152, 0.088, 0.104, 0.92, -0.006],
     [0.9, 0.11, 0.062, 0.075, 0.95, -0.006], [0.89, 0.05, 0.028, 0.034, 1, -0.006], [0.888, 0, 0, 0, 1, -0.006]].map(([y, ax, af, ab, e, cz]) => ({ y, cx: 0, cz, ax, af, ab, e }));
@@ -2550,6 +2550,18 @@ function athGeo(o, detail = 'near') {
       return { c, uv: UVW, b: b1(BN.ft[j]) };
     });
     mb.grid(bt.G, bt.cen);
+  }
+  if (far) {
+    // Şort ve bacak halkaları yukarıdan aşağıya, krampon topuktan
+    // buruna dizilir. Bu bölümün dış yüzünü saat yönünün tersine çevir.
+    // Açık yaka, omuz ve saç yüzeyleri iki yönden görünmeye devam etsin.
+    mb.lowerCount = mb.ix.length;
+    for (let i = 0; i < mb.lowerCount; i += 3) {
+      const b = mb.ix[i + 1];
+      mb.ix[i + 1] = mb.ix[i + 2];
+      mb.ix[i + 2] = b;
+    }
+    mb.grid(tl.G, tl.cen);
   }
   // kollar: omuz başı (forma), kol ağzı şeridi, ten; kaleci uzun kollu
   const ARM = [[1.478, 0.01, -0.03, 'J'], [1.474, 0.036, -0.026, 'J'], [1.462, 0.054, -0.016, 'J'], [1.44, 0.063, -0.008, 'J'], [1.4, 0.065, -0.004, 'J'], [1.35, 0.063, -0.003, 'J'],
@@ -2973,7 +2985,7 @@ class AthR {
     const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(geo.ix), gl.STATIC_DRAW);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
     this.X.lastBuf = null;
-    return (actor[key] = { vb, ib, n: geo.ix.length, bounds: skinBounds(vertices) });
+    return (actor[key] = { vb, ib, n: geo.ix.length, lowerCount: geo.lowerCount, bounds: skinBounds(vertices) });
   }
   free(m) {
     if (!m) return;
@@ -2998,7 +3010,13 @@ class AthR {
     if (layout) vao.bindVertexArrayOES(layout);
     try {
       if (!layout || first) this.bind(m, depth);
-      gl.drawElements(gl.TRIANGLES, m.n, gl.UNSIGNED_SHORT, 0);
+      const lower = this.fieldView && !depth ? m.lowerCount || 0 : 0;
+      if (lower) {
+        gl.enable(gl.CULL_FACE);
+        try { gl.drawElements(gl.TRIANGLES, lower, gl.UNSIGNED_SHORT, 0); }
+        finally { gl.disable(gl.CULL_FACE); }
+      }
+      gl.drawElements(gl.TRIANGLES, m.n - lower, gl.UNSIGNED_SHORT, lower * Uint16Array.BYTES_PER_ELEMENT);
     } finally {
       if (layout) {
         vao.bindVertexArrayOES(null);
@@ -4268,7 +4286,7 @@ class Game {
   bindInput() {
     const w = this.el.wrap, pb = this.el.pb, sb = this.el.sbt;
     this.el.take.addEventListener('click', () => this.takeControl());
-    this.onRetry = () => this.retrySync(performance.now());
+    this.onRetry = e => this.retrySync(performance.now(), e.type === 'online');
     this.el.retry.addEventListener('click', this.onRetry);
     window.addEventListener('online', this.onRetry);
     // Her tuş yalnız kendi parmağını dinler. İptal edilen bir dokunuş vuruş üretmez.
@@ -4409,7 +4427,7 @@ class Game {
       this.onBlur();
       // Sekme askıdayken geçen süre hız ve kalite ölçümüne girmesin.
       this.lastT = performance.now();
-      if (!document.hidden) this.retrySync(this.lastT);
+      if (!document.hidden) this.retrySync(this.lastT, true);
     };
     document.addEventListener('visibilitychange', this.onVisibility);
     window.addEventListener('pagehide', this.onBlur);
@@ -5185,6 +5203,8 @@ class Game {
     this.stalled = value;
     this.syncTries = 0;
     this.syncNext = 0;
+    this.syncEarliest = 0;
+    this.syncWake = false;
     this.syncInterruption();
   }
   // Ağ döndüğünde görüntü hâlâ kapalı olabilir. İki durum da
@@ -5209,8 +5229,12 @@ class Game {
     // Sonuçta sunucu döngüsü durur. Son paket kaçtıysa durumu yeniden iste.
     if (now < this.syncNext) return;
     if (this.syncTries < SYNC_DELAYS.length) {
+      this.syncWake = false;
+      this.syncEarliest = now + LINK_TIMEOUT;
       this.syncNext = now + SYNC_DELAYS[this.syncTries++];
       this.sendQ('sync');
+    } else if (this.syncWake) {
+      this.retrySync(now);
     } else if (!this.lost && this.el.retry.hidden) {
       this.el.linkText.textContent = 'Yanıt alınamadı';
       this.el.retry.hidden = false;
@@ -5218,9 +5242,19 @@ class Game {
   }
   // Sonuç kaybolduysa maç saati artık yeni paket üretmez. Otomatik
   // denemeler bitince dokunuş ve ağ dönüşü aynı bekleme süresini paylaşır.
-  retrySync(now) {
-    if (!this.stalled || this.syncTries < SYNC_DELAYS.length || now < this.syncNext || this.lost ||
+  retrySync(now, resumed = false) {
+    if (!this.stalled || this.lost ||
         document.hidden || this.dead || this.view?.phase !== 'play' || this.view.drill?.result) return;
+    // Ağ veya sekme geri geldiğinde uzun beklemeyi kısalt. Son otomatik
+    // isteğin yanıt süresi dolmadıysa dönüşü bir kez hatırla. Yeni durum
+    // gelirse setStalled(false) bu isteği gönderilmeden iptal eder.
+    if (resumed && this.syncEarliest) {
+      this.syncNext = this.syncEarliest;
+      this.syncWake = true;
+    }
+    if (this.syncTries < SYNC_DELAYS.length || now < this.syncNext) return;
+    this.syncWake = false;
+    this.syncEarliest = 0;
     this.syncNext = now + LINK_TIMEOUT;
     this.el.retry.hidden = true;
     this.el.linkText.textContent = 'Maç bilgisi alınıyor…';
