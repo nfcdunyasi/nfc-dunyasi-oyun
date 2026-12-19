@@ -682,3 +682,64 @@ test("Ara çözünürlükte gol ve kesinti süreleri canlı oyuna karışmaz, ka
   q.startLow();
   assert.equal(width(),608);
 });
+
+test("Antrenman ilk karelerde lobinin tamponunu korur ve yavaş açılışta otomatik kaliteyi seçer", () => {
+  const start = src.indexOf("const automatic = this.X");
+  const end = src.indexOf("this.draw();", start);
+  assert.ok(start > 0 && end > start);
+  const opening = Function("window", "document", "raw", "now", "afterIntro", [
+    "const afterProbe = false;",
+    src.slice(start, end), "}"
+  ].join("\n"));
+  for (const kind of ["pass", "curl", "defend"]) {
+    for (const mode of ["auto", "fast", "locked", "match"]) {
+      const q = new PitchDensity();
+      const game = {
+        view: {phase: "play", sub: "live", drill: mode === "match" ? null : {kind}},
+        pitchDensity: q, q: {lv: 0}, X: {}, el: {settings: {open: false}},
+        drawWidth: 390, vw: 390, drawHeight: 844, vh: 844, scale: 1
+      };
+      const w = mode === "locked" ? {__qKilit: 0} : {};
+      const sample = mode === "fast" ? 16 : 86;
+      let now = 0;
+      for (const ms of [16, 920, sample, sample]) {
+        opening.call(game, w, {}, ms / 1000, now += ms, now > 16);
+        assert.equal(q.previewIntro, mode === "auto" || mode === "fast");
+        assert.equal(game.q.lv, 0);
+      }
+      opening.call(game, w, {}, sample / 1000, now + sample, true);
+      assert.equal(q.previewIntro, false);
+      assert.equal(game.q.lv, mode === "auto" ? 6 : 0);
+      assert.equal(q.level, mode === "auto" ? 2 : 0);
+    }
+  }
+});
+
+test("Antrenmanda yük azalınca görüntü toparlanır, ölçüm maç istatistiklerine karışmaz", () => {
+  const start = src.indexOf("const v = this.view;", src.indexOf("const automatic = this.X"));
+  const end = src.indexOf("this.lastDraw = now;", start);
+  assert.ok(start > 0 && end > start);
+  const sample = Function("window", "document", "training", "automatic", "sameSize", "raw", "now", "rpOn",
+    src.slice(start, end));
+  const q = new PitchDensity();
+  const g = {
+    view: {phase: "play", sub: "live", drill: {kind: "pass"}, rs: 1},
+    pitchDensity: q, q: {lv: 6}, perf: new FrameStats(), el: {settings: {open:false}}
+  };
+  q.startLow();
+  let now = 0;
+  function run(frames, ms = 16) {
+    for (let i=0; i<frames; i++) sample.call(g, {}, {}, true, true, true, ms/1000, now += ms, false);
+  }
+  run(80);
+  g.view.rs++;
+  run(1);
+  assert.equal(q.frames, 0);
+  run(300);
+  assert.equal(q.level, 1);
+  g.view.drill.result = "received";
+  run(320, 60);
+  assert.equal(q.level, 1);
+  assert.equal(q.frames, 0);
+  assert.equal(g.perf.count, 0);
+});

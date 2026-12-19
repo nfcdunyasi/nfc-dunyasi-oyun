@@ -13,7 +13,7 @@ function part(a, b, text = src) {
 }
 
 // Gerçek tribün ve çit modellerini üret. Yalnız WebGL yükleme ve çizim çağrılarını taklit et.
-const { HS, MB, M, turfGrid, envModel, standModel, fenceModel, staticMesh, drawStatic, drawEnvironment, groundFillsView, crowdVerts, quadBlocks, quadMesh, visibleQuads, ContactShadows, goalNetModel, GOAL_NET_BOUNDS } =
+const { HS, MB, M, turfGrid, envModel, standModel, fenceModel, lightMastModel, staticMesh, drawStatic, drawEnvironment, groundFillsView, crowdVerts, quadBlocks, quadMesh, visibleQuads, ContactShadows, goalNetModel, GOAL_NET_BOUNDS } =
   Function("clamp", "upload", "drawMesh", "detailOn", [
     part("const M = {", "/* ============================ WebGL", engine),
     part("const hexRGB =", "\n", engine), part("const C = (h,", "\n", engine),
@@ -23,7 +23,7 @@ const { HS, MB, M, turfGrid, envModel, standModel, fenceModel, staticMesh, drawS
     part("function crowdVerts(", "// sabit tohumlu rastgele"), part("const KY_R =", "\n"),
     part("const { HX, HZ, GW, GH, GD,", "// tribün seyircileri:"),
     "const ONE = [], ONE_M = [];",
-    "return { HS, MB, M, turfGrid, envModel, standModel, fenceModel, staticMesh, drawStatic, drawEnvironment, groundFillsView, crowdVerts, quadBlocks, quadMesh, visibleQuads, ContactShadows, goalNetModel, GOAL_NET_BOUNDS };"
+    "return { HS, MB, M, turfGrid, envModel, standModel, fenceModel, lightMastModel, staticMesh, drawStatic, drawEnvironment, groundFillsView, crowdVerts, quadBlocks, quadMesh, visibleQuads, ContactShadows, goalNetModel, GOAL_NET_BOUNDS };"
   ].join("\n"))((v, a, b) => Math.min(b, Math.max(a, v)),
     (_, d, kind) => ({ b: d, n: d.length / ({lit: 10, tex: 8, un: 7})[kind], kind }),
     (calls, r) => calls.push([r.o, r.n]),
@@ -404,4 +404,40 @@ test("Geç çizilen gökyüzü yalnız boş piksellere düşer ve hata halinde d
   sky({ gl }, {}, {});
   assert.throws(() => sky({ gl }, { fail: true }, {}), /çizim/);
   assert.deepEqual(calls, [[1,1],"gök",[0,1],[1,1],"gök",[0,1]]);
+});
+
+test("Saha kamerası görünmeyen projektör kasasını ve üst koltuk sıralarını göndermez", () => {
+  const lights = [];
+  const masts = staticMesh(null, (mb, split) => {
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      lightMastModel(mb, sx * (HS.HX + 3.6), sz * (HS.HZ + 3.4), lights, split);
+      split();
+    }
+  });
+  assert.equal(lights.length, 32);
+  for (const side of [-1, 1]) for (const sign of [-1, 1]) {
+    const stand = staticMesh(null, (mb, split) => standModel(mb, -side, 48, split));
+    const vp = new Float32Array(16), P = new Float32Array(16), V = new Float32Array(16);
+    const x = sign * 17.01;
+    M.persp(P, 0.56, 844/390, 0.4, 420);
+    M.look(V, x, 11.63, side*14.9, x, 0, -side*2.05);
+    M.mul(vp, P, V);
+    for (const mesh of [masts, stand]) {
+      const calls = [];
+      drawStatic(calls, mesh, vp);
+      const shown = new Uint8Array(mesh.n);
+      for (const [offset, count] of calls) shown.fill(1, offset, offset + count);
+      const triangles = shown.reduce((s, n) => s+n, 0) / 3;
+      assert.ok(triangles > 0 && triangles < (mesh === masts ? 120 : 1150), triangles + " üçgen");
+      // Atlanan üç köşenin de aynı düzlemin dışında kalması gerekir.
+      for (let i=0; i<mesh.n; i+=3) if (!shown[i]) {
+        const outside = (axis, s) => [i, i+1, i+2].every(j => {
+          const d = mesh.b, o = j*10;
+          const dot = k => vp[k]*d[o]+vp[k+4]*d[o+1]+vp[k+8]*d[o+2]+vp[k+12];
+          return dot(3)+s*dot(axis) < 0;
+        });
+        assert.ok([0,1].some(axis => outside(axis, 1) || outside(axis, -1)));
+      }
+    }
+  }
 });

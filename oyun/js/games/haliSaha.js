@@ -773,11 +773,13 @@ function goalNetModel(mb, s) {
   }
 }
 // projektör direği: köşelerde, sahaya dönük lamba bankı (parlayan lambalar)
-function lightMastModel(mb, x, z, glow) {
+function lightMastModel(mb, x, z, glow, split) {
   const pole = C('#3b4350', -0.4), frame = C('#2a303a', -0.4);
   const H = 15;
   mb.cyl(x, 0, z, 0.22, H, 0.13, 10, pole);
   mb.cyl(x, 0, z, 0.42, 0.5, 0.42, 10, C('#59606b'));
+  // Direğin tabanı kadraja girse bile tepedeki lambalar çoğunlukla görünmez.
+  split();
   const yaw = Math.atan2(-x, -z), tilt = 2.2;
   const Mt = M.set(new Float32Array(16), x, H, z, yaw, tilt);
   mb.push().T(x, H, z, yaw, tilt);
@@ -1122,12 +1124,19 @@ function standModel(mb, s, seed, split) {
   }
   // koltuklar: her sırada 0,58 m arayla, merdiven boşlukları hariç; tribün yarısına göre renk blokları
   const SEAT = [C('#d8382e', -0.35), C('#2f6fe3', -0.35), C('#e9e9e4', -0.35), C('#f2c230', -0.35)];
-  // Her koltuk bloğu ayrı sınanır. Saha kenarındaki kamerada uzak bloklar kadraj dışındadır.
-  split();
+  // Kamera alt basamakları görürken üst sıralar kadraj dışında kalabilir.
+  // Aynı bölümün sıralarını art arda tut, görünenleri tek çağrıda çiz.
+  const seats = [[]];
   for (let x = -ST_X + 0.45; x < ST_X - 0.3; x += 0.58) {
-    if (ST_AISLE.some(a => Math.abs(x - a) < 0.75)) { split(); continue; }
-    for (let r = 0; r < ST_N; r++) {
-      const { z1, y } = stRow(r), zb = z1 - 0.16;
+    const block = seats[seats.length - 1];
+    if (ST_AISLE.some(a => Math.abs(x - a) < 0.75)) {
+      if (block.length) seats.push([]);
+    } else block.push(x);
+  }
+  for (const block of seats) for (let r = 0; r < ST_N; r++) {
+    split();
+    const { z1, y } = stRow(r), zb = z1 - 0.16;
+    for (const x of block) {
       const col = x < -4 ? SEAT[(r + 7) % 9 === 0 ? 2 : 0] : x > 4 ? SEAT[(r + 3) % 9 === 0 ? 2 : 1] : SEAT[r % 3 === 0 ? 3 : 2];
       const xa = x - 0.21, xb = x + 0.21;
       mb.quad([xa, y + 0.4, zf(zb)], [xb, y + 0.4, zf(zb)], [xb, y + 0.82, zf(zb)], [xa, y + 0.82, zf(zb)], col, [x, y + 0.6, zf(zb + 2)]);
@@ -6290,7 +6299,7 @@ Object.assign(Game.prototype, {
     W.goalN = [mk((mb) => goalNetModel(mb, -1), 'tex'), mk((mb) => goalNetModel(mb, 1), 'tex')];
     W.masts = staticMesh(X, (mb, split) => {
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-        lightMastModel(mb, sx * (HX + 3.6), sz * (HZ + 3.4), glow);
+        lightMastModel(mb, sx * (HX + 3.6), sz * (HZ + 3.4), glow, split);
         split();
       }
     });
@@ -7977,7 +7986,10 @@ Object.assign(Game.prototype, {
           this.drawWidth !== this.vw || this.drawHeight !== this.vh)) {
         if (probe) this.lastProbe = now;
         const sameSize = this.drawWidth === this.vw && this.drawHeight === this.vh;
-        const intro = automatic && this.view?.sub === 'intro' && this.q?.lv < 6;
+        // Antrenman tanıtımı atlayıp doğrudan sahayı açar. İlk dokunuşun
+        // tam çözünürlükteki yükleme sırasında kesilmemesi için orada da ölç.
+        const training = this.view?.phase === 'play' && !!this.view.drill;
+        const intro = automatic && this.q?.lv < 6 && (this.view?.sub === 'intro' || training);
         const continuous = sameSize && afterIntro;
         const slowIntro = this.pitchDensity.checkIntro(raw * 1000, intro, continuous) ||
           this.pitchDensity.introSlow(raw * 1000, intro && continuous && !this.pitchDensity.previewIntro);
@@ -7997,7 +8009,13 @@ Object.assign(Game.prototype, {
           !document.hidden && !this.lost && !this.el.settings.open;
         const active = match && !rpOn && v.sub === 'live';
         const lowest = this.q?.lv === 6 && window.__qKilit == null;
-        this.pitchDensity.step(raw * 1000, active && this.perf.last != null, lowest);
+        // Aynı antrenmanda ardışık karelerle çözünürlüğü toparla. Sonuç
+        // kartını, yeniden başlatmayı ve antrenmanı maç sayacından ayrı tut.
+        const drillRun = training && automatic && sameSize && !this.stalled &&
+          !v.drill.result && v.sub === 'live' ? v.rs : null;
+        const sample = training ? drillRun != null && drillRun === this.lastDrillRun : active && this.perf.last != null;
+        this.lastDrillRun = drillRun;
+        this.pitchDensity.step(raw * 1000, sample, lowest);
         this.pitchDensity.goalSample(raw * 1000, lowest && match && v.sub === 'goal');
         this.perf.sample(now, active);
         this.lastDraw = now; this.drawWidth = this.vw; this.drawHeight = this.vh;
