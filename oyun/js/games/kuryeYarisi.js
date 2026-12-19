@@ -5436,7 +5436,7 @@ class Game {
       </div>
       <div class="panel"></div>`;
     // Diğer oyunlar da #ky kullanır. Bu stil sadece yarış açılırken yüklenir ve oyunla kaldırılır.
-    for (const sheet of ['ready', 'controls', 'hud']) {
+    for (const sheet of ['ready', 'controls', 'hud', 'results']) {
       const style = document.createElement('link');
       style.rel = 'stylesheet';
       style.href = new URL(`./kuryeYarisi/${sheet}.css`, import.meta.url).href;
@@ -5968,6 +5968,97 @@ class Game {
   }
 
   /* ---------- paneller ---------- */
+  // Madalyalar oyunun kendi kask renklerini taşır. Ortak kürsü diğer oyunlara aittir.
+  resultHelmet(color, winner) {
+    return `<svg class="ky-helmet" aria-hidden="true" viewBox="0 0 88 82" fill="none">
+      <ellipse cx="44" cy="76" rx="32" ry="5" fill="#0b082a" opacity=".6"/>
+      <path d="M9 57C6 35 19 18 42 18s35 15 36 35l3 12-6 9-29 2L17 65Z" fill="${color}" stroke="#0f0c27" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M12 56q13 6 21 4l13 11-28-8Z" fill="#170f37" opacity=".5"/>
+      <path d="M16 38q7-15 26-16l9 1-5 6q-13-3-30 9Z" fill="white" opacity=".7"/>
+      <path d="m47 20-6 11 8-1 6-9m3 1-5 8h4l4-7" fill="#fff"/>
+      <path d="M27 44q0-10 14-11l30 1q7 7 7 21l-24 3q-14 0-27-14Z" fill="#191632" stroke="#0e0d21" stroke-width="3"/>
+      <path d="M32 42q0-5 10-6l28 1 4 6-24 1-8 7Z" fill="#376392"/>
+      <path d="m45 36 8 1-10 11-5-4m18-7h4L46 52l-2-2Z" fill="#95e8ff"/>
+      <path d="M42 57q9 5 34 1l2 6-19 1Z" fill="white" opacity=".9"/>
+      <path d="M62 69h12M16 50l7 2m-6 3 7 2" stroke="#191632" stroke-width="3" stroke-linecap="round"/>
+      <circle cx="28" cy="43" r="6" fill="#141127"/><circle cx="28" cy="43" r="3" fill="#abb8d4"/>
+      ${winner ? `<path d="M22 2l12 8 8-9 7 10 13-7-5 15-32-1Z" fill="#ffda44" stroke="#241335" stroke-width="2" stroke-linejoin="round"/>
+        <path d="m42 7 3 5-4 3-3-4Z" fill="#f06720"/><path d="m26 15 30 1" stroke="#f5a72c" stroke-width="3"/>` : ''}
+    </svg>`;
+  }
+
+  resultCard(v, ctx) {
+    const final = v.phase === 'final';
+    const rows = (final ? v.scoreboard : v.results) || [];
+    const mine = rows.find(r=>r.id===ctx.me);
+    const bots = new Set((ctx.room?.players || []).filter(p=>p.isBot).map(p=>p.id));
+    const name = r => esc(bots.has(r.id) ? String(r.nickname).replace(/\s*🤖$/u,'') : r.nickname);
+    const color = r => pcol(r.c ?? 0);
+    const time = ms => (ms/1000).toFixed(2).replace('.',',')+' sn';
+    // Sunucu sırasını ve puanlarını koru. Teslimatsız yarışta kazanan gösterme.
+    const qualified = rows.filter(r=>final ? r.score>0 : r.t!=null);
+    const first = qualified[0];
+    // Genel puanı eşit olanlar aynı basamağı paylaşır. Yarış derecesini sunucu verir.
+    const rank = r => final ? (r.score>0 ? rows.findIndex(x=>x.score===r.score)+1 : '–') :
+      r.t==null ? '–' : r.place;
+    const draw = final && !!first && first.score===qualified[1]?.score;
+    let title = 'Yarış bitti';
+    if (final) {
+      title = !first ? 'Genel sonuçlar' : draw ? 'Zirvede eşitlik' :
+        first.id===ctx.me ? 'Şampiyonsun!' : `<bdi>${name(first)}</bdi> <span>kazandı!</span>`;
+    } else if (mine) {
+      title = mine.t==null ? 'Süre doldu' : mine.place===1 ? 'Yarışı kazandın!' : `${mine.place}. oldun`;
+    }
+    const kicker = final ? `${v.rounds} yarış · Genel puan` : `Yarış ${v.round} / ${v.rounds}`;
+    const podium = qualified.slice(0,3).map(r=>{
+      const place = rank(r);
+      return `<div class="ky-step ky-step-${place}">
+        ${this.resultHelmet(color(r),place===1 && !draw)}
+        <bdi>${name(r)}</bdi>
+        <div class="ky-plinth"><strong>${place}</strong><span>${final ? r.score+' puan' : time(r.t)}</span></div>
+      </div>`;
+    }).join('');
+    const lines = rows.map(r=>{
+      const me = r.id===ctx.me;
+      const pos = rank(r);
+      const tag = me ? 'Sen' : bots.has(r.id) ? 'Bot' : '';
+      return `<li class="ky-place${me ? ' ky-self' : ''}"${me ? ' aria-current="true"' : ''}>
+        <strong>${pos}</strong><i style="background:${color(r)}"></i>
+        <bdi>${name(r)}</bdi>${tag && r.nickname!==tag ? `<small>${tag}</small>` : ''}
+        ${final ? '' : `<span>${r.t==null ? 'Bitirmedi' : time(r.t)}</span>`}
+        <b>${final ? r.score+' puan' : '+'+r.pts}</b>
+      </li>`;
+    }).join('');
+    let recap = '';
+    if (final && v.best) {
+      recap = `<div class="ky-fastest"><strong>En hızlı teslimat</strong><bdi>${name(v.best)}</bdi>
+        <span>${time(v.best.t)} · ${v.best.round}. yarış</span></div>`;
+    } else if (!final && mine) {
+      recap = `<div class="ky-receipt"><span><b>${mine.it}</b> ürün</span><span><b>${mine.h}</b> çarpma</span>
+        ${mine.t!=null && this.combo?.best>=2 ? `<span class="ky-best">En uzun kombo · ${this.combo.best} ürün</span>` : ''}
+      </div>`;
+    }
+    const next = v.last ? 'Genel sonuçlar' : 'Sonraki yarış';
+    const actions = final ? (ctx.isHost ?
+      '<button type="button" class="btn ky-again" data-game-action="restart">Yeniden yarış</button><button type="button" class="btn ky-exit" data-act="exit-game">Oyunlara dön</button>' :
+      `<p>Yeni yarışı ${esc(ctx.hostName || 'oda sahibi')} başlatacak.</p>`) :
+      `<div class="ky-clock"><b data-cd></b> sn${ctx.isHost ? '' : ' sonra · '+next}</div>
+       ${ctx.isHost ? `<button type="button" class="btn ky-again" data-game-action="next">${next} →</button>` : ''}`;
+    return `<section class="card ky-results" aria-label="${final ? 'Genel sonuçlar' : 'Yarış sonuçları'}">
+      <div class="ky-stage">
+        <div class="ky-round">${kicker}</div>
+        <h2>${title}</h2>
+        ${podium ? `<div class="ky-steps" aria-hidden="true">${podium}</div>` :
+          '<div class="ky-empty">Henüz teslimat yok</div>'}
+      </div>
+      <div class="ky-ledger">
+        ${recap}
+        <ol class="ky-order" aria-label="${final ? 'Toplam puanlar' : 'Süreler ve kazanılan puanlar'}" tabindex="0">${lines}</ol>
+        <div class="ky-actions">${actions}</div>
+      </div>
+    </section>`;
+  }
+
   panel() {
     const v = this.view;
     if (!v) return;
@@ -6020,30 +6111,10 @@ class Game {
       } else key = 'count';
     } else if (v.phase === 'race') {
       key = 'race';
-    } else if (v.phase === 'result') {
-      const meR = v.results.find((r) => r.id === ctx.me);
-      key = `result|${v.round}|${ctx.isHost}`;
-      const title = meR?.place === 1 && meR.t ? '🏆 Birincisin!' : meR?.t ? `🏁 ${meR.place}. oldun` : `🏁 ${v.round}. yarış bitti`;
-      html = `<div class="card">
-        <div class="tt">${title}</div>
-        <div class="sub">${v.round}/${v.rounds}. yarışın sonuçları${meR?.t ? ` · ${FOOD_EMOJI[this.food[0]]} ${meR.it} topladın · 💥 ${meR.h} çarpma` : ''}</div>
-        ${meR?.t && this.combo?.best >= 2 ? `<div class="sub ky-best">En uzun kombo · ${this.combo.best} ürün</div>` : ''}
-        <ol class="res">${v.results.map((r) => `<li class="${r.id === ctx.me ? 'me' : ''}"><span class="pl">${r.t ? medal(r.place) : '·'}</span><i style="background:${pcol(r.c)}"></i><span class="nm">${esc(r.nickname)}</span><span class="t">${r.t ? fmtSec(r.t) : 'yolda kaldı'}</span><span class="p">+${r.pts}</span></li>`).join('')}</ol>
-        <div class="cd"><span>${v.last ? 'Genel sonuçlar' : 'Sonraki yarış'}</span><b data-cd></b></div>
-        ${ctx.isHost ? `<button class="kb btn" data-game-action="next">${v.last ? 'Sonuçlara geç ▶' : 'Sonraki yarış ▶'}</button>` : ''}
-      </div>`;
-    } else if (v.phase === 'final') {
-      const sb = v.scoreboard || [];
-      const top = sb[0];
-      key = `final|${sb.map((s) => s.id + s.score).join(',')}|${ctx.isHost}`;
-      html = `<div class="card">
-        <div class="tt">🏆 ${top ? `${esc(top.nickname)} kazandı!` : 'Yarış bitti!'}</div>
-        <div class="sub">3 yarışın toplam puanı</div>
-        ${podiumHTML(sb, ctx.me)}
-        <ol class="res">${sb.map((s, i) => `<li class="${s.id === ctx.me ? 'me' : ''}"><span class="pl">${medal(i + 1)}</span><i style="background:${pcol(s.c)}"></i><span class="nm">${esc(s.nickname)}</span><span class="p">${s.score}</span></li>`).join('')}</ol>
-        ${v.best ? `<div class="best">⚡ En hızlı teslimat: <b>${esc(v.best.nickname)}</b> · ${fmtSec(v.best.t)} (${v.best.round}. yarış)</div>` : ''}
-        ${ctx.isHost ? '<button class="kb btn" data-game-action="restart">Yeniden yarış 🔁</button><button class="kb alt btn" data-act="exit-game">← Oyunlara dön</button>' : `<p class="hint">Yeni yarışı ${esc(ctx.hostName)} başlatacak.</p>`}
-      </div>`;
+    } else if (v.phase === 'result' || v.phase === 'final') {
+      html = this.resultCard(v,ctx);
+      // Oda güncellemeleri listeyi başa sarmasın. Sayaç hud() içinde ilerler.
+      key = html;
     }
     if (key !== this.panelKey) {
       this.panelKey = key;
@@ -6051,6 +6122,7 @@ class Game {
       p.innerHTML = html;
       p.classList.toggle('on', !!html);
       p.classList.toggle('low', low);
+      p.classList.toggle('ky-score-panel', v.phase==='result' || v.phase==='final');
       this.cdEl = p.querySelector('[data-cd]');
       this.goBtn = p.querySelector('[data-game-action="go"]');
       this.panelLow = low && !!html;
@@ -9713,8 +9785,7 @@ class Game {
     const r = this.me;
     const racing = (v.phase === 'ready' || v.phase === 'race') && !!v.startAt;
     const el = racing ? (sNow - v.startAt) / 1000 : 0;
-    const showHud = racing || v.phase === 'result';
-    const vis = showHud ? 'visible' : 'hidden';
+    const vis = racing ? 'visible' : 'hidden';
     if (this.el.hud.style.visibility !== vis) this.el.hud.style.visibility = vis;
     // geri sayım
     if (v.phase === 'ready' || (v.phase === 'race' && el < 0.6)) {
@@ -9745,7 +9816,7 @@ class Game {
     if (note !== this.noteText) { this.noteText = note; this.el.note.textContent = note; this.el.note.classList.toggle('on', !!note); }
     this.showCombo(racing ? r : null);
     this.el.lbls.hidden = v.phase !== 'race';
-    if (!showHud) return;
+    if (!racing) return;
     // süre
     const raceMs = r && r.done ? (this.myServer?.f ?? this.finishMs) : Math.max(0, sNow - v.startAt);
     const tt = v.phase === 'result' ? '' : `${(raceMs / 1000).toFixed(1).replace('.', ',')} sn`;

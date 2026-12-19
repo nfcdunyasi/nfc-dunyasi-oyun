@@ -1,0 +1,249 @@
+/* Yalnız Kurye'nin yarış sonu ve genel puan ekranları. */
+#ky.ky-courier .ky-score-panel {
+  background: linear-gradient(180deg,#0c091c78,#0c091cbf);
+  touch-action: pan-y;
+}
+#ky.ky-courier .ky-results {
+  display: flex;
+  flex-direction: column;
+  max-width: 440px;
+  padding: 0;
+  border: 3px solid #110d23;
+  border-radius: 26px;
+  box-shadow: 0 6px 0 #100b24, 0 14px 36px #09082070;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  background: #fff8ea;
+  color: #19152e;
+}
+#ky.ky-courier .ky-stage {
+  flex: none;
+  min-width: 0;
+  padding: 16px 12px 0;
+  text-align: center;
+  color: white;
+  background:
+    radial-gradient(ellipse at 50% 115%,#6b49bd77,transparent 72%),
+    repeating-conic-gradient(from -5deg at 50% 104%,#ffffff06 0deg 10deg,transparent 10deg 20deg),
+    #1b1738;
+}
+#ky.ky-courier .ky-round {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: #ffda51;
+  font-weight: 900;
+  font-size: 12px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+#ky.ky-courier .ky-round::before,
+#ky.ky-courier .ky-round::after {
+  content: "";
+  width: 36px;
+  height: 12px;
+  background: repeating-conic-gradient(#fff 0 25%, transparent 0 50%) 0 0/12px 12px;
+  transform: skew(-16deg);
+}
+#ky.ky-courier .ky-stage h2 {
+  display: flex;
+  justify-content: center;
+  gap: .25em;
+  margin: 5px 0 0;
+  font: 900 clamp(22px,6.7vw,31px)/1.14 system-ui,sans-serif;
+  letter-spacing: -.035em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+#ky.ky-courier .ky-empty { padding: 20px 0; font-weight: 700; }
+#ky.ky-courier .ky-steps {
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  gap: 4px;
+  margin-top: 9px;
+}
+#ky.ky-courier .ky-step {
+  width: 32%;
+  min-width: 0;
+  --metal: #ffc633;
+  --rise: 58px;
+  --wait: .22s;
+}
+#ky.ky-courier .ky-step-2 { order: -1; --metal: #cad6ef; --rise: 44px; --wait: .11s; }
+#ky.ky-courier .ky-step-3 { --metal: #fa9955; --rise: 34px; --wait: 0s; }
+#ky.ky-courier .ky-helmet { display: block; width: 62px; max-width: 100%; margin: auto; }
+#ky.ky-courier .ky-step-1 .ky-helmet { width: 76px; }
+#ky.ky-courier .ky-step-3 .ky-helmet { transform: scaleX(-1); }
+#ky.ky-courier .ky-stage h2 bdi,
+#ky.ky-courier .ky-step bdi,
+#ky.ky-courier .ky-place bdi,
+#ky.ky-courier .ky-fastest bdi {
+  display: block;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#ky.ky-courier .ky-step bdi { margin: 3px auto 7px; font-weight: 800; font-size: 14px; }
+#ky.ky-courier .ky-plinth {
+  height: var(--rise);
+  border-radius: 10px 10px 0 0;
+  box-shadow: inset 0 4px #fff6,inset 0 -5px #1009191c;
+  background: linear-gradient(120deg,#fff3 0 32%,transparent 33% 54%,#fff2 55% 63%,transparent 64%),var(--metal);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 7px;
+  color: #1b1738;
+  font-size: 13px;
+  font-weight: 850;
+}
+#ky.ky-courier .ky-plinth strong { font-size: 22px; font-style: italic; font-weight: 950; }
+#ky.ky-courier .ky-ledger {
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px 15px;
+}
+#ky.ky-courier .ky-receipt,
+#ky.ky-courier .ky-fastest {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  font-weight: 700;
+  font-size: 13px;
+}
+#ky.ky-courier .ky-best { color: #5f369c; }
+#ky.ky-courier .ky-fastest {
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  gap: 7px;
+}
+#ky.ky-courier .ky-fastest strong { color: #593791; }
+#ky.ky-courier .ky-fastest span { white-space: nowrap; margin-left: auto; }
+#ky.ky-courier .ky-order {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+  max-height: 32vh;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+  scrollbar-color: #897fa6 #f3ebdc;
+  scrollbar-width: thin;
+}
+#ky.ky-courier .ky-place {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px;
+  border-radius: 11px;
+  background: #eee8e3;
+  font-weight: 750;
+  font-size: 14px;
+  min-height: 39px;
+}
+#ky.ky-courier .ky-place + .ky-place { margin-top: 4px; }
+#ky.ky-courier .ky-place.ky-self { background: #ffdf67; box-shadow: inset 0 0 0 2px #281c3e; }
+#ky.ky-courier .ky-place strong { width: 20px; text-align: center; font-size: 16px; }
+#ky.ky-courier .ky-place i {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 2px solid #211b35;
+}
+#ky.ky-courier .ky-place small { color: #4c425e; font-size: 11px; }
+#ky.ky-courier .ky-place bdi + b,
+#ky.ky-courier .ky-place small + b,
+#ky.ky-courier .ky-place span { margin-left: auto; }
+#ky.ky-courier .ky-place :not(bdi) { flex: none; white-space: nowrap; }
+#ky.ky-courier .ky-place b {
+  min-width: 35px;
+  color: white;
+  background: #272040;
+  border-radius: 7px;
+  padding: 3px 6px;
+  text-align: center;
+  font-size: 13px;
+}
+#ky.ky-courier .ky-actions {
+  flex: none;
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  border-top: 2px dashed #1c15332e;
+  padding-top: 10px;
+}
+#ky.ky-courier .ky-actions button {
+  flex: 1;
+  min-height: 48px;
+  background: #ffda47;
+  color: #19152e;
+  border: 3px solid #19152e;
+  border-radius: 15px;
+  font-size: 16px;
+  font-weight: 850;
+  line-height: 1.1;
+  padding: 6px;
+  box-shadow: 0 3px #19152e;
+}
+#ky.ky-courier .ky-actions .ky-exit { background: white; }
+#ky.ky-courier .ky-actions p { margin: auto; font-weight: 700; text-align: center; overflow-wrap: anywhere; }
+#ky.ky-courier .ky-clock { margin: auto; font-weight: 750; font-size: 14px; }
+#ky.ky-courier .ky-clock b { display: inline-block; min-width: 2ch; text-align: right; font-size: 22px; }
+@media (prefers-reduced-motion:no-preference) {
+  #ky.ky-courier .ky-step { animation: kyStepIn .38s ease-out var(--wait) both; }
+}
+@keyframes kyStepIn {
+  from { opacity: 0; transform: translateY(22px); }
+  to { opacity: 1; transform: none; }
+}
+@media (max-height: 680px), (max-width: 380px) {
+  #ky.ky-courier .ky-stage { padding: 10px 7px 0; }
+  #ky.ky-courier .ky-stage h2 { font-size: 21px; }
+  #ky.ky-courier .ky-helmet { width: 47px; }
+  #ky.ky-courier .ky-step-1 .ky-helmet { width: 56px; }
+  #ky.ky-courier .ky-steps { margin-top: 6px; }
+  #ky.ky-courier .ky-step bdi { font-size: 12px; margin: 2px auto 4px; }
+  #ky.ky-courier .ky-plinth { height: calc(var(--rise) - 4px); font-size: 11px; gap: 4px; }
+  #ky.ky-courier .ky-plinth strong { font-size: 17px; }
+  #ky.ky-courier .ky-ledger { gap: 7px; padding: 8px 9px 11px; }
+  #ky.ky-courier .ky-place { font-size: 13px; gap: 5px; min-height: 33px; padding: 5px; }
+  #ky.ky-courier .ky-receipt,
+  #ky.ky-courier .ky-fastest { font-size: 12px; gap: 4px 7px; }
+  #ky.ky-courier .ky-fastest { display: grid; grid-template-columns: auto 1fr; }
+  #ky.ky-courier .ky-fastest span { grid-column: 1 / -1; margin: 0; }
+  #ky.ky-courier .ky-actions { padding-top: 6px; }
+  #ky.ky-courier .ky-actions button { min-height: 44px; font-size: 14px; }
+}
+@media (orientation: landscape) and (max-height: 560px) {
+  #ky.ky-courier .ky-results { flex-direction: row; max-width: 804px; }
+  #ky.ky-courier .ky-stage {
+    width: 45%;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+  #ky.ky-courier .ky-steps { flex: 1; }
+  #ky.ky-courier .ky-ledger { flex: 1; }
+  #ky.ky-courier .ky-order { max-height: 46vh; }
+  #ky.ky-courier .ky-place { gap: 4px; }
+  #ky.ky-courier .ky-stage h2 { font-size: clamp(17px,3.4vw,23px); }
+  #ky.ky-courier .ky-actions button { font-size: 13px; }
+  #ky.ky-courier .ky-round { gap: 7px; font-size: 11px; }
+  #ky.ky-courier .ky-plinth { gap: 4px; font-size: 10px; }
+  #ky.ky-courier .ky-plinth strong { font-size: 15px; }
+}
+@media (max-width: 549px) and (max-height: 450px) {
+  #ky.ky-courier .ky-results { display: block; overflow-y: auto; touch-action: pan-y; }
+  #ky.ky-courier .ky-stage { width: 100%; }
+}

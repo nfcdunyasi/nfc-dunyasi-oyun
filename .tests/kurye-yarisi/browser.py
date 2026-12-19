@@ -184,7 +184,7 @@ def run(browser):
     page.evaluate("openGame('kurye-yarisi', {phase:'ready', racing:true})")
     page.wait_for_selector('#ky .card')
     assert page.evaluate("!!games['kurye-yarisi']._dbg().G.X") == GL
-    page.wait_for_function("""['ready', 'controls', 'hud'].every(key =>
+    page.wait_for_function("""['ready', 'controls', 'hud', 'results'].every(key =>
         document.querySelector(`#ky.ky-courier link[href$="${key}.css"]`)?.sheet)""")
     assert page.evaluate("""() => {
         const g = games['kurye-yarisi']._dbg().G;
@@ -289,6 +289,11 @@ def run(browser):
     print('OK rain, tunnel boundaries, motion preference, spray, thunder and weather reset')
     assert page.evaluate(Path(__file__).with_name('delivery.js').read_text())
     print('OK finish line, room confirmation, reconnect counts, camera and spectator')
+    podium = Path(__file__).with_name('podium.js').read_text()
+    for width, height in [(320,568), (568,320), (390,844), (1024,768), (768,1024)]:
+        page.set_viewport_size({'width': width, 'height': height})
+        assert page.evaluate(podium)
+    print('OK podium, 12 players, ties, unfinished races, spectator, countdown and host controls')
     close_game(page, 'kurye-yarisi')
     assert not errors, errors
 
