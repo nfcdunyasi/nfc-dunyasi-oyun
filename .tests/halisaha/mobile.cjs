@@ -632,3 +632,75 @@ test("Radar görünür olduğu ilk karede güncellenir, antrenmanda ve gol aras�
   assert.equal(paints, 2);
   assert.equal(el.radar.style.display, "");
 });
+
+test("Tarayıcı çubuğu koşu ve pası kesmez, ekran dönüşü ve odak kaybı iptal eder", () => {
+  const events = {};
+  const viewport = { innerWidth: 390, innerHeight: 844, addEventListener(k, fn) { events[k] = fn; } };
+  const g = Object.assign(field(), {
+    perf: { pause() {} }, snd: { syncMute() {} }, keys: new Set(), contactEvents: [],
+  });
+  const button = () => ({ addEventListener() {}, classList: { remove() {} }, style: {} });
+  for (const k of ["pb", "sbt", "tbt", "ubt", "wrap", "take", "joy"]) g.el[k] = button();
+  const bind = Function("window", "document", "return ({" +
+    part("  bindInput() {", "  inputVec() {") + "}).bindInput")(viewport, { addEventListener() {} });
+  bind.call(g);
+  function resize(w, h) {
+    viewport.innerWidth = w;
+    viewport.innerHeight = h;
+    events.resize();
+  }
+  const run = () => { g.joy = { id: 4, x: 1, y: 0 }; g.secondaryDown(); };
+  run();
+  const hold = g.passHold;
+  assert.ok(hold);
+  resize(390, 782);
+  resize(390, 844);
+  assert.equal(g.joy?.id, 4);
+  assert.equal(g.passHold, hold);
+  resize(844, 390);
+  assert.equal(g.joy, null);
+  assert.equal(g.passHold, null);
+  g.secondaryUp();
+  run();
+  resize(844, 340);
+  assert.ok(g.passHold);
+  events.blur();
+  assert.equal(g.joy, null);
+  assert.equal(g.passHold, null);
+  run();
+  resize(568, 320);
+  assert.equal(g.joy, null);
+  resize(390, 844);
+  run();
+  resize(390, 530);
+  assert.equal(g.passHold, null);
+});
+
+test("Saha görüntüsü ve bağlantı farklı sırayla dönebilir, eski vuruş devam etmez", () => {
+  for (const first of ["network", "graphics"]) {
+    const g = onlineField();
+    g.view.ctl = 0;
+    g.joy = { x: 1, y: 0 };
+    g.charge = { t0: 50 };
+    g.me.wind = { at: 100 };
+    g.lost = true;
+    g.syncInterruption();
+    assert.equal(g.me.wind, null);
+    assert.equal(g.charge, null);
+    assert.equal(g.joy, null);
+    assert.equal(g.canAct(), false);
+    assert.equal(g.canTakeControl(), false);
+    assert.match(g.el.link.textContent, /Saha/);
+    g.setStalled(true);
+    if (first === "network") g.setStalled(false);
+    else { g.lost = false; g.syncInterruption(); }
+    assert.equal(g.canAct(), false);
+    assert.equal(g.el.link.hidden, false);
+    assert.match(g.el.link.textContent, first === "network" ? /Saha/ : /Bağlantı/);
+    g.lost = false;
+    g.setStalled(false);
+    g.syncInterruption();
+    assert.equal(g.el.link.hidden, true);
+    assert.ok(g.canAct());
+  }
+});

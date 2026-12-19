@@ -321,3 +321,33 @@ test("İndisli top normal ve karlı zeminde bütün üçgenleri, renkleri ve nor
     }
   }
 });
+
+test("Uzak çim filtresi diğer yüzeylere, yakın kameraya ve yedek çizime taşınmaz", () => {
+  const gl = {
+    TEXTURE0: 0, TEXTURE2: 2, TEXTURE3: 3, LINEAR_MIPMAP_LINEAR: "iki", LINEAR_MIPMAP_NEAREST: "tek",
+    activeTexture(unit) { this.unit = unit; }, bindTexture() {}, uniform1i() {},
+    texParameteri(target, key, mode) { filters[this.unit] = mode; },
+  };
+  const filters = { 2: "iki", 3: "iki" };
+  const wide = { u: { uGrass: 1, uDetK: 1 } }, fallback = { u: { uGrass: 1 } };
+  const X = { gl, detT: {} }, g = { X, tex: { grass: {} }, W: {}, wideTurf: wide, pitchDensity: { level: 2 } };
+  let during;
+  const draw = Function("useProg", "detailOn", "drawIndexed",
+    "return ({" + part("  drawGrass(turf, F", "  draw() {") + "}).drawGrass"
+  )(() => {}, () => {}, () => { during = [filters[2], filters[3]]; });
+  function check(program, expected) {
+    draw.call(g, program, {}, {}, 0, 0, 1, false, program === wide, false);
+    assert.deepEqual(during, expected);
+    assert.equal(filters[2], "iki");
+    assert.equal(gl.unit, 0);
+  }
+  check(wide, ["tek", "tek"]);
+  check(fallback, ["iki", "iki"]);
+  X.detT = null;
+  check(wide, ["iki", "tek"]);
+  X.detT = {};
+  g.pitchDensity.level = 1;
+  check(wide, ["iki", "iki"]);
+  g.pitchDensity.level = 3;
+  check(wide, ["tek", "tek"]);
+});

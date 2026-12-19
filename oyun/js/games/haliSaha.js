@@ -1910,6 +1910,7 @@ const STYLE_HS = `
 #ky.hs .hs-link{position:absolute;z-index:22;top:calc(env(safe-area-inset-top,0px) + 54px);left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:9px;width:max-content;max-width:90%;padding:9px 14px;box-sizing:border-box;border-radius:14px;color:#fff;background:#091a2df2;border:1px solid #ffffff33;box-shadow:0 3px 12px #02142744;font-size:13px;font-weight:800;pointer-events:none}
 #ky.hs .hs-link::before{content:'';width:9px;height:9px;border-radius:50%;background:#ffcb62;box-shadow:0 0 0 4px #ffcb6224}
 #ky.hs .hs-link[hidden]{display:none}
+#ky.hs.no-field :is(.lbls,.ball-focus,.edge,.radar,.fx){visibility:hidden}
 #ky.hs.stalled :is(.btns,.joyh,.feed,.drill){opacity:.38;pointer-events:none}
 @media(max-aspect-ratio:1/1){#ky.hs .hs-link{top:calc(env(safe-area-inset-top,0px) + 108px)}}
 #ky.hs .hs-foot .train{font:inherit;font-size:14px;font-weight:900;border:2px solid var(--ink);border-radius:13px;background:#dcf9ed;min-height:42px;padding:5px 12px;color:#075844}
@@ -3659,7 +3660,12 @@ class Game {
     if (this.X) {
       this.pA = new Float32Array(900 * 126);
       this.pB = new Float32Array(900 * 126);
-      this.el.cv.addEventListener('webglcontextlost', this.onLost = (e) => { e.preventDefault(); this.lost = true; this.perf.pause(); }, false);
+      this.onLost = e => {
+        e.preventDefault();
+        this.lost = true;
+        this.syncInterruption();
+      };
+      this.el.cv.addEventListener('webglcontextlost', this.onLost);
       this.el.cv.addEventListener('webglcontextrestored', this.onRestore = () => this.restore(), false);
     } else this.g2 = ctx2d(this.el);
     this.bindInput();
@@ -3863,7 +3869,7 @@ class Game {
   sendQ(action, payload = {}) {
     const v = this.view;
     if (v?.phase === 'play' && action !== 'sync') {
-      if (this.stalled) return;
+      if (this.stalled || this.lost) return;
       // Sunucu, bağlantı kuyruğunda kalan eski hamleyi maç ve kadro bilgisiyle ayırır.
       if (v.srv != null && v.rs != null) payload = { ...payload, seen: v.srv, rs: v.rs, rv: v.rv };
       if (v.drill) payload.drill = v.rs;
@@ -3924,7 +3930,7 @@ class Game {
     this.onDown = (e) => {
       if (e.target.closest('.panel.on, button, a, .em-pal, dialog')) return;
       if (this.rpOn) { this.skipReplay(); return; }
-      if (this.stalled || this.joy || !this.playing() || this.view.drill?.result || (this.view.sub !== 'live' && !this.setP())) return;
+      if (this.stalled || this.lost || this.joy || !this.playing() || this.view.drill?.result || (this.view.sub !== 'live' && !this.setP())) return;
       const area = this.el.ctlL.getBoundingClientRect();
       const x = e.clientX - area.left, y = e.clientY - area.top;
       if ((this.lefty ? area.width - x : x) > area.width * 0.55) return;
@@ -3969,7 +3975,7 @@ class Game {
     w.addEventListener('touchmove', this.onTouch, { passive: false });
     const KM = { ArrowLeft: 'l', a: 'l', A: 'l', ArrowRight: 'r', d: 'r', D: 'r', ArrowUp: 'u', w: 'u', W: 'u', ArrowDown: 'd', s: 'd', S: 'd' };
     this.onKey = (e) => {
-      if (this.el.settings.open || e.target?.tagName === 'INPUT' || e.target?.tagName === 'TEXTAREA') return;
+      if (this.lost || this.el.settings.open || e.target?.tagName === 'INPUT' || e.target?.tagName === 'TEXTAREA') return;
       const k = KM[e.key];
       if (k) { e.preventDefault(); this.keys.add(k); return; }
       if (e.repeat) return;
@@ -4004,7 +4010,18 @@ class Game {
       sb.classList.remove('on');
     };
     document.addEventListener('visibilitychange', this.onBlur);
-    window.addEventListener('resize', this.onBlur);
+    // Adres çubuğu açılıp kapanırken parmak hâlâ ekranda olabilir.
+    // Yön, genişlik veya kullanılabilir alan büyük ölçüde değişirse iptal et.
+    let width = window.innerWidth, height = window.innerHeight;
+    this.onResize = () => {
+      const w = window.innerWidth, h = window.innerHeight;
+      const bar = w === width && (w > h) === (width > height) &&
+        Math.abs(h - height) <= Math.min(120, Math.max(h, height) * 0.25);
+      width = w;
+      height = h;
+      if (!bar) this.onBlur();
+    };
+    window.addEventListener('resize', this.onResize);
     window.addEventListener('keydown', this.onKey);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
@@ -4037,7 +4054,7 @@ class Game {
   setP() { const v = this.view; return !!v && (v.sub === 'ko' || v.sub === 'fk' || v.sub === 'pen'); }
   canAct() {
     const v = this.view;
-    if (this.stalled || !this.playing() || v.drill?.result || (v.sub !== 'live' && !this.setP())) return false;
+    if (this.stalled || this.lost || !this.playing() || v.drill?.result || (v.sub !== 'live' && !this.setP())) return false;
     const now = this.srvNow();
     return !(this.me.trip > now) && !this.me.slide;
   }
@@ -4746,11 +4763,19 @@ class Game {
   setStalled(value) {
     if (this.stalled === value) return;
     this.stalled = value;
-    this.el.link.hidden = !value;
-    this.el.wrap.classList.toggle('stalled', value);
     this.syncTries = 0;
     this.syncNext = 0;
-    if (value) {
+    this.syncInterruption();
+  }
+  // Ağ döndüğünde görüntü hâlâ kapalı olabilir. İki durum da
+  // düzelmeden dokunmayı açma veya eski vuruşu uygulama.
+  syncInterruption() {
+    const blocked = !!(this.stalled || this.lost);
+    this.el.link.hidden = !blocked;
+    this.el.wrap.classList.toggle('stalled', blocked);
+    this.el.wrap.classList.toggle('no-field', !!this.lost);
+    if (blocked) {
+      this.el.link.textContent = this.lost ? 'Saha görüntüsü yenileniyor…' : 'Bağlantı bekleniyor…';
       this.onBlur();
       this.me.wind = this.pred = null;
       this.me.vx = this.me.vz = 0;
@@ -5290,7 +5315,7 @@ class Game {
   }
   canTakeControl() {
     const v = this.view;
-    return v?.ctl === 0 && this.playing() && !this.stalled && !this.rpOn && !v.drill &&
+    return v?.ctl === 0 && this.playing() && !this.stalled && !this.lost && !this.rpOn && !v.drill &&
       (v.sub === 'live' || this.setP());
   }
   takeControl() {
@@ -5828,21 +5853,27 @@ vec4 turfLight(vec3 p,vec3 v,float alpha,float wt,float sh){
 // örneklenir. Şerit kenarları ve sentetik lif dokusu piksel başına kalır.
 const TURF_WIDE_VS = `attribute vec3 aP;attribute vec4 aC;
 uniform mat4 uVP,uM;
-uniform vec3 uCam,uSun,uSunC,uSky,uGnd;
+uniform vec3 uCam,uSun,uSunC,uSky,uGnd,uFog;
 uniform vec2 uFogR;
 uniform vec4 uTurf;
 uniform float uWet;
 varying vec4 vBase,vLight;
-varying vec3 vField;
+varying vec4 vUV;
 ${TURF_LIGHT}
 void main(){
   vec4 w=uM*vec4(aP,1.0);
   vec3 ray=w.xyz-uCam,v=-normalize(ray);
   gl_Position=uVP*w;
-  vField=vec3(w.xz,smoothstep(uFogR.x,uFogR.y,length(ray)));
+  vUV=vec4(w.xz,w.xz*0.07+0.71);
+  float fog=smoothstep(uFogR.x,uFogR.y,length(ray));
   vBase.rgb=aC.rgb*(1.0-0.32*uWet)*(uSky+uSunC*max(uSun.y,0.0));
   vBase.a=uTurf.x*v.z*uTurf.z*clamp(1.0-v.y*1.2,0.0,1.0);
   vLight=turfLight(w.xyz,v,aC.a,uWet,1.0);
+  // Sabit yansımayı ve sisi köşede birleştir. Lif parlaklığı pikselde kalır.
+  vLight.rgb+=uSunC*vLight.a*(uTurf.y*0.25+uWet*0.24);
+  vLight.a*=uTurf.y*1.5*(1.0-fog);
+  vBase.rgb*=1.0-fog;
+  vLight.rgb=mix(vLight.rgb,uFog,fog);
 }`;
 const TURF_WIDE_FS = `#ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
@@ -5851,21 +5882,20 @@ precision mediump float;
 #endif
 uniform sampler2D uGrass,uDet;
 uniform vec4 uTurf,uDetK;
-uniform vec3 uSunC,uFog;
-uniform float uWet;
+uniform vec3 uSunC;
 varying vec4 vBase,vLight;
-varying vec3 vField;
+varying vec4 vUV;
 void main(){
-  vec2 p=vField.xy;
-  vec2 macroColor=texture2D(uDet,p*0.07+0.71).rg;
+  vec2 p=vUV.xy;
+  vec2 macroColor=texture2D(uDet,vUV.zw).rg;
   float g=texture2D(uGrass,p).r;
   float dt=1.0+(macroColor.g-0.5)*0.11*uDetK.w+(g-0.5)*0.62*uTurf.w;
-  float sb=mod(floor((p.x+20.0)*0.25),2.0)*2.0-1.0;
+  float sb=step(0.5,fract((p.x+20.0)*0.125))*2.0-1.0;
   float cut=smoothstep(-0.045,0.045,abs(fract(p.y*0.125+0.25)-0.5)-0.25);
   dt*=(1.0-vBase.a*sb*step(abs(p.x),20.0))*mix(0.947,1.053,cut);
   vec3 c=vBase.rgb*dt*mix(vec3(1.04,1.02,0.91),vec3(0.96,0.99,1.06),macroColor.r);
-  c+=uSunC*vLight.a*(uTurf.y*(0.25+1.5*g*g)+uWet*0.24)+vLight.rgb;
-  gl_FragColor=vec4(mix(c,uFog,vField.z),1.0);
+  c+=uSunC*(vLight.a*g*g)+vLight.rgb;
+  gl_FragColor=vec4(c,1.0);
 }`;
 const TURF_FAST_VS = `attribute vec3 aP;attribute vec3 aN;attribute vec4 aC;
 uniform mat4 uVP;uniform mat4 uM;uniform vec3 uCam;
@@ -6148,6 +6178,7 @@ Object.assign(Game.prototype, {
     };
     this.adsImg = null;
     this.grassFilter = null;
+    this.compactGrass = false;
     this.grassMax = X.aniso ? Math.min(8, X.gl.getParameter(X.aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 1) : 1;
     this.makeAds();
     this.W = null;
@@ -6991,6 +7022,9 @@ Object.assign(Game.prototype, {
     const X = this.X, gl = X.gl;
     useProg(X, turf, F, tod);
     const tu = turf.u;
+    // Sadece en uzak, düşük çözünürlüklü sahada tek mip düzeyi seç.
+    // İki doku da kendi düzeyinde doğrusal süzülür.
+    const compact = turf === this.wideTurf && this.pitchDensity.level >= 2;
     if (tu.uFogR) gl.uniform2f(tu.uFogR, fogA, fogB);
     if (tu.uTurf) gl.uniform4f(tu.uTurf, 0.08, tod.stars ? 0.085 : 0.055, side || 1, 0.55);
     if (tu.uSnow) gl.uniform1f(tu.uSnow, snow ? 1 : 0);
@@ -7004,11 +7038,28 @@ Object.assign(Game.prototype, {
         gl.texParameterf(gl.TEXTURE_2D, X.aniso.TEXTURE_MAX_ANISOTROPY_EXT, filter);
         this.grassFilter = filter;
       }
+      if (compact !== this.compactGrass) {
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, compact ? gl.LINEAR_MIPMAP_NEAREST : gl.LINEAR_MIPMAP_LINEAR);
+        this.compactGrass = compact;
+      }
       gl.uniform1i(tu.uGrass, 3);
       gl.activeTexture(gl.TEXTURE0);
     }
     detailOn(X, 0.24, 3.2, 3.2);
-    drawIndexed(X, this.W.turf);
+    if (!compact || !tu.uDetK || !X.detT) {
+      drawIndexed(X, this.W.turf);
+      return;
+    }
+    // detailOn ayrıntı dokusunu 2. birime bağladı. Çizgiler ve
+    // tribünler aynı dokuyu kullanıyor, filtreyi sahadan sonra geri al.
+    gl.activeTexture(gl.TEXTURE2);
+    try {
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_NEAREST);
+      drawIndexed(X, this.W.turf);
+    } finally {
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.activeTexture(gl.TEXTURE0);
+    }
   },
   draw() {
     const X = this.X;
@@ -7812,7 +7863,7 @@ Object.assign(Game.prototype, {
       this.vw = this.el.wrap.clientWidth;
       this.vh = this.el.wrap.clientHeight;
       this.checkLink(performance.now());
-      if (this.stalled) return;
+      if (this.stalled || this.lost) return;
       // Efektlerin 50 ms sınırı düşük FPS'de futbolcuyu yavaşlatmasın.
       // Sekmeden veya bağlantı kesintisinden dönüşte eski girdiyi biriktirme.
       const motionDt = this.resetMotionClock || raw > 0.25 || document.hidden
@@ -7892,7 +7943,13 @@ Object.assign(Game.prototype, {
       this.fans = null; this.ref = null;
       this.ents.forEach((e) => { e.mm = null; });
       this.initGL();
-    } catch (e) { console.warn('[halisaha] geri yükleme', e); }
+      this.syncInterruption();
+    } catch (e) {
+      this.lost = true;
+      this.syncInterruption();
+      this.el.link.textContent = 'Saha açılamadı. Oyuna yeniden gir.';
+      console.warn('[halisaha] geri yükleme', e);
+    }
   },
   dispose() {
     if (this.dead) return;
@@ -7907,7 +7964,7 @@ Object.assign(Game.prototype, {
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);
     document.removeEventListener('visibilitychange', this.onBlur);
-    window.removeEventListener('resize', this.onBlur);
+    window.removeEventListener('resize', this.onResize);
     clearTimeout(this.tipT);
     clearTimeout(this.msgT);
     clearTimeout(this.gmT);
