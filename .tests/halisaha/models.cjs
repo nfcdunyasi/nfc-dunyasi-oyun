@@ -13,17 +13,20 @@ function part(start, end, s = src) {
 
 // Oyundaki gerçek ağ üreticisini, çizim seçimini ve tampon ömrünü WebGL olmadan sına.
 const calls = [];
-const { athGeo, AthR, TEAM, KEEPER, BN, boxInFrame, drawStatic, staticMesh } =
+const { M, Ath, skinInFrame, skinBounds, KY_R, clothGrain, athGeo, AthR, TEAM, KEEPER, BN, boxInFrame, drawStatic, staticMesh } =
   Function("clamp", "lerp", "makeTexture", "drawMesh", "MB", [
     part("const M = {", "/* ============================ WebGL", read("kuryeYarisi.js")),
     part("const hexRGB =", "\n", read("kuryeYarisi.js")),
     part("const C = (h,", "\n", read("kuryeYarisi.js")),
     part("const TAU =", "/* ============================ ışık"),
     part("const BN =", "// ---------- doku: forma"),
+    part("const NQ =", "class FrameStats"),
+    part("const KY_R =", "\n"),
+    part("function clothGrain(", "function athCanvas("),
     part("const ATH_VS =", "// ---------- iskelet pozu"),
     "const ONE = [], ONE_M = [];",
     part("function staticMesh(", "function envModel("),
-    "return { athGeo, AthR, TEAM, KEEPER, BN, boxInFrame, drawStatic, staticMesh }"
+    "return { M, Ath, skinInFrame, skinBounds, KY_R, clothGrain, athGeo, AthR, TEAM, KEEPER, BN, boxInFrame, drawStatic, staticMesh }"
   ].join("\n"))((x, lo, hi) => Math.min(hi, Math.max(lo, x)), (a, b, k) => a + (b-a)*k,
     () => ({}), (_, r) => calls.push([r.o, r.n]),
     class { d = []; build() { return { b: {}, n: this.d.length / 10, kind: "lit" }; } });
@@ -225,4 +228,64 @@ test("En düşük saha ayarında kamera yaklaşırken ağlar sabit kalır, tekra
   const detailed = r.make(model(true, "long", 1), null);
   r.playerPixels = 880;
   assert.equal(r.mesh(detailed, pose), "near");
+});
+
+test("Kadraj dışında kalan kalça görünür eldiven veya kramponu gizlemez", () => {
+  const vp = M.make(), V = M.make(), P = M.make();
+  let clipped = 0, partial = 0;
+  for (const keeper of [false,true]) for (const tier of [0,1,2]) {
+    const mesh = athGeo(model(keeper,"bun"), tier>0, tier>1);
+    const v = new Float32Array(mesh.v), bounds = skinBounds(v);
+    const a = new Ath(1);
+    a.ground = 0;
+    a.p[17] = -1.2;
+    a.p[22] = 1.4;
+    a.p[27] = -0.9;
+    for (const yaw of [0,1.2,-1.5]) {
+      a.yaw = yaw;
+      a.fk();
+      const points = [];
+      for (let i=0; i<v.length; i+=15) {
+        const pos = (k,axis) => {
+          const j = v[i+12+k]*16 + axis;
+          return a.S[j]*v[i] + a.S[j+4]*v[i+1] + a.S[j+8]*v[i+2] + a.S[j+12];
+        };
+        points.push([0,1,2].map(axis => pos(0,axis)*(1-v[i+14]) + pos(1,axis)*v[i+14]));
+      }
+      for (const aspect of [0.51,2.16]) for (let k=-14; k<=14; k++) {
+        M.persp(P,0.6,aspect,0.4,420);
+        const x = (k/10 + Math.sign(k)*aspect*0.9);
+        M.look(V,x,1.4,3,x,1,0);
+        M.mul(vp,P,V);
+        const keep = skinInFrame(a,vp,bounds);
+        const inside = (x,y,z) => {
+          const d = i => vp[i]*x + vp[i+4]*y + vp[i+8]*z + vp[i+12];
+          return Math.max(Math.abs(d(0)),Math.abs(d(1)))<=d(3);
+        };
+        if (!keep) clipped++;
+        if (points.some(([x,y,z])=>inside(x,y,z))) {
+          assert.ok(keep);
+          if (!inside(...a.W[0].subarray(12,15))) partial++;
+        }
+      }
+    }
+  }
+  assert.ok(clipped>0 && partial>0);
+});
+
+test("Forma örgüsünün iki çözünürlükte rengi ve alfa kanalı aynen korunur", () => {
+  for (const scale of [1,2]) {
+    const w=256*scale, seed=113, next=KY_R(seed);
+    const rgba=Uint8ClampedArray.from({length:w*w*2},(_,i)=>(i*37)%256);
+    const expected=rgba.slice();
+    for (let y=0; y<w/2; y++) for (let x=0; x<w; x++) {
+      const f=0.955 + next()*0.06 + ((((x/scale)>>1) + ((y/scale)|0)) & 1 ? 0.014 : -0.014);
+      for (let k=0; k<3; k++) {
+        const i=(y*w+x)*4+k;
+        expected[i]=Math.min(255,expected[i]*f);
+      }
+    }
+    clothGrain(rgba,w,seed);
+    assert.deepEqual(rgba,expected);
+  }
 });

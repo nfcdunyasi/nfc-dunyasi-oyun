@@ -235,3 +235,40 @@ test("Tek örnekli saha bir kademe yükselince korunur, hata sonrası aynı bağ
   g.X = { gl, shdOff:true, postOff:true };
   assert.equal(g.beginSurface(519,240),true);
 });
+
+test("Golde tek tük gecikme veya uzun duraklama çözünürlüğü düşürmez", () => {
+  const q = new PitchDensity();
+  q.level = 2;
+  const width = () => Math.round(844*q.fit(1.1,844,390,true));
+  for (let n=0; n<64; n++) {
+    q.goalSample(n%4===0?50:33.4,true);
+    q.goalSample(1800,true);
+  }
+  assert.equal(width(),608);
+  for (let n=0; n<16; n++) q.goalSample(n<5?50:33.4,true);
+  assert.equal(width(),519);
+  for (let n=0; n<100; n++) q.goalSample(16.7,true);
+  assert.equal(width(),519);
+  assert.equal(q.level,2);
+  // İlk santra karesinde sayaç güncellenmeden de tam boyuta dönülmeli.
+  assert.equal(Math.round(844*q.fit(1.1,844,390,false)),608);
+  q.goalSample(16.7,false);
+  assert.equal(width(),608);
+});
+
+test("Gol sırasındaki geçici çözünürlük maçın kalite sayacına karışmaz", () => {
+  const q = new PitchDensity();
+  for (const level of [0,1,2,3]) {
+    q.level=level;
+    const before=q.fit(1.1,844,390);
+    for (let i=0; i<60; i++) {
+      q.step(50,false,true);
+      q.goalSample(50,true);
+    }
+    assert.equal(q.level,level);
+    assert.equal(q.fit(1.1,844,390),before);
+    assert.equal(q.goalSlow,level===2);
+    assert.equal(q.drops+q.frames+q.fast+q.slow,0);
+    assert.ok(390*q.fit(1.1,844,390,true)>=240);
+  }
+});

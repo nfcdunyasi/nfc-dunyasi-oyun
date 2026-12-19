@@ -739,6 +739,12 @@ function limbBar(mb, a, b, r, col) {
   mb.lathe(0, 0, 0, [[0, -r * 0.2], [r, 0], [r, L], [0, L + r * 0.2]], 10, col);
   mb.pop();
 }
+// Topun dalgalandırdığı file her iki yönde en fazla 0,84 m esner.
+const GOAL_NET_BOUNDS = [-1, 1].map(s => {
+  const x = s * (HX + GD / 2), r = GD / 2 + 1;
+  return { lo: [x - r, 0, -GW / 2], hi: [x + r, GH, GW / 2] };
+});
+
 // kale filesi (kaleye göre yerel: x = derinlik 0..GD, kalenin iç tarafı +x yönünde değil; s ile aynalanır)
 // Arka file x = GD'de sarkık, yan fileler ve tavan. Dokulu (tex) ağ: doku başına dört adet 16 cm göz
 function goalNetModel(mb, s) {
@@ -822,6 +828,45 @@ function boxInFrame({ lo, hi }, m) {
       if (w + x * (x < 0 ? lo : hi)[0] + y * (y < 0 ? lo : hi)[1] + z * (z < 0 ? lo : hi)[2] < -0.01) return false;
     }
   }
+  return true;
+}
+
+// Kafes ağı ve seyirci dörtgenlerinin sırasını koruyarak sabit bloklar oluştur.
+// Seyirciler kameraya döner, zıplar. Bayraklar 2,05 m yana ve 0,41 m öne dalgalanır.
+function quadBlocks(data, stride, crowd = false) {
+  const parts = [], count = data.length / stride;
+  for (let first = 0; first < count; first += 96) {
+    const end = Math.min(first + 96, count);
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (let i = first * stride; i < end * stride; i += stride) {
+      for (let k = 0; k < 3; k++) {
+        lo[k] = Math.min(lo[k], data[i + k]);
+        hi[k] = Math.max(hi[k], data[i + k]);
+      }
+    }
+    if (crowd) {
+      lo[0] -= 0.51; hi[0] += 2.06;
+      lo[1] -= 0.36; hi[1] += 2.33;
+      lo[2] -= 0.51; hi[2] += 0.51;
+    }
+    parts.push({ first, end, lo, hi });
+  }
+  return parts;
+}
+
+// Saydam ağda karışım sırası, seyircilerde düşük kalite öneki değişmesin.
+// İki görünür blok arasındaki küçük boşluklar için ek çizim çağrısı açma.
+function visibleQuads(mesh, vp, limit) {
+  let first = -1, end = 0;
+  for (const part of mesh.parts) {
+    if (part.first >= limit) break;
+    if (!boxInFrame(part, vp)) continue;
+    if (first < 0) first = part.first;
+    end = Math.min(limit, part.end);
+  }
+  if (first < 0) return false;
+  mesh.range.o = first;
+  mesh.range.n = end - first;
   return true;
 }
 
@@ -2251,6 +2296,18 @@ function athGeo(o, far = false, distant = false) {
 
 // ---------- doku: forma (numara, isim, sponsor, arma) + yüz ----------
 const IRIS = ['#3b2617', '#2a1d14', '#5b3a1e', '#3e5a3a', '#3f5f86', '#4a3020'];
+function clothGrain(d, width, seed) {
+  // 256 ve 512 pikselde aynı örgü aralığını ve aynı tohum sırasını koru.
+  const shift = width === 512 ? 1 : 0, rand = KY_R(seed);
+  let i = 0;
+  for (let y = 0; y < width / 2; y++) {
+    const row = y >> shift;
+    for (let x = 0; x < width; x++, i += 4) {
+      const f = 0.955 + rand() * 0.06 + (((x >> (shift + 1)) + row) & 1 ? 0.014 : -0.014);
+      d[i] *= f; d[i + 1] *= f; d[i + 2] *= f;
+    }
+  }
+}
 function athCanvas(o) {
   const cv = document.createElement('canvas');
   const RS = o.hi ? 2 : 1;   // yüksek kalite: 512 px doku (yakın planda keskin yüz ve numara)
@@ -2316,13 +2373,8 @@ function athCanvas(o) {
   }
   // kumaş dokusu: örgü + hafif tane
   try {
-    const W = 256 * RS, id = g.getImageData(0, 0, W, 128 * RS), d = id.data, R = KY_R(o.seed || 7);
-    for (let y = 0; y < 128 * RS; y++) {
-      for (let x = 0; x < W; x++) {
-        const i = (y * W + x) * 4, f = 0.955 + R() * 0.06 + ((((x / RS) >> 1) + ((y / RS) | 0)) & 1 ? 0.014 : -0.014);
-        d[i] = Math.min(255, d[i] * f); d[i + 1] = Math.min(255, d[i + 1] * f); d[i + 2] = Math.min(255, d[i + 2] * f);
-      }
-    }
+    const W = 256 * RS, id = g.getImageData(0, 0, W, W / 2);
+    clothGrain(id.data, W, o.seed || 7);
     g.putImageData(id, 0, 0);
   } catch { /* yok say */ }
   // yüz (0..64 × 136..200): ten zemini geniş (küçültmede taşma olmasın)
@@ -2463,6 +2515,53 @@ precision mediump float;
 #endif
 void main(){vec4 e=fract(vec4(1.0,255.0,65025.0,16581375.0)*gl_FragCoord.z);e-=e.yzww*vec4(1.0/255.0,1.0/255.0,1.0/255.0,0.0);gl_FragColor=e;}`;
 const IDM = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+// Bir kemik bir köşeyi kısmen bile taşıyorsa o köşeyi kutusuna kat.
+// İki kemiğin ağırlıklı ortalaması da bu iki kutunun ortak dış sınırında kalır.
+function skinBounds(vertices) {
+  const boxes = new Float32Array(NBONE * 6);
+  for (let j = 0; j < boxes.length; j += 6) {
+    boxes.fill(Infinity, j, j + 3);
+    boxes.fill(-Infinity, j + 3, j + 6);
+  }
+  for (let i = 0; i < vertices.length; i += 15) {
+    for (let bone = 0; bone <= 1; bone++) {
+      if (bone && !vertices[i + 14]) continue;
+      const j = vertices[i + 12 + bone] * 6;
+      for (let k = 0; k < 3; k++) {
+        const x = vertices[i + k];
+        if (x < boxes[j + k]) boxes[j + k] = x;
+        if (x > boxes[j + k + 3]) boxes[j + k + 3] = x;
+      }
+    }
+  }
+  return boxes;
+}
+
+// Kaba küreyi geçen, kalçası kadraj dışında kalan oyuncularda eldiven,
+// ayak veya kafa görünüyorsa modeli koru. Gölge geçişine uygulanmaz.
+function skinInFrame(a, vp, boxes) {
+  const hip = a.W[0], m = a.S;
+  for (let axis = 0; axis < 2; axis++) {
+    for (let s = -1; s <= 1; s += 2) {
+      const x = vp[3] + s * vp[axis], y = vp[7] + s * vp[4 + axis], z = vp[11] + s * vp[8 + axis];
+      const w = vp[15] + s * vp[12 + axis] + 0.01;
+      if (x * hip[12] + y * hip[13] + z * hip[14] + w >= 0) continue;
+      let inside = false;
+      for (let j = 0, i = 0; j < boxes.length; j += 6, i += 16) {
+        if (boxes[j] > boxes[j + 3]) continue;
+        const dx = x * m[i] + y * m[i + 1] + z * m[i + 2];
+        const dy = x * m[i + 4] + y * m[i + 5] + z * m[i + 6];
+        const dz = x * m[i + 8] + y * m[i + 9] + z * m[i + 10];
+        const d = x * m[i + 12] + y * m[i + 13] + z * m[i + 14] + w;
+        if (d + dx * boxes[j + (dx < 0 ? 0 : 3)] + dy * boxes[j + (dy < 0 ? 1 : 4)] +
+            dz * boxes[j + (dz < 0 ? 2 : 5)] >= 0) { inside = true; break; }
+      }
+      if (!inside) return false;
+    }
+  }
+  return true;
+}
+
 class AthR {
   constructor(X) {
     this.X = X;
@@ -2508,11 +2607,12 @@ class AthR {
     if (actor[key]) return actor[key];
     const geo = athGeo(actor.model, key !== 'near', key === 'distant');
     const gl = this.X.gl;
-    const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(geo.v), gl.STATIC_DRAW);
+    const vertices = new Float32Array(geo.v);
+    const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
     const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(geo.ix), gl.STATIC_DRAW);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
     this.X.lastBuf = null;
-    return (actor[key] = { vb, ib, n: geo.ix.length });
+    return (actor[key] = { vb, ib, n: geo.ix.length, bounds: skinBounds(vertices) });
   }
   free(m) {
     if (!m) return;
@@ -2572,6 +2672,7 @@ class AthR {
   }
   draw(actor, a, tint) {
     const m = this.mesh(actor, a);
+    if (m.bounds && !skinInFrame(a, this.vp, m.bounds)) return;
     const program = actor.small && this.X.shdOff && this.fast ? this.fast : this.P;
     this.use(program);
     const gl = this.X.gl, u = program.u;
@@ -3236,6 +3337,8 @@ class FrameStats {
 class PitchDensity {
   constructor() {
     this.level = 0;
+    this.goalFrames = this.goalDrops = 0;
+    this.goalSlow = false;
     this.elapsed = this.frames = this.drops = this.slow = this.fast = 0;
     this.opening = true;
     this.probes = this.late = 0;
@@ -3280,9 +3383,25 @@ class PitchDensity {
     }
     this.elapsed = this.frames = this.drops = 0;
   }
-  fit(dpr, w, h) {
+  // Yakın çekimlerde sürekli düşüş varsa yalnız o golün kalanında bir alt
+  // çözünürlüğü kullan. Tekrarın yükü canlı maç kademesine yazılmaz.
+  goalSample(ms, goal) {
+    if (!goal || this.level !== 2) {
+      this.goalFrames = this.goalDrops = 0;
+      this.goalSlow = false;
+      return;
+    }
+    if (this.goalSlow || !(ms > 0 && ms <= 250)) return;
+    if (ms > 42) this.goalDrops++;
+    if (++this.goalFrames === 16) {
+      this.goalSlow = this.goalDrops >= 5;
+      this.goalFrames = this.goalDrops = 0;
+    }
+  }
+  fit(dpr, w, h, goal = false) {
     if (!this.level) return dpr;
-    const cap = this.level === 1 ? 0.9 : this.level === 2 ? 0.72 : 0.61;
+    const level = goal && this.goalSlow && this.level === 2 ? 3 : this.level;
+    const cap = level === 1 ? 0.9 : level === 2 ? 0.72 : 0.61;
     return Math.min(dpr, Math.max(cap, 240 / Math.min(w, h)));
   }
 }
@@ -5784,7 +5903,10 @@ Object.assign(Game.prototype, {
     W.fence = [-1, 0, 1].map(sd => {
       const net = new MB('tex');
       const L = staticMesh(X, (mb, split) => fenceModel(mb, net, sd, split));
-      return { L, N: net.build(X), sd };
+      const N = net.build(X);
+      N.parts = quadBlocks(net.d, 8);
+      N.range = { b: N.b, kind: N.kind, o: 0, n: 0 };
+      return { L, N, sd };
     });
     W.goalF = [-1, 1].map(s => staticMesh(X, mb => goalFrameModel(mb, s)));
     W.goalN = [mk((mb) => goalNetModel(mb, -1), 'tex'), mk((mb) => goalNetModel(mb, 1), 'tex')];
@@ -5804,7 +5926,7 @@ Object.assign(Game.prototype, {
       W.crowd = [-1, 1].map((sd) => {
         const { data, low } = crowdVerts(sd, seed), b = gl.createBuffer();
         gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-        return { sd, b, n: data.length / 9, low };
+        return { sd, b, n: data.length / 9, low, parts: quadBlocks(data, 9, true), range: { o: 0, n: 0 } };
       });
       X.lastBuf = null;
       if (this.tex.crowd) gl.deleteTexture(this.tex.crowd);
@@ -5963,6 +6085,9 @@ Object.assign(Game.prototype, {
     // İlk çizimden sonra kalite düşerse eski ayrıntılı modelleri tek karede yenileme.
     if (e.mm) {
       if (e.lowQ === lowQ || this.time < this.nextMeshAt) return e.mm;
+      // Geçici bir kalite artışında gölge haritası ve yeni formaları aynı kareye
+      // yığma. Düşüşte bellek boşaltmayı ve forma değişikliğini bekletme.
+      if (!lowQ && this.time < this.upgradeAt) return e.mm;
       this.freeEnt(e);
       this.nextMeshAt = this.time + 0.15;
     }
@@ -6527,7 +6652,7 @@ Object.assign(Game.prototype, {
     const target = this.eco ? Math.min(1.2, density * Math.min(this.scale, 0.8)) : density * this.scale;
     const dpr = this.view?.phase !== 'play'
       ? Math.min(target, 0.9, Math.sqrt(300000 / (w * h)))
-      : this.q?.lv === 6 ? this.pitchDensity.fit(target, w, h) : target;
+      : this.q?.lv === 6 ? this.pitchDensity.fit(target, w, h, this.view.sub === 'goal') : target;
     const W = Math.max(2, Math.round(w * dpr)), H = Math.max(2, Math.round(h * dpr));
     if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
     return [W, H, w / h];
@@ -6596,6 +6721,7 @@ Object.assign(Game.prototype, {
     const gl = X.gl, W = this.W;
     // Yalnız 3B sahnenin maliyetini düşür. Arayüz ve dokunma alanları CSS pikselinde kalır.
     // Lobi ve sonuç kartlarının örttüğü sahneye gölge ve son işlem çizme.
+    if (this.eco || this.q?.lv >= 4) this.upgradeAt = this.time + 0.7;
     const behindPanel = v.phase !== 'play';
     X.shdOff = behindPanel || this.eco || this.q?.shd === 0;
     X.postOff = behindPanel || this.eco || this.q?.post === 0;
@@ -6719,11 +6845,13 @@ Object.assign(Game.prototype, {
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex.crowd); gl.uniform1i(u.uTex, 0);
       for (const cw of W.crowd) {
         if (cw.sd === c.side && !both) continue;
+        const limit = this.eco || this.q?.lv >= 3 ? cw.low : cw.n;
+        if (!visibleQuads(cw, mt.VP, limit)) continue;
         gl.bindBuffer(gl.ARRAY_BUFFER, cw.b);
         gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 36, 0);
         gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 36, 12);
         gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 36, 28);
-        gl.drawArrays(gl.TRIANGLES, 0, this.eco || this.q?.lv >= 3 ? cw.low : cw.n);
+        gl.drawArrays(gl.TRIANGLES, cw.range.o, cw.range.n);
       }
       X.lastBuf = null; X.cur = null;
     }
@@ -6826,10 +6954,15 @@ Object.assign(Game.prototype, {
     const uHit = this.netProg.u.uHit;
     gl.uniform4f(uHit, 0, 0, 0, 0);
     gl.bindTexture(gl.TEXTURE_2D, this.tex.fence);
-    for (const f of W.fence) if (both || f.sd !== c.side) drawMesh(X, f.N, ONE_M, [0.85, 1, 0.9], 0.55);
+    for (const f of W.fence) {
+      if ((both || f.sd !== c.side) && visibleQuads(f.N, mt.VP, f.N.n)) {
+        drawMesh(X, f.N.range, ONE_M, [0.85, 1, 0.9], 0.55);
+      }
+    }
     gl.bindTexture(gl.TEXTURE_2D, this.tex.gnet);
     const netTime = this.rpOn && this.rp ? this.rp.time : this.time;
     for (let k = 0; k < 2; k++) {
+      if (!boxInFrame(GOAL_NET_BOUNDS[k], mt.VP)) continue;
       const hit = this.netHits[k], age = hit ? netTime - hit.at : -1;
       if (age >= 0 && age < 0.9) gl.uniform4f(uHit, hit.y, hit.z, age, hit.power);
       else gl.uniform4f(uHit, 0, 0, 0, 0);
@@ -7408,8 +7541,8 @@ Object.assign(Game.prototype, {
         this.draw();
         const v = this.view;
         const match = v?.phase === 'play' && !v.drill &&
-          !rpOn && !document.hidden && !this.lost && !this.el.settings.open;
-        const active = match && v.sub === 'live';
+          !document.hidden && !this.lost && !this.el.settings.open;
+        const active = match && !rpOn && v.sub === 'live';
         if (probe) this.lastProbe = now;
         const sameSize = this.drawWidth === this.vw && this.drawHeight === this.vh;
         if (probe && this.q && this.pitchDensity.probe(raw * 1000, afterProbe && sameSize)) {
@@ -7423,6 +7556,7 @@ Object.assign(Game.prototype, {
         }
         const lowest = this.q?.lv === 6 && window.__qKilit == null;
         this.pitchDensity.step(raw * 1000, active && this.perf.last != null, lowest);
+        this.pitchDensity.goalSample(raw * 1000, lowest && match && v.sub === 'goal');
         this.perf.sample(now, active);
         this.lastDraw = now; this.drawWidth = this.vw; this.drawHeight = this.vh;
       } else if (!window.__hsNoDraw && this.view?.phase === 'ready') this.prepareRoster();

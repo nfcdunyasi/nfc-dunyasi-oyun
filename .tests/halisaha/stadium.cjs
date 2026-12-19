@@ -13,17 +13,17 @@ function part(a, b, text = src) {
 }
 
 // Gerçek tribün ve çit modellerini üret. Yalnız WebGL yükleme ve çizim çağrılarını taklit et.
-const { HS, MB, M, turfGrid, envModel, standModel, fenceModel, staticMesh, drawStatic, drawEnvironment, groundFillsView } =
+const { HS, MB, M, turfGrid, envModel, standModel, fenceModel, staticMesh, drawStatic, drawEnvironment, groundFillsView, crowdVerts, quadBlocks, visibleQuads, goalNetModel, GOAL_NET_BOUNDS } =
   Function("clamp", "upload", "drawMesh", "detailOn", [
     part("const M = {", "/* ============================ WebGL", engine),
     part("const hexRGB =", "\n", engine), part("const C = (h,", "\n", engine),
     part("const shade =", "\n", engine),
     part("class MB {", "/* ============================ modeller", engine),
     part("// ==HS==", "/* ============================ ışık"),
-    part("const KY_R =", "\n"),
+    part("function crowdVerts(", "// sabit tohumlu rastgele"), part("const KY_R =", "\n"),
     part("const { HX, HZ, GW, GH, GD,", "// tribün seyircileri:"),
     "const ONE = [], ONE_M = [];",
-    "return { HS, MB, M, turfGrid, envModel, standModel, fenceModel, staticMesh, drawStatic, drawEnvironment, groundFillsView };"
+    "return { HS, MB, M, turfGrid, envModel, standModel, fenceModel, staticMesh, drawStatic, drawEnvironment, groundFillsView, crowdVerts, quadBlocks, visibleQuads, goalNetModel, GOAL_NET_BOUNDS };"
   ].join("\n"))((v, a, b) => Math.min(b, Math.max(a, v)),
     (_, d, kind) => ({ b: d, n: d.length / 10, kind }),
     (calls, r) => calls.push([r.o, r.n]),
@@ -158,4 +158,47 @@ test("Gökyüzü yalnızca dört köşe ışını da zeminin içinde kaldığın
   assert.equal(covered(0, -1, 0, 0.7), false);
   assert.equal(covered(0, 450, 0, 1.4), false);
   assert.equal(covered(0, 8, 0, NaN), false);
+});
+
+test("Çit ve seyirci çizim aralığı kadrajı, üçgen sırasını ve kademe sınırını korur", () => {
+  const P=M.make(),V=M.make(),vp=M.make();
+  let skipped=0, kept=0;
+  for (const side of [-1,1]) {
+    const net=new MB("tex");
+    fenceModel(new MB(),net,side,()=>{});
+    const {data,low}=crowdVerts(side,41);
+    for (const [d,stride,limit] of [[net.d,8,net.d.length/8],[data,9,low],[data,9,data.length/9]]) {
+      const mesh={parts:quadBlocks(d,stride,stride===9),range:{}};
+      for (const x of [-17,-6,5,17]) for (const dir of [-1,1]) {
+        M.persp(P,0.65,0.52,0.4,420);
+        M.look(V,x,2,0,x,2,dir*12);
+        M.mul(vp,P,V);
+        const draw=visibleQuads(mesh,vp,limit);
+        const {o,n}=mesh.range;
+        if (draw) assert.ok(o>=0 && o+n<=limit && n>0 && o%6===0 && n%6===0);
+        for (let i=0; i<limit; i++) {
+          const sent=draw && i>=o && i<o+n;
+          if (!sent) skipped++;
+          const dot=k=>vp[k]*d[i*stride]+vp[k+4]*d[i*stride+1]+vp[k+8]*d[i*stride+2]+vp[k+12];
+          if (Math.max(Math.abs(dot(0)),Math.abs(dot(1)))<=dot(3)) {
+            assert.ok(sent);
+            kept++;
+          }
+        }
+      }
+    }
+  }
+  assert.ok(skipped>0 && kept>0);
+});
+
+test("İki kalenin ağı en sert darbenin salınımında bile çizim sınırında", () => {
+  for (const side of [-1,1]) {
+    const net=new MB("tex");
+    goalNetModel(net,side);
+    const {lo,hi}=GOAL_NET_BOUNDS[side>0?1:0];
+    for (let i=0;i<net.d.length;i+=8) for (let k=0;k<3;k++) {
+      const motion=k===0?0.84:0;
+      assert.ok(net.d[i+k]-motion>=lo[k]-1e-6 && net.d[i+k]+motion<=hi[k]+1e-6);
+    }
+  }
 });
