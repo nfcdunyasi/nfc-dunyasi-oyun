@@ -3677,7 +3677,7 @@ class PitchDensity {
     this.goalFrames = this.goalDrops = 0;
     this.goalSlow = false;
     this.riseChecks = 0;
-    this.fromMid = this.waitForStable = this.wasBusy = false;
+    this.fromMid = this.waitForStable = this.wasBusy = this.riseStall = false;
     this.midStep = this.midRecovery = this.canStep = false;
     this.holdDetail = false;
     this.elapsed = this.frames = this.nearLimit = this.overBudget = this.drops = this.slow = this.fast = 0;
@@ -3754,13 +3754,14 @@ class PitchDensity {
     this.midStep = this.midRecovery = false;
     this.holdDetail = false;
     this.riseChecks = 0;
+    this.riseStall = false;
     this.waitForStable = true;
   }
   step(ms, active, lowest) {
     if (!lowest) { this.level = 0; this.midStep = this.waitForStable = this.holdDetail = false; }
     if (!lowest || !active || ms <= 0 || ms > 500) {
       this.riseChecks = 0;
-      this.midRecovery = false;
+      this.riseStall = this.midRecovery = false;
       this.elapsed = this.frames = this.nearLimit = this.overBudget = this.drops = this.slow = this.fast = 0;
       return;
     }
@@ -3796,10 +3797,11 @@ class PitchDensity {
     // Yük bu düzeyde sabitlenirse üç iyi ölçümle yine yükselebilir.
     const busy = this.level !== 3 && this.nearLimit * 10 > this.frames;
     const heavier = this.fast > 0 && busy && !this.wasBusy;
-    // Ara boyutu atlasak da ilk ölçüm bütçeyi kaçırdıysa ikincide
-    // hem sık uzun kareler hem de gerçek bir takılma ara.
-    const worsening = this.riseChecks === 1 && this.wasBusy && underLoad && this.drops > 0 &&
-      (this.midStep || this.level === 1);
+    // 760'a çıktıktan sonra iki ölçüm de ağırsa takılma ilkinde de
+    // olabilir. Sadece 33,4 ms yuvarlamalarıyla geri dönme.
+    const worsening = this.riseChecks === 1 && this.wasBusy && underLoad &&
+      (this.midStep || this.level === 1) && (this.drops > 0 || this.riseStall);
+    this.riseStall = this.level === 1 && this.riseChecks === 2 && underLoad && this.drops > 0;
     this.wasBusy = busy;
     // Ara boyutun ilk ölçümünde hem takılma hem bütçe aşımı varsa
     // ağır açılıştaki gibi büyütmeden önce üç takılmasız ölçüm bekle.
@@ -6576,14 +6578,14 @@ Object.assign(Game.prototype, {
       const L = staticMesh(X, (mb, split) => fenceModel(mb, net, sd, split), true, 48);
       return { L, N: quadMesh(X, net, 8), sd };
     });
-    W.goalF = [-1, 1].map(s => staticMesh(X, mb => goalFrameModel(mb, s)));
+    W.goalF = [-1, 1].map(s => staticMesh(X, mb => goalFrameModel(mb, s), true));
     W.goalN = [-1, 1].map(s => buildIndexed(X, goalNetModel(new MB('tex'), s)));
     W.masts = staticMesh(X, (mb, split) => {
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
         lightMastModel(mb, sx * (HX + 3.6), sz * (HZ + 3.4), glow, split);
         split();
       }
-    });
+    }, true);
     const sign = new MB('tex');
     W.env = environmentMesh(X, sign, seed);
     W.sign = quadMesh(X, sign, 8, 1);
@@ -6683,14 +6685,16 @@ Object.assign(Game.prototype, {
     const W = this.W;
     if (!W || !this.X || this.X.gl.isContextLost()) { this.W = null; return; }
     const X = this.X;
-    X.gl.deleteBuffer(W.turf.ib);
-    for (const net of W.goalN) X.gl.deleteBuffer(net.ib);
-    if (W.lines?.ib) X.gl.deleteBuffer(W.lines.ib);
-    if (W.env?.ib) X.gl.deleteBuffer(W.env.ib);
-    for (const st of W.stand || []) if (st.m.ib) X.gl.deleteBuffer(st.m.ib);
-    for (const f of W.fence) if (f.L.ib) X.gl.deleteBuffer(f.L.ib);
-    [W.turf, W.lines, W.boardsL, W.boardsT, ...W.fence.map((f) => f.L), ...W.fence.map((f) => f.N), ...W.goalF, ...W.goalN, W.masts, W.env, W.sign, W.cones, W.wideCones, W.ring, W.disk, W.ballHint, W.chev, W.arrow, W.card, ...(W.stand || []).map((st) => st.m)].forEach((m) => freeMesh(X, m));
-    (W.crowd || []).forEach((cw) => X.gl.deleteBuffer(cw.b));
+    // Her modelin köşe ve varsa indeks tamponunu birlikte bırak.
+    const meshes = [
+      W.turf, W.lines, W.boardsL, W.boardsT, ...W.goalF, ...W.goalN, W.masts,
+      W.env, W.sign, W.cones, W.wideCones, W.ring, W.disk, W.ballHint, W.chev, W.arrow, W.card,
+      ...W.fence.map(f => f.L), ...W.fence.map(f => f.N), ...(W.stand || []).map(st => st.m), ...(W.crowd || [])
+    ];
+    for (const mesh of meshes) {
+      if (mesh?.ib) X.gl.deleteBuffer(mesh.ib);
+      freeMesh(X, mesh);
+    }
     this.W = null;
   },
   // hakem: siyah forma; oyunu çaprazdan izler, faulde yerine koşar, gerekirse kart gösterir (yalnız görüntü)
@@ -7506,9 +7510,14 @@ Object.assign(Game.prototype, {
       Math.abs(m[1] * x + m[5] * y + m[9] * z + m[13]) <= w + padY;
   },
   // gölge geçişi ve ana çizimde ortak: karakterler + top + kaleler
-  casters(D, replay) {
+  casters(replay) {
     drawIndexed(this.X, this.snowy() ? this.ballMS : this.ballM, this.ballMat(this.mats.c, replay?.ball));
-    D(this.W.goalF[0], ONE_M); D(this.W.goalF[1], ONE_M);
+    // Gölge haritasına kameranın dışında kalan kale de düşebilir.
+    // İndeksli modelin tamamını çiz. 16 bit sınırı aşılırsa düz yol geçerli.
+    for (const goal of this.W.goalF) {
+      if (goal.ib) drawIndexed(this.X, goal);
+      else shadowCast(this.X, goal, ONE_M);
+    }
     const R = this.athR;
     R.castBegin();
     for (const e of this.ents) {
@@ -7597,7 +7606,7 @@ Object.assign(Game.prototype, {
     // Boyut değiştiğinde tamponun uygunluğunu gölge komutlarından önce sına.
     // Aksi halde WebGL, ilk gölge çiziminin bitmesini burada bekleyebilir.
     const surface = this.beginSurface(Wp, Hp);
-    if (shadowBegin(X, sun, c.tx, 0, c.tz, 25, 25 * 2.2 + 10, 0.55)) this.casters((mesh, mm) => shadowCast(X, mesh, mm), replay);
+    if (shadowBegin(X, sun, c.tx, 0, c.tz, 25, 25 * 2.2 + 10, 0.55)) this.casters(replay);
     shadowEnd(X, Wp, Hp);
     if (surface && !X.shdOff) gl.bindFramebuffer(gl.FRAMEBUFFER, X.surface.fb);
     gl.viewport(0, 0, Wp, Hp);

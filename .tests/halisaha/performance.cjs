@@ -1077,3 +1077,40 @@ test("Kalite kilidi, yeni açılış ve kısa kenar değişimi bekleyen ayrınt�
     assert.equal(q.holdDetail,false,reason);
   }
 });
+
+test("760 pikselde ilk takılmadan sonra yük sürerse son akıcı boyuta döner", () => {
+  for (const mode of ["doğrudan", "ara", "kesinti", "toparlandı", "takılma yok", "tek takılma"]) {
+    const {q, width, feed, recover} = measuredPitch();
+    if (mode === "ara") {
+      recover();
+      feed(84,18);
+    } else {
+      width();
+      feed(3*84,18);
+    }
+    assert.equal(width(),760);
+    // 5'e 5 maçın 1.417–1.476 ve 1.477–1.543. aralıkları.
+    if (mode === "tek takılma") {
+      feed(1,50); feed(73,20);
+    } else {
+      feed(16,16.7); feed(14,16.6); feed(15,33.3); feed(13,33.4);
+      if (mode === "takılma yok") feed(2,33.4);
+      else { feed(1,50); feed(1,16.7); }
+    }
+    assert.equal(q.frames,0,mode);
+    assert.equal(width(),760,mode);
+    if (mode === "kesinti") q.step(40,false,true);
+    if (mode === "toparlandı") feed(64,23.5);
+    feed(20,16.7); feed(19,16.6); feed(4,16.8); feed(1,33.2); feed(9,33.4); feed(14,33.3);
+    assert.equal(q.frames,0,mode);
+    const expected = mode === "ara" ? 675 : mode === "doğrudan" ? 608 : 760;
+    assert.equal(width(),expected,mode);
+    if (expected < 760) {
+      assert.equal(q.waitForStable,true);
+      feed(168,18);
+      assert.equal(width(),expected);
+      feed(84,18);
+      assert.equal(width(),760);
+    }
+  }
+});

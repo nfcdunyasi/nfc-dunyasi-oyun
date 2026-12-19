@@ -13,7 +13,7 @@ function part(a, b, text = src) {
 }
 
 // Gerçek tribün ve çit modellerini üret. Yalnız WebGL yükleme ve çizim çağrılarını taklit et.
-const { HS, MB, M, turfGrid, turfMesh, linesModel, boardsModel, envModel, environmentMesh, standModel, fenceModel, lightMastModel, staticMesh, surfaceDrawExtension, drawStatic, drawEnvironment, groundFillsView, crowdVerts, quadBlocks, quadMesh, visibleQuads, ContactShadows, goalNetModel, GOAL_NET_BOUNDS } =
+const { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, envModel, environmentMesh, standModel, fenceModel, goalFrameModel, lightMastModel, staticMesh, surfaceDrawExtension, drawStatic, drawEnvironment, groundFillsView, crowdVerts, quadBlocks, quadMesh, visibleQuads, ContactShadows, goalNetModel, GOAL_NET_BOUNDS } =
   Function("clamp", "upload", "drawMesh", "detailOn", [
     part("const M = {", "/* ============================ WebGL", engine),
     part("const hexRGB =", "\n", engine), part("const C = (h,", "\n", engine),
@@ -23,7 +23,7 @@ const { HS, MB, M, turfGrid, turfMesh, linesModel, boardsModel, envModel, enviro
     part("function crowdVerts(", "// sabit tohumlu rastgele"), part("const KY_R =", "\n"),
     part("const { HX, HZ, GW, GH, GD,", "// tribün seyircileri:"),
     "const ONE = [], ONE_M = [];",
-    "return { HS, MB, M, turfGrid, turfMesh, linesModel, boardsModel, envModel, environmentMesh, standModel, fenceModel, lightMastModel, staticMesh, surfaceDrawExtension, drawStatic, drawEnvironment, groundFillsView, crowdVerts, quadBlocks, quadMesh, visibleQuads, ContactShadows, goalNetModel, GOAL_NET_BOUNDS };"
+    "return { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, envModel, environmentMesh, standModel, fenceModel, goalFrameModel, lightMastModel, staticMesh, surfaceDrawExtension, drawStatic, drawEnvironment, groundFillsView, crowdVerts, quadBlocks, quadMesh, visibleQuads, ContactShadows, goalNetModel, GOAL_NET_BOUNDS };"
   ].join("\n"))((v, a, b) => Math.min(b, Math.max(a, v)),
     (_, d, kind) => ({ b: d, n: d.length / ({lit: 10, tex: 8, un: 7})[kind], kind }),
     (calls, r) => calls.push([r.o, r.n]),
@@ -73,7 +73,7 @@ test("Kale arkasındaki çevre tek geçişte çizilir, doku ayarı sonraki nesne
   }
 });
 
-test("Tribün ve çit köşeleri paylaşılırken renk, normal, üçgen sırası ve görünür bölümler korunur", () => {
+test("Tribün, çit, projektör ve kale köşeleri paylaşılırken renk, normal, üçgen sırası ve görünür bölümler korunur", () => {
   const gl = {
     ARRAY_BUFFER:1, ELEMENT_ARRAY_BUFFER:2, UNSIGNED_SHORT:3, TRIANGLES:4,
     createBuffer:()=>({}),
@@ -92,6 +92,13 @@ test("Tribün ve çit köşeleri paylaşılırken renk, normal, üçgen sırası
   };
   const X={gl,cur:{u:{uGlow:1}}};
   const models = [
+    ...[-1,1].map(s=>mb=>goalFrameModel(mb,s)),
+    (mb,split) => {
+      for (const sx of [-1,1]) for (const sz of [-1,1]) {
+        lightMastModel(mb,sx*(HS.HX+3.6),sz*(HS.HZ+3.4),[],split);
+        split();
+      }
+    },
     ...[-1,1].map(s=>(mb,split)=>standModel(mb,s,48,split)),
     ...[-1,0,1].map(s=>(mb,split)=>fenceModel(mb,new MB("tex"),s,split))
   ];
@@ -133,10 +140,11 @@ test("16 bit sınırını aşan sabit model indeks taşması olmadan çizilir", 
   assert.equal(mesh.parts[0].end,mesh.n);
 });
 
-test("Saha kapanınca çim, file, çevre, tribün ve çit indeks tamponları yalnız bir kez silinir", () => {
-  const free=Function("freeMesh","return ({"+part("  freeWorld() {","  // hakem: siyah forma")+"}).freeWorld;")(()=>{});
+test("Saha kapanınca tüm köşe ve indeks tamponları yalnız bir kez silinir", () => {
+  const free=Function("freeMesh","return ({"+part("  freeWorld() {","  // hakem: siyah forma")+"}).freeWorld;")((X,m)=>{ if (m?.b) X.gl.deleteBuffer(m.b); });
   const world=()=>({
-    turf:{ib:"çim"}, lines:{ib:"çizgi"}, env:{ib:"çevre"}, goalF:[], goalN:[{ib:"file-sol"},{ib:"file-sağ"}],
+    turf:{ib:"çim"}, lines:{ib:"çizgi"}, env:{ib:"çevre"}, goalF:[{ib:"kale-sol",b:"direk-sol"},{ib:"kale-sağ",b:"direk-sağ"}],
+    masts:{ib:"ışık",b:"lamba"}, crowd:[{b:"seyirci"}], goalN:[{ib:"file-sol"},{ib:"file-sağ"}],
     stand:[{m:{ib:"sol"}},{m:{ib:"sağ"}}],
     fence:[{L:{ib:"uç"}},{L:{ib:"ön"}},{L:{ib:"arka"}}]
   });
@@ -145,12 +153,14 @@ test("Saha kapanınca çim, file, çevre, tribün ve çit indeks tamponları yal
   free.call(game);
   free.call(game);
   assert.equal(game.W,null);
-  assert.deepEqual(removed,["çim","file-sol","file-sağ","çizgi","çevre","sol","sağ","uç","ön","arka"]);
+  const expected=["çim","file-sol","file-sağ","çizgi","çevre","sol","sağ","uç","ön","arka",
+    "kale-sol","kale-sağ","direk-sol","direk-sağ","ışık","lamba","seyirci"];
+  assert.deepEqual(removed.sort(),expected.sort());
   game.W=world();
   game.X.gl.isContextLost=()=>true;
   free.call(game);
   assert.equal(game.W,null);
-  assert.equal(removed.length,10);
+  assert.equal(removed.length,expected.length);
 });
 
 test("Kale ve tribün açılarında yalnızca tümüyle kadraj dışındaki üçgenler atlanır", () => {
@@ -885,4 +895,43 @@ test("Çim tek komutta çizilir ve yalnız kadraj dışı üçgenler elenir", ()
     }
     assert.equal(separated,!!ext);
   }
+});
+
+test("İki kale ve dört projektör sahada indeksli kurulur", () => {
+  const gl = {
+    createBuffer: () => ({}),
+    bindBuffer(_,buffer) { this.ib = buffer; },
+    bufferData(_,data) { this.ib.data = data; }
+  };
+  const build = Function("X","W","glow","HX","HZ","MB","staticMesh","goalFrameModel","goalNetModel",
+    "lightMastModel","buildIndexed",part("    W.goalF = ", "    const sign = new MB('tex');"));
+  const W = {}, glow = [];
+  build({gl}, W, glow, HS.HX, HS.HZ, MB, staticMesh, goalFrameModel, goalNetModel, lightMastModel, buildIndexed);
+  assert.equal(glow.length,32);
+  assert.equal(W.goalF.length,2);
+  for (const mesh of [...W.goalF,W.masts]) {
+    assert.ok(mesh.ib.data instanceof Uint16Array);
+    assert.equal(mesh.ib.data.length,mesh.count);
+    assert.ok(mesh.n < mesh.count);
+    assert.equal(mesh.parts.at(-1).end,mesh.count);
+  }
+});
+
+test("Gölge haritasında iki kale de çizilir ve indekssiz yedek yol korunur", () => {
+  const calls = [], X = {}, model = {}, ball = {}, snow = {};
+  const shadow = (x,m,matrix) => { assert.equal(x,X); assert.equal(matrix,model); calls.push(["flat",m]); };
+  const indexed = (x,m) => { assert.equal(x,X); calls.push(["indexed",m]); };
+  const cast = Function("drawIndexed","shadowCast","ONE_M",
+    "return ({" + part("  casters(", "  drawGrass(turf, F") + "}).casters;"
+  )(indexed,shadow,model);
+  const goalF = [{ib:1},{ib:2}];
+  const g = { X, W:{goalF}, ents:[], ballM:ball, ballMS:snow, snowy:()=>false, mats:{}, ballMat:()=>model,
+    athR:{castBegin(){},castEnd(){}} };
+  cast.call(g,null);
+  assert.deepEqual(calls,[["indexed",ball],["indexed",goalF[0]],["indexed",goalF[1]]]);
+  calls.length=0;
+  goalF[0]={n:65538};
+  g.snowy=()=>true;
+  cast.call(g,{ball:{}});
+  assert.deepEqual(calls,[["indexed",snow],["flat",goalF[0]],["indexed",goalF[1]]]);
 });
