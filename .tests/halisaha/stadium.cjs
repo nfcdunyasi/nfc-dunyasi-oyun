@@ -486,19 +486,26 @@ test("Kale arkası doku filtresi yalnız uzak görünümde değişir, hata durum
   assert.equal(gl.unit, 0);
 });
 
-test("Düşük çözünürlüklü tekrardan dönünce çim filtresi yakın çekim ayarına döner", () => {
+function grassCamera() {
   const applied = [];
   const gl = {
     activeTexture() {}, bindTexture() {}, uniform1i() {}, texParameteri() {},
     texParameterf(target, key, n) { applied.push(n); }
   };
   const fast = { u: { uGrass: 1 } };
-  const g = { X: { gl, aniso: {} }, tex: { grass: {} }, grassMax: 8, W: {}, fastTurf: fast, pitchDensity: { level: 2 } };
+  const g = { X: { gl, aniso: {} }, tex: { grass: {} }, grassMax: 8, W: {}, fastTurf: fast, pitchDensity: { level: 2 },
+    view: { sub: "live" }, cam: { ce: 0 }, q: { lv: 6 }, vw: 844, el: { cv: { width: 608 } },
+    ...Function("return ({" + part("  compactPitch(", "  initGL() {") + "})")() };
   const draw = Function("useProg", "detailOn", "drawIndexed",
     part("function drawPitchDetail(", "function drawEnvironment(") + "return ({" + part("  drawGrass(turf, F", "  draw() {") + "}).drawGrass"
   )(() => {}, () => {}, () => {});
   g.athR = { compactReplay: true };
-  const frame = () => draw.call(g, fast, {}, {}, 0, 0, 1, false, false, false);
+  const frame = (program = fast) => draw.call(g, program, {}, {}, 0, 0, 1, false, false, false);
+  return { g, frame, applied };
+}
+
+test("Düşük çözünürlüklü tekrardan dönünce çim filtresi yakın çekim ayarına döner", () => {
+  const {g, frame, applied} = grassCamera();
   frame();
   g.rpOn = true;
   frame(); frame();
@@ -510,6 +517,50 @@ test("Düşük çözünürlüklü tekrardan dönünce çim filtresi yakın çeki
   g.athR.compactReplay = false;
   frame();
   assert.deepEqual(applied, [8,1,8,1,8]);
+});
+
+test("Küçük tamponda gol sevinci ile tekrar aynı çim filtresini paylaşır, çıkışta eski ayar döner", () => {
+  const {g, frame, applied} = grassCamera();
+  frame();
+  g.view.sub = "goal";
+  frame();
+  g.cam.ce = 0.85;
+  frame(); frame();
+  assert.deepEqual(applied, [8,1]);
+  g.rpOn = true;
+  g.cam.ce = 0;
+  frame();
+  g.rpOn = false;
+  frame();
+  assert.deepEqual(applied, [8,1,8]);
+  g.cam.ce = 1;
+  frame();
+  g.view.sub = "ko";
+  frame();
+  assert.deepEqual(applied, [8,1,8,1,8]);
+});
+
+test("Gol kamerası büyük, yüksek kaliteli veya yedek çizimi değiştirmez", () => {
+  const {g, frame, applied} = grassCamera();
+  g.view.sub = "goal";
+  g.cam.ce = 1;
+  g.q.lv = 5;
+  frame();
+  g.q.lv = 6;
+  g.pitchDensity.level = 1;
+  g.el.cv.width = 760;
+  frame();
+  g.el.cv.width = 608;
+  frame({ u: { uGrass: 1 } });
+  assert.deepEqual(applied, [8]);
+  frame();
+  assert.deepEqual(applied, [8,1]);
+  g.el.cv.width = 760;
+  frame();
+  g.pitchDensity.level = 2;
+  g.X.aniso = null;
+  frame();
+  assert.deepEqual(applied, [8,1,8]);
 });
 
 test("Geç çizilen gökyüzü yalnız boş piksellere düşer ve hata halinde derinlik aralığını geri verir", () => {

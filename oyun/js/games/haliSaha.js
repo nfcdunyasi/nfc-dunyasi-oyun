@@ -7374,10 +7374,12 @@ Object.assign(Game.prototype, {
       if (tu.uWide) gl.uniform1f(tu.uWide, wide ? 1 : 0);
       gl.activeTexture(gl.TEXTURE3);
       gl.bindTexture(gl.TEXTURE_2D, this.tex.grass);
-      // Alçak tekrar kamerasında çim ufka kadar uzanır. Küçük tamponda
+      // Gol sevinci ve tekrarda kamera çime yaklaşır. Küçük tamponda
       // lif dokusunu koru, eğik açıdaki ek örnekleri azalt.
-      const lowReplay = this.rpOn && turf === this.fastTurf && this.athR.compactReplay;
-      const filter = wide || lowReplay ? 1 : mid ? Math.min(2, this.grassMax) : this.grassMax;
+      const compactCloseUp = turf === this.fastTurf && (this.rpOn
+        ? this.athR.compactReplay
+        : this.view?.sub === 'goal' && this.cam.ce > 0.02 && this.compactPitch());
+      const filter = wide || compactCloseUp ? 1 : mid ? Math.min(2, this.grassMax) : this.grassMax;
       if (X.aniso && this.grassFilter !== filter) {
         gl.texParameterf(gl.TEXTURE_2D, X.aniso.TEXTURE_MAX_ANISOTROPY_EXT, filter);
         this.grassFilter = filter;
