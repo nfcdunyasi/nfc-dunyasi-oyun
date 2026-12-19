@@ -27,6 +27,32 @@
         plan.trees.every(t => t.s !== s || Math.abs(t.d-d)>=3), 'Clashing stall');
     }
   }
+  // Only the visible gate is drawn. On the bazaar course the first sign
+  // occupies slot 0 in the mesh but has atlas artwork 1 (and vice versa).
+  for (const seed of [608,673,533]) {
+    const sim=Object.assign(Object.create(G),{course:{id:'carsi'},districtTexture:{},
+      districts:{signs:{}},X:{cur:{u:{}},tex:{u:{}},gl:{
+        bindTexture(){},uniform1f(){},uniformMatrix4fv(){},
+        drawArrays(mode,first,count) { draws.push([first,count]); }
+      }}});
+    const draws=[], base=makeLayout(seed,KY.LEN), before=JSON.stringify(base);
+    const plan=sim.districtLayout(base), {coast,market,gates,boats}=plan;
+    check(JSON.stringify(base)===before && market.b<coast.a && coast.b<plan.tunnel.a,'Alternate street order');
+    check(coast.pier===plan.cross[1] && coast.light>coast.a && coast.light<coast.pier-15,'Misplaced jetty or light');
+    check(boats.every(b=>b.d>coast.a && b.d<coast.b && Math.abs(b.d-coast.pier)>14),'Misplaced boat');
+    check(plan.stalls.length>0 && plan.stalls.every(p=>p.d>=market.a && p.d<market.b),'Misplaced stall');
+    const world={first:-1,last:23,L:plan,tod:G.world.tod,chunks:new Set()};
+    const panels=new MB('tex');
+    sim.buildDistricts(new MB(),panels,world);
+    gates.forEach(({d,i},slot)=>{
+      world.chunks.add(Math.floor(d/50));
+      sim.drawDistrictSigns(world,d-.1,d+.1);
+      const [start,count]=draws.shift();
+      check(count===12 && start===slot*12 && !draws.length,'Wrong gate buffer range');
+      check(i===1-slot && Math.floor(8*panels.d[start*8+7])===i &&
+        Math.abs(panels.d[start*8+2]+d)<.2,'Wrong gate artwork');
+    });
+  }
   const mb = new MB(), tb = new MB('tex');
   const offsets = G.buildDistricts(mb,tb,{first:-1,last:23,L});
   check(offsets.length === 26 && offsets[0] === 0 && offsets.at(-1)*10 === mb.d.length, 'Invalid districts');

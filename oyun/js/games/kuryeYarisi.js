@@ -5388,7 +5388,7 @@ class Game {
     this.hand = handLoad();
     w.classList.add('ky-courier', 'hand-' + this.hand);
     // Sadece Kurye'nin stil önbelleğini bu sürümle eşleştir.
-    w.dataset.kyVersion = '41';
+    w.dataset.kyVersion = '42';
     const arrow = (angle) => `<svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32" fill="currentColor">
       <path transform="rotate(${angle} 16 16)" d="M14 3a3 3 0 0 1 4 0l11 11a3 3 0 0 1-4 4l-6-6v15a3 3 0 0 1-6 0V12l-6 6a3 3 0 0 1-4-4Z"/>
     </svg>`;
@@ -5739,7 +5739,8 @@ class Game {
   // varsa geniş bir cepheyi sokağın simgesi için ayır.
   neighborhoods(L) {
     const areas = [
-      {a:L.coast.b, b:L.market.a, colors:[5,3,11,10], shops:[14,12,16,31], floors:2},
+      {a:Math.min(L.coast.b,L.market.b), b:Math.max(L.market.a,L.coast.a),
+        colors:[5,3,11,10], shops:[14,12,16,31], floors:2},
       {a:L.tunnel.b, b:L.bridge.a, colors:[13,6,9], shops:[19,27,30,7], floors:2},
       {a:L.bridge.b, b:L.center.a, colors:[2,10,6,8], shops:[16,21,28,11], floors:4},
     ];
@@ -5795,8 +5796,8 @@ class Game {
     // kulenin arasına sığması için üçüncü rotayı açıklığa uyarla.
     const span = L.bridge.b-L.bridge.a;
     const flocks = [
-      {side:-1,d:67,radius:16,phase:1.4},
-      {side:-1,d:159,radius:22,phase:4.1},
+      {side:-1,d:67+L.coast.shift,radius:16,phase:1.4},
+      {side:-1,d:159+L.coast.shift,radius:22,phase:4.1},
       {side:1,d:(L.bridge.a+L.bridge.b)/2,radius:Math.min(26,span/2-10),phase:2.6},
     ];
     return {...L,side,venues,trees,murals,flocks};
@@ -5808,18 +5809,24 @@ class Game {
   }
 
   districtLayout(layout) {
-    const coastLots = layout.side[0].filter(b => b.d+b.w > 34 && b.d < 209);
+    // Çarşı yolunda ilk iki semt yer değiştirir. İskele bu kez ikinci
+    // kavşağa bağlanır. Tünelden itibaren iki yol da merkeze devam eder.
+    const bazaar = this.course?.id==='carsi';
+    const shift = bazaar ? 220 : 0;
+    const coastLots = layout.side[0].filter(b => b.d+b.w > 34+shift && b.d < 209+shift);
     const last = coastLots[coastLots.length-1];
-    const coast = { a:coastLots[0].d, b:last.d+last.w, pier:layout.cross[0] };
-    const market = { a:266, b:440 };
+    const coast = { a:coastLots[0].d, b:last.d+last.w, pier:layout.cross[bazaar ? 1 : 0],
+      shift, light:96+shift };
+    const market = bazaar ? {a:34,b:208} : {a:266,b:440};
     const inMarket = d => d >= market.a && d < market.b;
     const open = d => layout.cross.every(c => Math.abs(c-d) > 10);
-    const gates = [44,272].map((d,i) => {
+    const gates = [44,272].map((d,index) => {
+      const i=bazaar ? 1-index : index;
       // Çarşı başlangıcı ikinci kavşağa denk gelirse kemeri açık alana al.
       const clear = x => open(x) && layout.lamps.every(l => Math.abs(l.d-x)>=1.5) &&
         layout.props.every(p => Math.abs(p.d-x)>=2.8) && layout.bills.every(p => Math.abs(p.d-x)>=3);
       for (let r=0; ; r+=2) {
-        if (d-r >= (i ? 262 : 40) && clear(d-r)) return {d:d-r, i};
+        if (d-r >= (index ? 262 : 40) && clear(d-r)) return {d:d-r, i};
         if (clear(d+r)) return {d:d+r, i};
       }
     });
@@ -5838,12 +5845,13 @@ class Game {
       return b;
     }));
     const stalls = [];
+    const marketGate = gates.find(g=>g.i===1).d;
     side.forEach((row,s) => {
       let prev = -Infinity;
       for (const b of row) {
         if (b.w < 7.4 || !inMarket(b.d+b.w/2)) continue;
         const d = b.d+1.45;
-        if (!inMarket(d) || d-prev < 12 || !open(d) || Math.abs(gates[1].d-d)<2) continue;
+        if (!inMarket(d) || d-prev < 12 || !open(d) || Math.abs(marketGate-d)<2) continue;
         if (trees.some(t => t.s===s && Math.abs(t.d-d)<3) ||
             props.some(p => p.s===s && Math.abs(p.d-d)<4) ||
             layout.bills.some(p => p.s===s && Math.abs(p.d-d)<3)) continue;
@@ -5853,9 +5861,9 @@ class Game {
     });
     const festoons = [];
     for (let d = market.a+11; d < market.b; d += 14) {
-      if (open(d) && Math.abs(gates[1].d-d)>8) festoons.push(d);
+      if (open(d) && Math.abs(marketGate-d)>8) festoons.push(d);
     }
-    const boats = [55,76,111,139,170,193,202].filter(d => Math.abs(d-coast.pier)>14)
+    const boats = [55,76,111,139,170,193,202].map(d=>d+shift).filter(d => Math.abs(d-coast.pier)>14)
       .map((d,i) => ({ d, x:-(11+(i*7)%12), angle:.4 + (i%3)*.48 }));
     const buoys = [];
     for (let d=28.8; d<coast.b-.5; d+=14.4) {
@@ -5893,6 +5901,15 @@ class Game {
   newRace(v) {
     this.stopRideAudio();
     this.rideAudioFailed = false;
+    // Rota seçimi yalnız alıştırma sürücüsünden gelir. Eski Sahil rekoru
+    // korunur, Çarşı dereceleri ve rozetleri kendi anahtarında tutulur.
+    this.course = this.ctx.practiceStep && this.ctx.practiceRoutes?.current;
+    if (this.course) {
+      this.courseRecords ??= {sahil:this.personal,carsi:{}};
+      this.recordKey = this.course.id==='carsi' ? 'kuryeYarisi:personal:v1:carsi' : 'kuryeYarisi:personal:v1';
+      this.personal = this.courseRecords[this.course.id];
+      this.readPersonal();
+    }
     this.seed = v.seed;
     this.tod = v.tod || 0;
     this.makeWorld(v.seed, this.tod);
@@ -6224,7 +6241,8 @@ class Game {
     } else if (mine) {
       title = mine.t==null ? 'Süre doldu' : mine.place===1 ? 'Yarışı kazandın!' : `${mine.place}. oldun`;
     }
-    const kicker = final ? `${v.rounds} yarış · Genel puan` : `Yarış ${v.round} / ${v.rounds}`;
+    const kicker = (this.course ? this.course.name+' · ' : '') +
+      (final ? `${v.rounds} yarış · Genel puan` : `Yarış ${v.round} / ${v.rounds}`);
     const podium = qualified.slice(0,3).map(r=>{
       const place = rank(r);
       return `<div class="ky-step ky-step-${place}">
@@ -6307,7 +6325,7 @@ class Game {
           const label = bot ? ' · Bot' : r.id === ctx.me ? ' (sen)' : '';
           return `<span class="chip"><i style="background:${pcol(r.c)}"></i>${esc(name)}${label}</span>`;
         }).join('');
-        key = `ready|${v.round}|${chips}|${canGo}|${v.racing}`;
+        key = `ready|${v.round}|${chips}|${canGo}|${v.racing}|${this.course?.id || ''}`;
         const weather = isRainy(v.tod || 0, v.seed) ? '🌧️ Yağmurlu gece' : `${tod.icon} ${tod.name}`;
         const layout = [['r', 'Sağ el'], ['l', 'Sol el'], ['2', 'İki el']].map(([h, label]) =>
           `<button type="button" data-hand="${h}" aria-pressed="${h === this.hand}" class="${h === this.hand ? 'on' : ''}">${label}</button>`).join('');
@@ -6315,13 +6333,14 @@ class Game {
           <div class="tt">Kurye Yarışı${v.racing && this.personal.ms ?
             `<span class="ky-target">Rekor ${this.recordTime()}</span>` : ''}</div>
           <div class="sub">Yarış ${v.round}/${v.rounds} · ${weather} · ${lineup}</div>
-          <div class="ky-goal">${this.brand.slug === 'nfc' ? 'Siparişi' : esc(this.brand.name) + ' siparişini'} ilk teslim eden kazanır!</div>
+          <div class="ky-goal">${this.course && first ? 'Seçtiğin yol üç yarış için geçerli.' :
+            (this.brand.slug === 'nfc' ? 'Siparişi' : esc(this.brand.name) + ' siparişini')+' ilk teslim eden kazanır!'}</div>
           ${first && v.racing ? `<div class="how">
             <div><span class="k" aria-hidden="true"><svg width="28" height="18" viewBox="0 0 28 18" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3 2 9l6 6m12-12 6 6-6 6M2 9h24"/></svg></span><span><b>Şerit değiştir</b><small>Sağa veya sola kaydır ya da dokun.</small></span></div>
             <div><span class="k" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"><path d="M4 9l6-6 6 6M10 3v14"/></svg></span><span><b>Zıpla</b><small>Yukarı kaydır, koni ve bariyerleri aş.</small></span></div>
             <div><span class="k" aria-hidden="true">${fe}</span><span><b>${KY.NEED} ${this.food.length === 1 ? FOOD_NAME[this.food[0]] : 'ürün'} = Turbo</b><small>Kombo için 1,6 sn içinde tekrar topla.</small></span></div>
             <div><span class="k" aria-hidden="true">🚗</span><span><b>Araçlardan kaç</b><small>Rampadan uçup üstlerinden geç.</small></span></div>
-          </div>` : v.racing ? `<div class="ky-recap">Şerit değiştir · Zıpla · ${fe} × ${KY.NEED} = Turbo</div>` : ''}
+          </div>` : v.racing ? `<div class="ky-recap">${this.course ? this.course.name+' yolu · ' : 'Şerit değiştir · '}Zıpla · ${fe} × ${KY.NEED} = Turbo</div>` : ''}
           <div class="who">${chips}</div>
           ${v.racing ? `<div class="elsec" role="group" aria-label="Düğme yerleşimi">${layout}</div>` : ''}
           <div class="ky-start">
@@ -8516,9 +8535,9 @@ class Game {
     mb.tri([0,8,0],[0,7.45,0],[0,7.81,1.2],red,[-1,8,0]);
   }
 
-  buildLighthouse(mb) {
+  buildLighthouse(mb, distance=96) {
     const red = C('#dc392d'), chalk = C('#fff2d6'), iron = C('#183e54',-.24);
-    mb.push().T(-11.8,0,-96);
+    mb.push().T(-11.8,0,-distance);
     mb.cyl(0,-.56,0,4,.46,3.1,12,C('#586478'));
     mb.cyl(0,.46,0,3.2,.73,3.2,12,chalk);
     mb.box(2.4,.02,-.86,5.14,.26,.86,C('#b58b62'));
@@ -9071,7 +9090,7 @@ class Game {
           mb.box(-46,.14,z-.12,-6.9,.38,z+.12,C('#e6d4ac'),'b');
         }
       }
-      if (here(96)) this.buildLighthouse(mb);
+      if (here(L.coast.light)) this.buildLighthouse(mb,L.coast.light);
       for (const wall of L.murals) if (here(wall.d)) this.buildMural(mb,wall);
       for (const lot of L.venues) if (here(lot.d)) this.buildVenue(mb,lot);
       if (end>KY.LEN-100 && start<=KY.LEN) this.deliveryLights(mb,start,end,L.cross);
@@ -9202,7 +9221,7 @@ class Game {
   putDistrictProps(put,camD,dMin,dMax) {
     const m = this.mats.b, time = this.motionPref?.matches ? 0 : this.time;
     const {L,chunks} = this.world, D = this.districts;
-    if (dMin > L.market.b) return;
+    if (dMin > Math.max(L.market.b,L.coast.b)) return;
     const visible = d => d >= dMin && d <= dMax && chunks.has(Math.floor(d/CH));
     // Tekrarlanan parçaları ilk göründüklerinde bir kez yükle.
     for (const d of L.buoys) {
@@ -9240,7 +9259,11 @@ class Game {
     if (sea || strait) {
       const gl = this.X.gl, wave = this.X.lit.u.uWave;
       gl.uniform4f(wave,this.motionPref?.matches ? 0 : this.time,.115,1.2,1);
-      if (sea) drawMesh(this.X,D.sea,IDENT,D.tint);
+      if (sea) {
+        const m=this.mats.b;
+        M.set(m,0,0,-coast.shift,0);
+        drawMesh(this.X,D.sea,m,D.tint);
+      }
       if (strait) {
         const m=this.mats.b, scale=(bridge.b-bridge.a+80)/580;
         M.set(m,0,-2,-bridge.a+40-150*scale,0,0,0,1,1,scale);
@@ -9263,8 +9286,11 @@ class Game {
       signs.o = offset; signs.n = count;
       drawMesh(this.X,signs,IDENT);
     };
-    for (const {i,d} of labels) {
-      if (d>=dMin && d<=dMax && world.chunks.has(Math.floor(d/CH))) panel(12*i,12);
+    // Paneller güzergâh sırasıyla oluşturulur. İşaretin resim numarası
+    // Çarşı'dan çıkarken artık tampon sırasıyla aynı olmayabilir.
+    for (let slot=0;slot<labels.length;slot++) {
+      const d=labels[slot].d;
+      if (d>=dMin && d<=dMax && world.chunks.has(Math.floor(d/CH))) panel(12*slot,12);
     }
     for (let i=0;i<venues.length;i++) {
       const {d,w}=venues[i];
@@ -9564,9 +9590,9 @@ class Game {
       }
 
       // Deniz fenerinin merceği, rıhtım şeridi ve sudaki ışık izi.
-      if (here(96)) {
-        halo(-11.8,11.92,94.83,3.8,3.8,gold,.52);
-        pool(-11.8,-.37,85,2.75,9,gold,.34);
+      if (here(coast.light)) {
+        halo(-11.8,11.92,coast.light-1.17,3.8,3.8,gold,.52);
+        pool(-11.8,-.37,coast.light-11,2.75,9,gold,.34);
       }
       for (let d=Math.max(i*CH,coast.a); d<Math.min((i+1)*CH,coast.b); d+=8) {
         const end=Math.min(d+8,(i+1)*CH,coast.b);
@@ -9621,7 +9647,8 @@ class Game {
       const t=clamp(v,0,1);
       return day ? t*t*(3-2*t) : t;
     };
-    const water=Math.max((coast.b+65-d)/55,Math.min(d-bridge.a+35,bridge.b+35-d)/35);
+    const shore=coast.shift ? Math.min(d-coast.a+55,coast.b+65-d) : coast.b+65-d;
+    const water=Math.max(shore/55,Math.min(d-bridge.a+35,bridge.b+35-d)/35);
     const cover=Math.min(d-tunnel.a+7,tunnel.b-d+3)/7;
     return {open:ease(water),roof:ease(cover)};
   }
@@ -10587,14 +10614,14 @@ class Game {
   drawDistricts2d(w,h,rw,originY,ppm) {
     const g = this.g2, L = this.world.L, margin = (w-rw)/2;
     const from = (originY-h)/ppm, to = originY/ppm, Y = d => originY-d*ppm;
-    if (margin < 12 || from > L.market.b || to < L.coast.a) return;
+    if (margin < 12 || from > Math.max(L.market.b,L.coast.b) || to < Math.min(L.market.a,L.coast.a)) return;
     const rect = (x,y,width,height,c) => { g.fillStyle=c; g.fillRect(x,y,width,height); };
     const disc = (x,y,r,c) => { g.fillStyle=c; g.beginPath(); g.arc(x,y,r,0,2*Math.PI); g.fill(); };
     const coast = L.coast, t = this.motionPref?.matches ? 0 : this.time;
     const wall = Math.min(rw/4,margin*.69), water = margin-wall;
     g.save();
     g.beginPath(); g.rect(0,0,margin,h); g.rect(w-margin,0,margin,h); g.clip();
-    if (from < coast.b) {
+    if (from < coast.b && to > coast.a) {
       const sea = g.createLinearGradient(0,0,water,0);
       sea.addColorStop(0,'#105783'); sea.addColorStop(1,'#1ab1b6');
       // İskele ve yan sokak üzerindeki yol çizgilerini açık bırak.
@@ -10625,7 +10652,7 @@ class Game {
           rect(-5,5,10,6,'#177991'); rect(-6,14,12,3,'#d64630');
           g.restore();
         }
-        const y=Y(96), x=water-5.1*ppm;
+        const y=Y(coast.light), x=water-5.1*ppm;
         rect(x,y-6,water-x,12,'#ae7b4d');
         disc(x,y,29,'#627785'); disc(x,y,22,'#fff4df');
         disc(x,y,17,'#bc2a26'); disc(x,y,9,'#f55839'); disc(x,y,4,'#ffdc87');
@@ -10848,7 +10875,7 @@ class Game {
     rail(0,bridge.a,bridge.b,'#23dffa',margin*.22);
     rail(1,bridge.a,bridge.b,'#ff4f96',margin*.22);
     for (const s of [0,1]) rail(s,tunnel.a,tunnel.b,'#1ccfcc',margin*.15);
-    glow(margin*.36,Y(96),42,44,'#ffbe49b0');
+    glow(margin*.36,Y(coast.light),42,44,'#ffbe49b0');
     glow(w-margin/2,Y(center.clock),50,50,'#ffda82b8');
     for (const lamp of L.lamps) {
       if (lamp.d<from-9 || lamp.d>to+9) continue;

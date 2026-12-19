@@ -184,6 +184,11 @@ def run(browser):
     page.evaluate("openGame('kurye-yarisi', {phase:'ready', racing:true})")
     page.wait_for_selector('#ky .card')
     assert page.evaluate("!!games['kurye-yarisi']._dbg().G.X") == GL
+    assert not page.locator('[data-course]').count()
+    assert page.evaluate("""()=>{
+        const g=games['kurye-yarisi']._dbg().G;
+        return !g.course && g.world.L.gates[0].i===0 && g.track.seed===g.view.seed;
+    }""")
     page.wait_for_function("""['ready', 'controls', 'hud', 'results'].every(key =>
         document.querySelector(`#ky.ky-courier link[href*="/kuryeYarisi/${key}.css?"]`)?.sheet)""")
     assert page.evaluate("""() => {

@@ -34,8 +34,9 @@ def verify(path):
     before,links=body.split("      const style = document.createElement('link');")
     after=links[links.index('      w.appendChild(style);'):]
     assert before in html and after in html, 'Game differs from the checkout'
-    bots=GAME.with_suffix('').joinpath('bots.js').read_text()
-    assert re.sub(r'^export ','',bots,flags=re.M) in html, 'Practice drivers differ from the checkout'
+    for module in ('bots.js','routes.js'):
+        code=GAME.with_suffix('').joinpath(module).read_text()
+        assert re.sub(r'^export ','',code,flags=re.M) in html, module+' differs from the checkout'
     sheets,_=json.JSONDecoder().raw_decode(html.split('const localSheets=',1)[1])
     assert sheets=={f.stem:f.read_text() for f in GAME.with_suffix('').glob('*.css')}
     assert 'import.meta' not in html
@@ -64,6 +65,7 @@ def play(browser,data,version,preview):
     page.wait_for_selector(f'#ky.ky-courier[data-ky-version="{version}"] .ky-start button')
     assert page.title().endswith('· '+version) and page.locator('#ky style').count()==4
     assert page.locator('.chip').count()==3 and page.locator('[data-level]').count()==3
+    assert page.locator('[data-course="sahil"][aria-pressed="true"]').count()==1
     for level in [0,2,1]:
         page.tap(f'[data-level="{level}"]')
         assert page.evaluate('bots.map(b=>b.style)')==['collector','acrobat']
@@ -71,6 +73,21 @@ def play(browser,data,version,preview):
         assert page.locator('.ky-profile:visible').count()==2
     page.tap('[data-hand="2"]')
     assert page.locator('#ky.hand-2').count()==1
+    # Change, undo, then take the alternative. Bots and rider all start fresh.
+    for course in ('carsi','sahil','carsi'):
+        page.tap(f'[data-course="{course}"]')
+        assert page.locator(f'[data-course="{course}"][aria-pressed="true"]').count()==1
+        assert page.locator('[data-level="1"].on, [data-hand="2"].on').count()==2
+        assert page.evaluate("""id=>{
+          const {G:g,KY}=game._dbg(), bazaar=id==='carsi', L=g.world.L;
+          return g.course.id===id && g.track.seed===view.seed && view.seed===(bazaar?608:124)
+            && JSON.stringify(g.track)===JSON.stringify(KY.track(view.seed))
+            && g.rainOn && !g.started && g.me.d===0 && bots.every(d=>d.r.t===0)
+            && g.recordKey==='kuryeYarisi:personal:v1'+(bazaar?':carsi':'')
+            && L.gates[0].i===+bazaar && L.coast.pier===L.cross[+bazaar]
+            && (bazaar ? L.market.b<L.coast.a : L.coast.b<L.market.a);
+        }""",course)
+    print('OK practice course selection, scene, weather and reset')
     page.tap('.ky-start button')
     page.wait_for_selector('#ky .ctl:not(.off) .cb.r',timeout=60000)
     page.evaluate('window.g=game._dbg().G')
@@ -96,9 +113,13 @@ def play(browser,data,version,preview):
     page.evaluate('g.me.d=999.99')
     page.wait_for_selector('.ky-results .ky-again',timeout=60000)
     assert page.locator('.ky-place').count()==3
+    assert 'Çarşı' in page.locator('.ky-round').text_content()
+    assert page.evaluate("view.results.map(r=>r.pts).join(',')==='3,2,1'")
     assert sorted(page.locator('.ky-place small').all_text_contents())==['Akrobat','Toplayıcı']
     page.tap('.ky-again')
     wait('g.view.round===2')
+    assert page.evaluate("view.seed===673 && g.track.seed===673 && g.course.id==='carsi'")
+    assert not page.locator('[data-course]').count()
     assert not errors,errors
     page.close()
 
