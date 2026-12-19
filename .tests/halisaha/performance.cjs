@@ -110,6 +110,31 @@ test("Yoğun ekranda kalıcı yavaşlık çözünürlüğü kademeli düşürür
   assert.equal(size(), 1.1);
 });
 
+test("Üçüncü düşüş 20 FPS altına özgüdür, kısa kenar ve hızlanınca geri dönüş korunur", () => {
+  const q = new PitchDensity();
+  const play = (count, ms) => {
+    for (let i = 0; i < count; i++) q.step(ms, true, true);
+  };
+  play(60, 50);
+  play(30, 50);
+  assert.equal(q.level, 2);
+  play(24, 60);
+  assert.equal(q.level, 2);
+  play(1, 60);
+  assert.equal(q.level, 3);
+  assert.equal(q.fit(1.1, 844, 390), 240 / 390);
+  assert.equal(q.fit(1.1, 390, 844), 240 / 390);
+  assert.equal(q.fit(1.1, 568, 320), 0.75);
+  assert.equal(q.fit(1.1, 932, 430), 0.61);
+  assert.equal(q.fit(0.55, 844, 390), 0.55);
+  play(50, 60);
+  assert.equal(q.level, 3);
+  play(75, 20);
+  assert.equal(q.fit(1.1, 844, 390), 0.72);
+  q.step(16, true, false);
+  assert.equal(q.level, 0);
+});
+
 test("Menü, tek uzun kare, kesinti ve yüksek kalite çözünürlüğü düşürmez", () => {
   const q = new PitchDensity();
   for (let i = 0; i < 60; i++) q.step(100, false, true);

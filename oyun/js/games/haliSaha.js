@@ -2334,8 +2334,15 @@ function athCanvas(o) {
 const ATH_VS = `attribute vec3 aP;attribute vec3 aN;attribute vec4 aC;attribute vec2 aT;attribute vec3 aB;
 uniform mat4 uVP;uniform mat4 uB[16];uniform vec3 uCam;uniform mat4 uLVP;
 varying vec3 vN;varying vec4 vC;varying vec2 vT;varying vec3 vR;varying vec4 vS;
-void main(){mat4 m=uB[int(aB.x+0.5)]*(1.0-aB.z)+uB[int(aB.y+0.5)]*aB.z;vec4 w=m*vec4(aP,1.0);
-vN=(m*vec4(aN,0.0)).xyz;vC=aC;vT=aT;vR=w.xyz-uCam;vS=uLVP*w;gl_Position=uVP*w;}`;
+void main(){
+mat4 m=uB[int(aB.x+0.5)];
+if(aB.z>0.0)m=m*(1.0-aB.z)+uB[int(aB.y+0.5)]*aB.z;
+vec4 w=m*vec4(aP,1.0);
+vN=(m*vec4(aN,0.0)).xyz;vC=aC;vT=aT;vR=w.xyz-uCam;
+#ifndef ATH_FAST
+vS=uLVP*w;
+#endif
+gl_Position=uVP*w;}`;
 const ATH_FS = `#ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
 #else
@@ -2345,6 +2352,9 @@ varying vec3 vN;varying vec4 vC;varying vec2 vT;varying vec3 vR;varying vec4 vS;
 uniform sampler2D uTex;uniform sampler2D uShd;uniform vec3 uShdK;
 uniform vec3 uSun;uniform vec3 uSunC;uniform vec3 uSky;uniform vec3 uGnd;uniform vec3 uFog;uniform vec2 uFogR;
 uniform vec3 uL1;uniform vec3 uL2;uniform vec3 uL3;uniform vec3 uLC;uniform vec4 uRim;uniform vec3 uTint;
+#ifdef ATH_FAST
+float shd(vec3 n){return 1.0;}
+#else
 float unpk(vec4 c){return dot(c,vec4(1.0,1.0/255.0,1.0/65025.0,1.0/16581375.0));}
 float shd(vec3 n){if(uShdK.z<0.5)return 1.0;vec3 p=vS.xyz*0.5+0.5;vec2 e=min(p.xy,1.0-p.xy);
 if(e.x<0.0||e.y<0.0||p.z>1.0)return 1.0;
@@ -2353,6 +2363,7 @@ float t=uShdK.x;vec2 g=p.xy/t-0.5;vec2 f=fract(g);vec2 b=(floor(g)+0.5)*t;
 float a0=step(d,unpk(texture2D(uShd,b)));float a1=step(d,unpk(texture2D(uShd,b+vec2(t,0.0))));
 float a2=step(d,unpk(texture2D(uShd,b+vec2(0.0,t))));float a3=step(d,unpk(texture2D(uShd,b+vec2(t,t))));
 float s=mix(mix(a0,a1,f.x),mix(a2,a3,f.x),f.y);return mix(1.0,s,smoothstep(0.0,0.06,min(e.x,e.y)));}
+#endif
 void main(){vec3 n=normalize(vN);vec3 v=-normalize(vR);
 float ma=vC.a;float sk=step(1.5,-ma);float hr=step(1.5,ma);
 vec3 b=vC.rgb*texture2D(uTex,vT).rgb*uTint;float sh=shd(n);
@@ -2361,13 +2372,18 @@ float d1=max((dot(n,uL1)+wr)/(1.0+wr),0.0),d2=max((dot(n,uL2)+wr)/(1.0+wr),0.0),
 float ds=dot(n,uSun);
 vec3 c=b*(mix(uGnd,uSky,n.y*0.5+0.5)+uSunC*max((ds+wr)/(1.0+wr),0.0)*sh+uLC*(d1+d2+d3));
 c+=b*sk*vec3(0.17,0.05,0.022)*(uSunC*clamp(1.0-abs(ds)*1.5,0.0,1.0)*(0.4+0.6*sh)+uLC*0.35*clamp(1.0-abs(dot(n,uL1))*1.4,0.0,1.0));
+#ifndef ATH_FAST
 if(hr>0.5){vec3 hh=normalize(uL1+v);vec3 hs=normalize(uSun+v);float tb=sqrt(max(1.0-pow(dot(n,hh),2.0),0.0));float ts=sqrt(max(1.0-pow(dot(n,hs),2.0),0.0));
 c+=(uLC*pow(max(1.0-tb,0.0),5.0)*0.9+uSunC*pow(max(1.0-ts,0.0),5.0)*sh*0.7)*(ma-2.0)*(b*0.6+0.12);}
+#endif
 float sp=max(-ma-2.0*sk,0.0)*(1.0-hr);
 if(sp>0.0){float e=mix(6.0+80.0*sp*sp,22.0,sk);float st=mix(0.18+0.82*sp,0.1,sk);
 c+=uSunC*pow(max(dot(n,normalize(uSun+v)),0.0),e)*st*sh;
-c+=uLC*(pow(max(dot(n,normalize(uL1+v)),0.0),e)+pow(max(dot(n,normalize(uL2+v)),0.0),e)+pow(max(dot(n,normalize(uL3+v)),0.0),e))*st*0.75;}
-c+=uRim.rgb*pow(1.0-max(dot(n,v),0.0),2.6)*uRim.a;
+#ifndef ATH_FAST
+c+=uLC*(pow(max(dot(n,normalize(uL1+v)),0.0),e)+pow(max(dot(n,normalize(uL2+v)),0.0),e)+pow(max(dot(n,normalize(uL3+v)),0.0),e))*st*0.75;
+#endif
+}
+c+=uRim.rgb*pow(1.0-clamp(dot(n,v),0.0,1.0),2.6)*uRim.a;
 float f=clamp((length(vR)-uFogR.x)/(uFogR.y-uFogR.x),0.0,1.0);
 gl_FragColor=vec4(mix(c,uFog,f*f*(3.0-2.0*f)),1.0);}`;
 const ATHD_VS = `attribute vec3 aP;attribute vec3 aB;uniform mat4 uLVP;uniform mat4 uB[16];
@@ -2382,7 +2398,12 @@ const IDM = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 class AthR {
   constructor(X) {
     this.X = X;
-    this.P = X.mkProg(ATH_VS, ATH_FS, ['aP', 'aN', 'aC', 'aT', 'aB']);
+    const attrs = ['aP', 'aN', 'aC', 'aT', 'aB'];
+    this.P = X.mkProg(ATH_VS, ATH_FS, attrs);
+    // Uzakta dört ışığın rengini koru, parlak yansımayı yalnızca ana ışık için hesapla.
+    const fast = '#define ATH_FAST\n';
+    try { this.fast = X.mkProg(fast + ATH_VS, fast + ATH_FS, attrs); }
+    catch (err) { this.fast = null; console.warn('[hs] uzak oyuncu gölgelendiricisi', err && err.message); }
     this.D = X.mkProg(ATHD_VS, ATHD_FS, ['aP', 'aB']);
     this.wt = null;
   }
@@ -2438,24 +2459,40 @@ class AthR {
   }
   // L: { l: [üç dolgu ışığı yönü], lc: dolgu rengi, rim: [r,g,b,güç], fogR, sunC }
   begin(F, tod, L) {
-    const X = this.X, gl = X.gl, u = this.P.u;
-    gl.useProgram(this.P.p); X.cur = this.P; X.lastBuf = null;
+    this.frame = F; this.tod = tod; this.lights = L;
+    this.readyFull = this.readyFast = false;
+  }
+  use(program) {
+    const X = this.X, gl = X.gl, u = program.u;
+    if (X.cur !== program) {
+      gl.useProgram(program.p); X.cur = program; X.lastBuf = null;
+    }
+    // Yakın ve uzak oyuncular iç içeyken aynı ışıkları program başına bir kez gönder.
+    const fast = program === this.fast;
+    if (fast ? this.readyFast : this.readyFull) return;
+    if (fast) this.readyFast = true;
+    else this.readyFull = true;
+    const F = this.frame, tod = this.tod, L = this.lights;
     gl.uniformMatrix4fv(u.uVP, false, F.VP);
     gl.uniform3f(u.uCam, F.cx, F.cy, F.cz);
     gl.uniform3fv(u.uSun, F.sun); gl.uniform3fv(u.uSunC, L.sunC || tod.sunC); gl.uniform3fv(u.uSky, tod.sky); gl.uniform3fv(u.uGnd, tod.gnd);
     gl.uniform3fv(u.uFog, F.fog); gl.uniform2f(u.uFogR, L.fogR[0], L.fogR[1]);
     gl.uniform3fv(u.uL1, L.l[0]); gl.uniform3fv(u.uL2, L.l[1]); gl.uniform3fv(u.uL3, L.l[2]); gl.uniform3fv(u.uLC, L.lc);
     gl.uniform4fv(u.uRim, L.rim); gl.uniform3f(u.uTint, 1, 1, 1);
-    const S = X.shd;
-    gl.activeTexture(gl.TEXTURE1);
-    if (S && S.on && !X.shdOff) { gl.bindTexture(gl.TEXTURE_2D, S.tex); gl.uniformMatrix4fv(u.uLVP, false, S.VP); gl.uniform3fv(u.uShdK, S.K); }
-    else { gl.uniform3f(u.uShdK, 0, 0, 0); gl.uniformMatrix4fv(u.uLVP, false, IDM); }
-    gl.uniform1i(u.uShd, 1);
+    if (!fast) {
+      const S = X.shd;
+      gl.activeTexture(gl.TEXTURE1);
+      if (S && S.on && !X.shdOff) { gl.bindTexture(gl.TEXTURE_2D, S.tex); gl.uniformMatrix4fv(u.uLVP, false, S.VP); gl.uniform3fv(u.uShdK, S.K); }
+      else { gl.uniform3f(u.uShdK, 0, 0, 0); gl.uniformMatrix4fv(u.uLVP, false, IDM); }
+      gl.uniform1i(u.uShd, 1);
+    }
     gl.activeTexture(gl.TEXTURE0); gl.uniform1i(u.uTex, 0);
   }
   draw(actor, a, tint) {
     const m = this.mesh(actor, a);
-    const gl = this.X.gl, u = this.P.u;
+    const program = actor.small && this.X.shdOff && this.fast ? this.fast : this.P;
+    this.use(program);
+    const gl = this.X.gl, u = program.u;
     this.bind(m, false);
     gl.bindTexture(gl.TEXTURE_2D, actor.tex || this.white());
     gl.uniformMatrix4fv(u.uB, false, a.S);
@@ -3129,13 +3166,15 @@ class PitchDensity {
     this.frames++;
     if (this.elapsed < 1500 || this.frames < 10) return;
     const mean = this.elapsed / this.frames;
+    // Son kademeyi ancak önceki iki düşüşten sonra da yaklaşık 20 FPS altında aç.
     if (mean > 42 && this.level < 2) this.level++;
+    else if (this.level === 2 && mean > 50) this.level++;
     else if (mean < 25 && this.level > 0) this.level--;
     this.elapsed = this.frames = 0;
   }
   fit(dpr, w, h) {
     if (!this.level) return dpr;
-    const cap = this.level === 1 ? 0.9 : 0.72;
+    const cap = this.level === 1 ? 0.9 : this.level === 2 ? 0.72 : 0.61;
     return Math.min(dpr, Math.max(cap, 240 / Math.min(w, h)));
   }
 }

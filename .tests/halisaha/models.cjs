@@ -20,7 +20,7 @@ const { athGeo, AthR, TEAM, KEEPER, BN, boxInFrame, drawStatic, staticMesh } =
     part("const C = (h,", "\n", read("kuryeYarisi.js")),
     part("const TAU =", "/* ============================ ışık"),
     part("const BN =", "// ---------- doku: forma"),
-    part("class AthR {", "// ---------- iskelet pozu"),
+    part("const ATH_VS =", "// ---------- iskelet pozu"),
     "const ONE = [], ONE_M = [];",
     part("function staticMesh(", "function envModel("),
     "return { athGeo, AthR, TEAM, KEEPER, BN, boxInFrame, drawStatic, staticMesh }"
@@ -90,6 +90,43 @@ test("Kamera sınırda titreşince model sabit, gölge ve görüntü aynı tampo
   r.free(actor);
   assert.equal(buffers.size, 0);
   assert.deepEqual(removed, [actor.tex]);
+});
+
+test("Uzak ışık yalnızca gölgesiz küçük oyuncuda seçilir, her çizimde doğru iskelet bağlanır", () => {
+  const programs = [], frames = [], poses = [];
+  let active;
+  const gl = {
+    useProgram(p) { active = p; },
+    uniformMatrix4fv(loc, _, value) {
+      if (loc === "camera") frames.push(active);
+      if (loc === "bones") poses.push([active, value]);
+    },
+    uniform3f() {}, uniform2f() {}, uniform1i() {}, uniform3fv() {}, uniform4fv() {},
+    activeTexture() {}, bindTexture() {}, bindBuffer() {}, disableVertexAttribArray() {},
+    drawElements() { programs.push(active); }
+  };
+  const X = { gl, shdOff: true, mkProg(vs, fs) {
+    const fast = vs.includes("#define ATH_FAST");
+    assert.equal(fast, fs.includes("#define ATH_FAST"));
+    return { p: fast ? "fast" : "full", u: { uVP: "camera", uB: "bones" } };
+  } };
+  const r = new AthR(X);
+  r.mesh = () => ({ n: 3 });
+  r.bind = () => {};
+  function frame(...sizes) {
+    r.begin({}, {}, { l: [], fogR: [] });
+    for (const small of sizes) r.draw({ small, tex: {} }, { S: poses.length }, [1, 1, 1]);
+    r.end();
+  }
+  frame(true, false, true, true);
+  X.shdOff = false;
+  frame(true);
+  X.shdOff = true;
+  r.fast = null;
+  frame(true);
+  assert.deepEqual(programs, ["fast", "full", "fast", "fast", "full", "full"]);
+  assert.deepEqual(frames, ["fast", "full", "full", "full"]);
+  assert.deepEqual(poses, programs.map((p, i) => [p, i]));
 });
 
 test("Kamera düzlemini kesen bölümler korunur, ardışık gruplar birleştirilir", () => {
