@@ -386,3 +386,24 @@ test("Hızlı ortalama 33,3 ms bütçesini gizlemez, tam %95 ile üst çözünü
   assert.equal(q.level,2);
   assert.equal(q.fast,0);
 });
+
+test("Hızlı lobiden sonra maç tanıtımında art arda takılma santradan önce yakalanır", () => {
+  const q = new PitchDensity();
+  for (let i = 0; i < 12; i++) assert.equal(q.probe(33.3, true), false);
+  assert.equal(q.opening, false);
+  // 5'e 5 açılışında kaydedilen aralıklar. İlk kare hâlâ lobiye ait.
+  const samples = [33.3, 900, 566.7, 516.7];
+  assert.deepEqual(samples.map((ms, i) => q.introSlow(ms, i > 0)), [false, false, false, true]);
+  assert.equal(q.introLate, 0);
+  assert.equal(q.frames, 0);
+});
+
+test("Tek yükleme, ekran dönüşü ve arka planda bekleme tanıtım kararını tetiklemez", () => {
+  const q = new PitchDensity();
+  for (const [ms, continuous] of [[150, true], [320, false], [1500, true], [NaN, true]]) {
+    for (const n of [266, 300]) assert.equal(q.introSlow(n, true), false);
+    assert.equal(q.introSlow(ms, continuous), false);
+    assert.equal(q.introLate, 0);
+  }
+  assert.equal(q.opening, true);
+});

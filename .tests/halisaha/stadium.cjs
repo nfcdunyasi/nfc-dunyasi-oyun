@@ -13,7 +13,7 @@ function part(a, b, text = src) {
 }
 
 // Gerçek tribün ve çit modellerini üret. Yalnız WebGL yükleme ve çizim çağrılarını taklit et.
-const { HS, MB, M, turfGrid, envModel, standModel, fenceModel, staticMesh, drawStatic, drawEnvironment, groundFillsView, crowdVerts, quadBlocks, visibleQuads, goalNetModel, GOAL_NET_BOUNDS } =
+const { HS, MB, M, turfGrid, envModel, standModel, fenceModel, staticMesh, drawStatic, drawEnvironment, groundFillsView, crowdVerts, quadBlocks, quadMesh, visibleQuads, ContactShadows, goalNetModel, GOAL_NET_BOUNDS } =
   Function("clamp", "upload", "drawMesh", "detailOn", [
     part("const M = {", "/* ============================ WebGL", engine),
     part("const hexRGB =", "\n", engine), part("const C = (h,", "\n", engine),
@@ -23,9 +23,9 @@ const { HS, MB, M, turfGrid, envModel, standModel, fenceModel, staticMesh, drawS
     part("function crowdVerts(", "// sabit tohumlu rastgele"), part("const KY_R =", "\n"),
     part("const { HX, HZ, GW, GH, GD,", "// tribün seyircileri:"),
     "const ONE = [], ONE_M = [];",
-    "return { HS, MB, M, turfGrid, envModel, standModel, fenceModel, staticMesh, drawStatic, drawEnvironment, groundFillsView, crowdVerts, quadBlocks, visibleQuads, goalNetModel, GOAL_NET_BOUNDS };"
+    "return { HS, MB, M, turfGrid, envModel, standModel, fenceModel, staticMesh, drawStatic, drawEnvironment, groundFillsView, crowdVerts, quadBlocks, quadMesh, visibleQuads, ContactShadows, goalNetModel, GOAL_NET_BOUNDS };"
   ].join("\n"))((v, a, b) => Math.min(b, Math.max(a, v)),
-    (_, d, kind) => ({ b: d, n: d.length / 10, kind }),
+    (_, d, kind) => ({ b: d, n: d.length / ({lit: 10, tex: 8, un: 7})[kind], kind }),
     (calls, r) => calls.push([r.o, r.n]),
     (calls, ...args) => calls.push(["detail", ...args]));
 
@@ -201,4 +201,51 @@ test("İki kalenin ağı en sert darbenin salınımında bile çizim sınırınd
       assert.ok(net.d[i+k]-motion>=lo[k]-1e-6 && net.d[i+k]+motion<=hi[k]+1e-6);
     }
   }
+});
+
+test("Karşılıklı iki tabela ayrı elenir ve kamera dönünce doğru yüz çizilir", () => {
+  const sign = new MB("tex");
+  envModel(new MB(), sign, 41, () => {});
+  const mesh = quadMesh(null, sign, 8, 1);
+  assert.equal(mesh.n, 12);
+  assert.equal(mesh.range.b, mesh.b);
+  assert.equal(mesh.range.kind, "tex");
+  const V = M.make(), P = M.make(), vp = M.make();
+  M.persp(P, 0.65, 1.8, 0.4, 420);
+  for (const side of [-1, 0, 1, -1]) {
+    M.look(V, 0, 5, 0, side * 20, 5, side ? 0 : 12);
+    M.mul(vp, P, V);
+    assert.equal(visibleQuads(mesh, vp), !!side);
+    if (side) {
+      assert.equal(mesh.range.o, side > 0 ? 6 : 0);
+      assert.equal(mesh.range.n, 6);
+    }
+    assert.equal(mesh.n, 12);
+  }
+});
+
+test("Temas gölgeleri tek tampondadır, topun yarıçapı ve alfa geçişi korunur", () => {
+  const batch = new ContactShadows();
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, a + " / " + b);
+  batch.begin(13);
+  const data = batch.data;
+  for (let i = 0; i < 12; i++) batch.add(i - 5, 0.012, 3, 0.5, 0.42);
+  batch.add(8, 0.014, -4, 0.39, 0.78);
+  assert.equal(batch.count, 13 * 16 * 3);
+  for (let i = 0; i < batch.count; i++) {
+    const j = i * 7, slot = Math.floor(i / 48), ball = slot === 12;
+    const dx = data[j] - (ball ? 8 : slot - 5), dz = data[j+2] - (ball ? -4 : 3);
+    near(data[j+1], ball ? 0.014 : 0.012);
+    near(Math.hypot(dx, dz), i % 3 === 0 ? 0 : ball ? 0.39 : 0.5);
+    near(data[j+6], i % 3 === 0 ? 0.42 * (ball ? 0.78 : 0.42) : 0);
+  }
+  batch.begin(1);
+  batch.add(0, 0.014, 0, 0.56, 0.24);
+  assert.equal(batch.data, data);
+  assert.equal(batch.count, 48);
+  near(data[6], 0.42 * 0.24);
+  near(data[7], 0.56);
+  batch.begin(14);
+  assert.ok(batch.data.length >= 14 * 48 * 7);
+  assert.equal(batch.count, 0);
 });

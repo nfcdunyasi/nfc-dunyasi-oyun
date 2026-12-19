@@ -831,12 +831,13 @@ function boxInFrame({ lo, hi }, m) {
   return true;
 }
 
-// Kafes ağı ve seyirci dörtgenlerinin sırasını koruyarak sabit bloklar oluştur.
+// Pano, kafes ağı ve seyirci dörtgenlerinin sırasını koruyarak sabit bloklar oluştur.
 // Seyirciler kameraya döner, zıplar. Bayraklar 2,05 m yana ve 0,41 m öne dalgalanır.
-function quadBlocks(data, stride, crowd = false) {
+function quadBlocks(data, stride, crowd = false, group = 16) {
+  const step = group * 6;
   const parts = [], count = data.length / stride;
-  for (let first = 0; first < count; first += 96) {
-    const end = Math.min(first + 96, count);
+  for (let first = 0; first < count; first += step) {
+    const end = Math.min(first + step, count);
     const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
     for (let i = first * stride; i < end * stride; i += stride) {
       for (let k = 0; k < 3; k++) {
@@ -854,9 +855,16 @@ function quadBlocks(data, stride, crowd = false) {
   return parts;
 }
 
+function quadMesh(X, mb, stride, group) {
+  const mesh = mb.build(X);
+  mesh.parts = quadBlocks(mb.d, stride, false, group);
+  mesh.range = { b: mesh.b, kind: mesh.kind, o: 0, n: 0 };
+  return mesh;
+}
+
 // Saydam ağda karışım sırası, seyircilerde düşük kalite öneki değişmesin.
 // İki görünür blok arasındaki küçük boşluklar için ek çizim çağrısı açma.
-function visibleQuads(mesh, vp, limit) {
+function visibleQuads(mesh, vp, limit = mesh.n) {
   let first = -1, end = 0;
   for (const part of mesh.parts) {
     if (part.first >= limit) break;
@@ -868,6 +876,33 @@ function visibleQuads(mesh, vp, limit) {
   mesh.range.o = first;
   mesh.range.n = end - first;
   return true;
+}
+
+// Mobilde gölge disklerini aynı sırayla, tek dinamik tampon yüklemesiyle çiz.
+// Köşe renkleri siyah kalır. Merkezdeki 0,42 alfa, nesnenin opaklığıyla çarpılır.
+class ContactShadows {
+  constructor() {
+    const mb = new MB('un');
+    mb.disc(0, 0, 0, 1, 1, 16, [0, 0, 0, 0.42], [0, 0, 0, 0]);
+    this.disc = new Float32Array(mb.d);
+    this.data = new Float32Array(0);
+  }
+  begin(capacity) {
+    const size = this.disc.length * capacity;
+    if (this.data.length < size) this.data = new Float32Array(size);
+    this.count = 0;
+  }
+  add(x, y, z, radius, opacity) {
+    const { disc, data } = this;
+    let j = this.count * 7;
+    for (let i = 0; i < disc.length; i += 7, j += 7) {
+      data[j] = x + radius * disc[i];
+      data[j + 1] = y;
+      data[j + 2] = z + radius * disc[i + 2];
+      data[j + 6] = opacity * disc[i + 6];
+    }
+    this.count += disc.length / 7;
+  }
 }
 
 function drawStatic(X, mesh, vp, glow = 1) {
@@ -3341,7 +3376,7 @@ class PitchDensity {
     this.goalSlow = false;
     this.elapsed = this.frames = this.overBudget = this.drops = this.slow = this.fast = 0;
     this.opening = true;
-    this.probes = this.late = 0;
+    this.introLate = this.probes = this.late = 0;
   }
   // İlk yüklemenin ardından aynı boyutta ardışık kareler ölç. Lobi 10 FPS'ye
   // döndükten sonra bekleme aralıklarını ekran kartı maliyeti sanma.
@@ -3356,6 +3391,18 @@ class PitchDensity {
     if (this.probes < 12) return false;
     this.opening = false;
     return this.late >= 6;
+  }
+  // Lobi düşük çözünürlüktedir. Tam ekran maç tanıtımı art arda
+  // takılırsa santraya kadar bekleme. İlk yükleme ve sekme dönüşünü ayır.
+  introSlow(ms, continuous) {
+    if (!continuous || !(ms > 150 && ms < 1500)) {
+      this.introLate = 0;
+      return false;
+    }
+    if (++this.introLate < 3) return false;
+    this.introLate = 0;
+    this.opening = false;
+    return true;
   }
   step(ms, active, lowest) {
     if (!lowest) this.level = 0;
@@ -5932,15 +5979,16 @@ Object.assign(Game.prototype, {
     const W = { seed };
     W.turf = buildTurf(X, seed);
     W.lines = mk(linesModel);
-    W.boardsT = null;
-    { const a = new MB(), t = new MB('tex'); boardsModel(a, t); W.boardsL = a.build(X); W.boardsT = t.build(X); }
+    {
+      const a = new MB(), t = new MB('tex');
+      boardsModel(a, t);
+      W.boardsL = quadMesh(X, a, 10, 12); // dört pano, her birinde üç kaplama yüzü
+      W.boardsT = quadMesh(X, t, 8, 4);
+    }
     W.fence = [-1, 0, 1].map(sd => {
       const net = new MB('tex');
       const L = staticMesh(X, (mb, split) => fenceModel(mb, net, sd, split));
-      const N = net.build(X);
-      N.parts = quadBlocks(net.d, 8);
-      N.range = { b: N.b, kind: N.kind, o: 0, n: 0 };
-      return { L, N, sd };
+      return { L, N: quadMesh(X, net, 8), sd };
     });
     W.goalF = [-1, 1].map(s => staticMesh(X, mb => goalFrameModel(mb, s)));
     W.goalN = [mk((mb) => goalNetModel(mb, -1), 'tex'), mk((mb) => goalNetModel(mb, 1), 'tex')];
@@ -5952,7 +6000,7 @@ Object.assign(Game.prototype, {
     });
     const sign = new MB('tex');
     W.env = staticMesh(X, (mb, split) => envModel(mb, sign, seed, split));
-    W.sign = sign.build(X);
+    W.sign = quadMesh(X, sign, 8, 1);
     // tribünler (iki uzun kenar; yalnız kameranın karşısındaki çizilir) + seyirciler
     W.stand = [-1, 1].map((sd) => ({ sd, m: staticMesh(X, (mb, split) => standModel(mb, sd, seed, split)) }));
     {
@@ -6855,7 +6903,7 @@ Object.assign(Game.prototype, {
       useProg(X, this.arenaProg, F, tod);
       gl.uniform2f(this.arenaProg.u.uFogR, fogA, fogB);
     }
-    drawMesh(X, W.boardsL, ONE_M);
+    if (visibleQuads(W.boardsL, mt.VP)) drawMesh(X, W.boardsL.range, ONE_M);
     const both = (c.ce || 0) > 0.02;
     detailOn(X, 0.16, 0.7, 0.7);
     for (const st of W.stand) if (both || st.sd !== c.side) drawStatic(X, st.m, mt.VP, 1.4);
@@ -6908,24 +6956,32 @@ Object.assign(Game.prototype, {
       X.lastBuf = null; X.cur = null;
     }
     // reklam panoları ve tabela (dokulu, hafif kendinden ışıklı)
-    useProg(X, X.tex, F, tod);
-    if (X.tex.u.uFogR) gl.uniform2f(X.tex.u.uFogR, fogA, fogB);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.uniform1i(X.tex.u.uTex, 0);
-    gl.uniform1f(X.tex.u.uSelf, 0.55);
-    gl.bindTexture(gl.TEXTURE_2D, this.tex.ads);
-    drawMesh(X, W.boardsT, ONE_M);
-    gl.uniform1f(X.tex.u.uSelf, 0.85);
-    gl.bindTexture(gl.TEXTURE_2D, this.tex.sign);
-    const sc = v.sc || [0, 0], sec = matchSeconds(v, this.srvNow());
-    const key = `${sc[0]}/${sc[1]}/${sec}/${!!v.gg}`;
-    if (this.scoreKey !== key) {
-      paintScore(this.scoreCv, sc[0], sc[1], matchTime(sec), v.gg);
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, this.scoreCv);
-      gl.generateMipmap(gl.TEXTURE_2D);
-      this.scoreKey = key;
+    const adsVisible = visibleQuads(W.boardsT, mt.VP), signVisible = visibleQuads(W.sign, mt.VP);
+    if (adsVisible || signVisible) {
+      useProg(X, X.tex, F, tod);
+      if (X.tex.u.uFogR) gl.uniform2f(X.tex.u.uFogR, fogA, fogB);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.uniform1i(X.tex.u.uTex, 0);
+      if (adsVisible) {
+        gl.uniform1f(X.tex.u.uSelf, 0.55);
+        gl.bindTexture(gl.TEXTURE_2D, this.tex.ads);
+        drawMesh(X, W.boardsT.range, ONE_M);
+      }
+      // scoreKey yüklenen son dokuyu tutar. Pano geri döndüğü ilk karede saati yakalar.
+      if (signVisible) {
+        gl.uniform1f(X.tex.u.uSelf, 0.85);
+        gl.bindTexture(gl.TEXTURE_2D, this.tex.sign);
+        const sc = v.sc || [0, 0], sec = matchSeconds(v, this.srvNow());
+        const key = `${sc[0]}/${sc[1]}/${sec}/${!!v.gg}`;
+        if (this.scoreKey !== key) {
+          paintScore(this.scoreCv, sc[0], sc[1], matchTime(sec), v.gg);
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, this.scoreCv);
+          gl.generateMipmap(gl.TEXTURE_2D);
+          this.scoreKey = key;
+        }
+        drawMesh(X, W.sign.range, ONE_M);
+      }
     }
-    drawMesh(X, W.sign, ONE_M);
     // Önce opak yakın nesneler derinlik yazsın. Çevre, ağ ve yağmurdan önce tamamlanmalı.
     if (env) {
       useProg(X, env, F, tod);
@@ -6940,16 +6996,22 @@ Object.assign(Game.prototype, {
     if (X.un.u.uFogR) gl.uniform2f(X.un.u.uFogR, fogA, fogB);
     gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-1, -4);
     const m = mt.a;
-    // yumuşak gölgeler (ayak altı)
-    // ayak altı temas gölgesi + diğer üç projektörün soluk, uzun gölgeleri (gece maçlarının dört yönlü gölgesi)
-    {
+    const batchContacts = this.eco || this.q?.lv >= 4;
+    if (batchContacts) {
+      const shadows = this.contacts ||= new ContactShadows();
+      shadows.begin(this.ents.length + 1);
+      this.ents.forEach(e => {
+        const a = this.drawPose(e, replay);
+        if (a) shadows.add(a.x, 0.012, a.z, 0.5, 0.42);
+      });
+    } else {
+      // Dört yönlü projektör gölgelerinin karışım sırasını koru.
       const sd = tod.sunD, FL = [[-sd[0], sd[1], sd[2]], [sd[0], sd[1], -sd[2]], [-sd[0], sd[1], -sd[2]]];
       this.ents.forEach((e) => {
         const a = this.drawPose(e, replay);
         if (!a) return;
         const h = clamp(a.headPos()[1], 0.5, 2), px = a.x, pz = a.z;
         M.set(m, px, 0.012, pz, 0, 0, 0, 0.5, 1, 0.5); drawMesh(X, this.res.shadow, m, ONE3, 0.42);
-        if (this.eco || this.q?.lv >= 4) return;
         for (const L of FL) {
           const hl = Math.hypot(L[0], L[2]), len = (h * hl) / L[1], dx = -L[0] / hl, dz = -L[2] / hl;
           M.set(m, px + dx * len * 0.5, 0.013, pz + dz * len * 0.5, Math.atan2(-dz, dx), 0, 0, len * 0.55 + 0.25, 1, 0.26);
@@ -6961,8 +7023,16 @@ Object.assign(Game.prototype, {
     {
       const B = replay?.ball || this.ball, close = clamp(1 - (B.y - BR) / 3, 0, 1);
       const radius = 0.56 - 0.17 * close;
-      M.set(m, B.x, 0.014, B.z, 0, 0, 0, radius, 1, radius);
-      drawMesh(X, this.res.shadow, m, ONE3, 0.24 + 0.54 * close);
+      const opacity = 0.24 + 0.54 * close;
+      if (batchContacts) {
+        const shadows = this.contacts;
+        shadows.add(B.x, 0.014, B.z, radius, opacity);
+        gl.uniform3fv(X.un.u.uTint, ONE3);
+        drawDynamic(X, X.dyn2, shadows.data, shadows.count, false);
+      } else {
+        M.set(m, B.x, 0.014, B.z, 0, 0, 0, radius, 1, radius);
+        drawMesh(X, this.res.shadow, m, ONE3, opacity);
+      }
       M.set(m, B.x, 0.016, B.z, 0, 0, 0, 0.6, 1, 0.6);
       drawMesh(X, W.disk, m, [1, 1, 0.85], 0.13 * close);
     }
@@ -7550,7 +7620,7 @@ Object.assign(Game.prototype, {
   frame(now) {
     if (this.dead) return;
     this.raf = requestAnimationFrame(this.frameB);
-    const afterProbe = this.lastProbe === this.lastT;
+    const afterProbe = this.lastProbe === this.lastT, afterIntro = this.lastIntro === this.lastT;
     let dt = (now - this.lastT) / 1000;
     this.lastT = now;
     if (!(dt > 0)) dt = 0.016;
@@ -7589,14 +7659,13 @@ Object.assign(Game.prototype, {
         (this.view?.phase === 'ready' || this.view?.sub === 'intro');
       if (!window.__hsNoDraw && (probe || this.view?.phase === 'play' || !this.lastDraw || now - this.lastDraw >= 100 ||
           this.drawWidth !== this.vw || this.drawHeight !== this.vh)) {
-        this.draw();
-        const v = this.view;
-        const match = v?.phase === 'play' && !v.drill &&
-          !document.hidden && !this.lost && !this.el.settings.open;
-        const active = match && !rpOn && v.sub === 'live';
         if (probe) this.lastProbe = now;
         const sameSize = this.drawWidth === this.vw && this.drawHeight === this.vh;
-        if (probe && this.q && this.pitchDensity.probe(raw * 1000, afterProbe && sameSize)) {
+        const intro = this.view?.sub === 'intro' && window.__qKilit == null && this.X &&
+          !document.hidden && !this.lost && !this.el.settings.open && this.q?.lv < 6;
+        const slowIntro = this.pitchDensity.introSlow(raw * 1000, intro && sameSize && afterIntro);
+        this.lastIntro = intro ? now : null;
+        if (slowIntro || (probe && this.q && this.pitchDensity.probe(raw * 1000, afterProbe && sameSize))) {
           // Sadece bu maçın otomatik başlangıç kademesi. Hızlanınca normal
           // kalite denetimi geri yükseltir. Kullanıcı tercihini değiştirme.
           Object.assign(this.q, { lv: 6, post: 0, shd: 0, act: 0 });
@@ -7605,6 +7674,11 @@ Object.assign(Game.prototype, {
           this.fastFor = this.slowFor = 0;
           this.lastDown = now;
         }
+        this.draw();
+        const v = this.view;
+        const match = v?.phase === 'play' && !v.drill &&
+          !document.hidden && !this.lost && !this.el.settings.open;
+        const active = match && !rpOn && v.sub === 'live';
         const lowest = this.q?.lv === 6 && window.__qKilit == null;
         this.pitchDensity.step(raw * 1000, active && this.perf.last != null, lowest);
         this.pitchDensity.goalSample(raw * 1000, lowest && match && v.sub === 'goal');
