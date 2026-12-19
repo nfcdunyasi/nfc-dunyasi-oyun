@@ -3339,7 +3339,7 @@ class PitchDensity {
     this.level = 0;
     this.goalFrames = this.goalDrops = 0;
     this.goalSlow = false;
-    this.elapsed = this.frames = this.drops = this.slow = this.fast = 0;
+    this.elapsed = this.frames = this.overBudget = this.drops = this.slow = this.fast = 0;
     this.opening = true;
     this.probes = this.late = 0;
   }
@@ -3360,11 +3360,12 @@ class PitchDensity {
   step(ms, active, lowest) {
     if (!lowest) this.level = 0;
     if (!lowest || !active || ms <= 0 || ms > 500) {
-      this.elapsed = this.frames = this.drops = this.slow = this.fast = 0;
+      this.elapsed = this.frames = this.overBudget = this.drops = this.slow = this.fast = 0;
       return;
     }
     this.elapsed += ms;
     this.frames++;
+    if (ms > 33.3 + 1e-6) this.overBudget++;
     if (ms > 42) this.drops++;
     if (this.elapsed < 1500 || this.frames < 10) return;
     const mean = this.elapsed / this.frames;
@@ -3372,16 +3373,20 @@ class PitchDensity {
     // 30 FPS sınırındaki 33,3 / 33,4 ms farkı kaliteyi düşürmesin.
     const uneven = this.drops >= 3 && this.drops * 20 >= this.frames;
     this.slow = mean > 37.5 || uneven ? this.slow + 1 : 0;
-    this.fast = mean < 25 && !uneven ? this.fast + 1 : 0;
+    // Yalnız ortalamaya bakıldığında kare süreleri 16,7 ve 33,4 ms arasında
+    // gidip gelirken de daha ağır çizime geçebiliyor. Bütçe aşımı tek başına
+    // kaliteyi düşürmez, yalnızca çözünürlüğün erken yükselmesini önler.
+    const headroom = !uneven && this.overBudget * 20 <= this.frames;
+    this.fast = mean < 25 && headroom ? this.fast + 1 : 0;
     if (this.level < 3 && (mean > (this.level < 2 ? 42 : 50) || this.slow >= 2)) {
       this.level++;
       this.slow = 0;
-    } else if (this.level > 0 && !uneven && (mean <= 20 || this.fast >= 3)) {
+    } else if (this.level > 0 && headroom && (mean <= 20 || this.fast >= 3)) {
       // Kısa hızlanmalarda tamponları sürekli yeniden kurma.
       this.level--;
       this.fast = 0;
     }
-    this.elapsed = this.frames = this.drops = 0;
+    this.elapsed = this.frames = this.overBudget = this.drops = 0;
   }
   // Yakın çekimlerde sürekli düşüş varsa yalnız o golün kalanında bir alt
   // çözünürlüğü kullan. Tekrarın yükü canlı maç kademesine yazılmaz.

@@ -364,3 +364,25 @@ test("Dönüşte geçici kare tampon küçüktür, değişmeyen kenar sıfırlan
   g.fitCanvas(590,1083);
   assert.deepEqual(steps,[[593,593],[1283,593],[593,593],[593,1283],[593,1083],[590,1083]]);
 });
+
+test("Hızlı ortalama 33,3 ms bütçesini gizlemez, tam %95 ile üst çözünürlük geri gelir", () => {
+  for (const late of [4,5,9]) {
+    const q=new PitchDensity();
+    q.level=2;
+    // 80 karede dördü geçse de hedef tam %95, beşincide yükseltme yok.
+    for (let j=0; j<80; j++) q.step(j<late ? 33.5 : j<2*late ? 4 : 18.75,true,true);
+    assert.equal(q.level,late===4 ? 1 : 2);
+  }
+  const q=new PitchDensity();
+  q.level=2;
+  // 608 piksellik maçta kaydedilen üç aralık grubunun süre ve aşım sayıları.
+  for (const [count,late,total] of [[65,9,1516.5],[74,8,1516.7],[65,10,1533.3]]) {
+    for (let i=1; i<late; i++) q.step(33.4,true,true);
+    const fast=(total-33.4*late)/(count-late);
+    for (let i=late; i<count; i++) q.step(fast,true,true);
+    q.step(33.4,true,true);
+    assert.equal(q.frames,0);
+  }
+  assert.equal(q.level,2);
+  assert.equal(q.fast,0);
+});
