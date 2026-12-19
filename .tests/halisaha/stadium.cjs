@@ -249,3 +249,55 @@ test("Temas gölgeleri tek tampondadır, topun yarıçapı ve alfa geçişi koru
   assert.ok(batch.data.length >= 14 * 48 * 7);
   assert.equal(batch.count, 0);
 });
+
+test("Geniş kamerada aynı direkteki ışık huzmeleri toplam parlaklığı korur", () => {
+  const beams = Function("TAU", part("function floodBeams(", "// çevre: asfalt,") + "return floodBeams;")(2*Math.PI);
+  const lamps = Array.from({length:32}, (_,i) => [12 + i, 15, -10]);
+  for (const wide of [false,true]) {
+    const mb = { d:[] };
+    beams(mb,lamps,wide);
+    const n = mb.d.length/21;
+    assert.equal(n,wide ? 48 : 96);
+    let sum = 0;
+    for (let i=0; i<n; i++) {
+      const j = i*21;
+      sum += mb.d[j+6];
+      assert.equal(mb.d[j+13]+mb.d[j+20],0);
+      const group = Math.floor(i/(wide ? 12 : 24));
+      const offset = wide ? 2.5 : i%24 < 12 ? 0 : 5;
+      assert.equal(mb.d[j],lamps[group*8][0]+offset);
+    }
+    assert.ok(Math.abs(sum-96*.045)<1e-6);
+    assert.ok(mb.d.every(Number.isFinite));
+  }
+});
+
+test("Yağışta kalite geçişi tohumları ve üçgen sırasını değiştirmez, yeni bağlam yeni tampon alır", () => {
+  const bind = Function(part("const KY_R =", "\n") + "\n" +
+    part("function weatherMesh(", "// WebGL bağlamı") + "return bindWeather;")();
+  const uploads = [];
+  const gl = {
+    createBuffer:()=>({}), bindBuffer(){}, bufferData:(_,data)=>uploads.push(data),
+    enableVertexAttribArray(){}, vertexAttribPointer(){}, disableVertexAttribArray(){}
+  };
+  const X = {gl};
+  for (let i=0; i<8; i++) bind(X);
+  assert.equal(uploads.length,2);
+  const [v,ix] = uploads;
+  assert.equal(v.length,2600*4*4);
+  assert.equal(ix.length,2600*6);
+  for (let i=0; i<2600; i++) {
+    const k = 4*i;
+    assert.deepEqual([...ix.subarray(i*6,i*6+6)],[k,k+1,k+3,k,k+3,k+2]);
+    for (let j=0; j<4; j++) {
+      const p = (k+j)*4;
+      assert.equal(v[p+3],j);
+      for (let c=0; c<3; c++) assert.equal(v[p+c],v[k*4+c]);
+    }
+  }
+  const Y = {gl};
+  bind(Y);
+  assert.notEqual(X.weatherMesh.b,Y.weatherMesh.b);
+  assert.deepEqual(uploads[2],v);
+  assert.deepEqual(uploads[3],ix);
+});

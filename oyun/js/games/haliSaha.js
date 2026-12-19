@@ -791,6 +791,25 @@ function lightMastModel(mb, x, z, glow) {
   }
   mb.pop();
 }
+// Uzak kamerada aynı direkteki iki ışık hüzmesini ortada birleştir.
+// Katkılı karışımda toplam ışığı koru. Yakın çekimde lambalar ayrıdır.
+function floodBeams(mb, lamps, wide) {
+  function beam(x, y, z, alpha) {
+    const len = Math.hypot(x, z);
+    const ring = a => [x * 0.25 + z / len * Math.cos(a) * 7,
+      3.3 + Math.sin(a) * 3.15, z * 0.25 - x / len * Math.cos(a) * 7];
+    for (let k = 0; k < 12; k++) {
+      const a = ring(k / 12 * TAU), b = ring((k + 1) / 12 * TAU);
+      mb.d.push(x, y, z, 1, 0.97, 0.85, alpha, ...a, 1, 0.97, 0.85, 0, ...b, 1, 0.97, 0.85, 0);
+    }
+  }
+  for (let i = 0; i < lamps.length; i += 8) {
+    const a = lamps[i], b = lamps[i + 5];
+    if (wide) beam((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2, 0.09);
+    else { beam(...a, 0.045); beam(...b, 0.045); }
+  }
+}
+
 // çevre: asfalt, kaldırım, kulüp binası, ağaçlar, uzak apartmanlar, banklar
 // Sabit, aydınlatılan nesneler aynı WebGL tamponunda kalır. Dünya konumundaki
 // köşelerden her grubun sınırlarını sadece saha oluşturulurken hesapla.
@@ -3382,25 +3401,39 @@ class PitchDensity {
     this.level = 0;
     this.goalFrames = this.goalDrops = 0;
     this.goalSlow = false;
+    this.justRaised = this.waitForStable = false;
     this.elapsed = this.frames = this.overBudget = this.drops = this.slow = this.fast = 0;
     this.opening = true;
-    this.introLate = this.probes = this.late = 0;
+    this.introLate = this.probes = this.late = this.probeTime = 0;
     this.previewIntro = this.introChecked = false;
     this.introFrames = this.introDrops = 0;
+  }
+  // Son kadro ve hava durumu ilk lobi ölçümünden ağır olabilir. Geri
+  // sayımda bir kez daha ölç ki gerekirse maç tamponu tanıtımdan önce kurulsun.
+  countdown(startAt, now) {
+    const left = startAt - now;
+    if (!(left > 1700 && left <= 3800) || this.checkedStart === startAt) return;
+    this.checkedStart = startAt;
+    if (this.opening) return;
+    this.opening = true;
+    this.probes = this.late = this.probeTime = 0;
   }
   // İlk yüklemenin ardından aynı boyutta ardışık kareler ölç. Lobi 10 FPS'ye
   // döndükten sonra bekleme aralıklarını ekran kartı maliyeti sanma.
   probe(ms, sameSize) {
     if (!this.opening) return false;
     if (!sameSize || !(ms > 0 && ms <= 500)) {
-      this.probes = this.late = 0;
+      this.probes = this.late = this.probeTime = 0;
       return false;
     }
     if (++this.probes <= 2) return false;
+    this.probeTime += Math.min(ms, 50);
     if (ms > 42) this.late++;
     if (this.probes < 12) return false;
     this.opening = false;
-    return this.late >= 6;
+    // Kadro sahaya çıkmadan bile 10 aralıkta en az üç takılma ve
+    // ortalama 36 ms ağır yüktür. Tek bir derleme beklemesi baskın olmasın.
+    return this.late >= 6 || (this.checkedStart != null && this.late >= 3 && this.probeTime >= 360);
   }
   // Lobideki sınırlı tamponu tanıtımın ilk birkaç karesinde koru.
   // İlk program ve forma yüklemesini atla. En fazla beş aralık içinde
@@ -3436,9 +3469,17 @@ class PitchDensity {
     this.opening = false;
     return true;
   }
+  startLow() {
+    // Santra, kale önünden daha ucuz. Açılışta zorlanan cihazda artış
+    // için üç iyi ölçüm bekle, tek iyi ölçümle tekrar yükseltme.
+    this.level = 2;
+    this.justRaised = false;
+    this.waitForStable = true;
+  }
   step(ms, active, lowest) {
-    if (!lowest) this.level = 0;
+    if (!lowest) { this.level = 0; this.waitForStable = false; }
     if (!lowest || !active || ms <= 0 || ms > 500) {
+      this.justRaised = false;
       this.elapsed = this.frames = this.overBudget = this.drops = this.slow = this.fast = 0;
       return;
     }
@@ -3458,14 +3499,21 @@ class PitchDensity {
     const headroom = !uneven && this.overBudget * 20 <= this.frames;
     // Üç ekran yenilemesi süren tek kare bile varsa bir ölçüme güvenme.
     // Üç iyi pencereyle kademeli dönüş seçeneği açık kalır.
-    const quickRise = mean <= 20 && this.drops === 0;
+    // Yükseltme sonrası ilk tam ölçümde sık takılma başladıysa önceki
+    // boyuta dön. Aynı iki boyut arasında gidip gelmeden üç iyi ölçüm bekle.
+    const rollback = this.justRaised && uneven;
+    this.justRaised = false;
+    const quickRise = mean <= 20 && this.drops === 0 && !this.waitForStable;
     this.fast = mean < 25 && headroom ? this.fast + 1 : 0;
-    if (this.level < 3 && (mean > (this.level < 2 ? 42 : 50) || this.slow >= 2)) {
+    if (this.level < 3 && (rollback || mean > (this.level < 2 ? 42 : 50) || this.slow >= 2)) {
+      this.waitForStable = rollback;
       this.level++;
       this.slow = 0;
     } else if (this.level > 0 && headroom && (quickRise || this.fast >= 3)) {
       // Kısa hızlanmalarda tamponları sürekli yeniden kurma.
       this.level--;
+      this.justRaised = true;
+      this.waitForStable = false;
       this.fast = 0;
     }
     this.elapsed = this.frames = this.overBudget = this.drops = 0;
@@ -5882,15 +5930,34 @@ function grassCanvas() {
   g.putImageData(im, 0, 0);
   return cv;
 }
-function rainBuf(gl, n, quad) {
-  const A = new Float32Array(n * 6 * 4), K = [0, 1, 3, 0, 3, 2];
-  for (let i = 0, o = 0; i < n; i++) {
-    const a = Math.random(), b = Math.random(), c = Math.random();
-    for (const k of K) { A[o++] = a; A[o++] = b; A[o++] = c; A[o++] = k; }
+// Yağmur ve kar aynı anda görünmez. Her damlanın dört köşesini sakla,
+// kalite değiştiğinde aynı dizinin yalnızca çizilen bölümünü değiştir.
+// Yağmurda ilk 1500 tohum damlalara, sonraki 360 tohum halkalara ait.
+function weatherMesh(gl) {
+  const n = 2600, vertices = new Float32Array(n * 16), indices = new Uint16Array(n * 6);
+  const seed = KY_R(731), order = [0, 1, 3, 0, 3, 2];
+  for (let i = 0, j = 0; i < n; i++) {
+    const x = seed(), y = seed(), z = seed(), k = i * 4;
+    for (let corner = 0; corner < 4; corner++) {
+      vertices[j++] = x; vertices[j++] = y; vertices[j++] = z; vertices[j++] = corner;
+    }
+    for (let c = 0; c < 6; c++) indices[i * 6 + c] = k + order[c];
   }
-  void quad;
-  const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, A, gl.STATIC_DRAW);
-  return { b: buf, n: n * 6 };
+  const b = gl.createBuffer(), ib = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, b);
+  gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+  return { b, ib };
+}
+
+function bindWeather(X) {
+  const gl = X.gl, mesh = X.weatherMesh || (X.weatherMesh = weatherMesh(gl));
+  gl.bindBuffer(gl.ARRAY_BUFFER, mesh.b);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ib);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 16, 0);
+  for (let k = 1; k < 4; k++) gl.disableVertexAttribArray(k);
 }
 // WebGL bağlamı açıldıktan sonra çoklu örnekleme kapatılamıyor. Ağır
 // sahnelerde dünyayı tek örnekle çiz, ekrana bir üçgenle aktar.
@@ -6089,22 +6156,8 @@ Object.assign(Game.prototype, {
       this.tex.crowd = makeTexture(X, crowdAtlas(seed));
     }
     W.glow = glow;
-    // ışık konileri (projektörden sahaya, katkılı)
-    W.cones = mk((mb) => {
-      for (const p of glow.filter((_, i) => i % 8 === 0 || i % 8 === 5)) {
-        const tx = p[0] * 0.25, tz = p[2] * 0.25, N = 12;
-        const dx = tx - p[0], dz = tz - p[2], L = Math.hypot(dx, -p[1], dz);
-        for (let k = 0; k < N; k++) {
-          const a0 = (k / N) * TAU, a1 = ((k + 1) / N) * TAU, R = 7;
-          // koninin ucu lambada, tabanı yere yakın
-          const ux = -dz / Math.hypot(dx, dz), uz = dx / Math.hypot(dx, dz);
-          const ring = (a) => [tx + ux * Math.cos(a) * R, 0.3 + Math.sin(a) * R * 0.45 + 3, tz + uz * Math.cos(a) * R];
-          const A = ring(a0), Bp = ring(a1);
-          mb.d.push(p[0], p[1], p[2], 1, 0.97, 0.85, 0.045, A[0], A[1], A[2], 1, 0.97, 0.85, 0, Bp[0], Bp[1], Bp[2], 1, 0.97, 0.85, 0);
-        }
-        void L;
-      }
-    }, 'un');
+    W.cones = mk(mb => floodBeams(mb, glow, false), 'un');
+    W.wideCones = mk(mb => floodBeams(mb, glow, true), 'un');
     // işaretler
     W.ring = mk((mb) => { const N = 40; for (let i = 0; i < N; i++) { const a0 = (i / N) * TAU, a1 = ((i + 1) / N) * TAU; const P = (a, r) => [Math.cos(a) * r, 0, Math.sin(a) * r]; mb.quad(P(a0, 0.72), P(a1, 0.72), P(a1, 0.9), P(a0, 0.9), [1, 1, 1, 0.9]); } }, 'un');
     W.disk = mk((mb) => mb.disc(0, 0, 0, 1, 1, 28, [1, 1, 1, 0.5], [1, 1, 1, 0]), 'un');
@@ -6178,7 +6231,7 @@ Object.assign(Game.prototype, {
     if (!W || !this.X || this.X.gl.isContextLost()) { this.W = null; return; }
     const X = this.X;
     X.gl.deleteBuffer(W.turf.ib);
-    [W.turf, W.lines, W.boardsL, W.boardsT, ...W.fence.map((f) => f.L), ...W.fence.map((f) => f.N), ...W.goalF, ...W.goalN, W.masts, W.env, W.sign, W.cones, W.ring, W.disk, W.chev, W.arrow, W.card, ...(W.stand || []).map((st) => st.m)].forEach((m) => freeMesh(X, m));
+    [W.turf, W.lines, W.boardsL, W.boardsT, ...W.fence.map((f) => f.L), ...W.fence.map((f) => f.N), ...W.goalF, ...W.goalN, W.masts, W.env, W.sign, W.cones, W.wideCones, W.ring, W.disk, W.chev, W.arrow, W.card, ...(W.stand || []).map((st) => st.m)].forEach((m) => freeMesh(X, m));
     (W.crowd || []).forEach((cw) => X.gl.deleteBuffer(cw.b));
     this.W = null;
   },
@@ -6816,9 +6869,10 @@ Object.assign(Game.prototype, {
     const w = this.vw || 1, h = this.vh || 1;
     const density = Math.min(window.devicePixelRatio || 1, 2);
     const target = this.eco ? Math.min(1.2, density * Math.min(this.scale, 0.8)) : density * this.scale;
+    // Yavaş cihazda geri sayımla maç aynı tamponu kullansın.
+    const field = this.q?.lv === 6 ? this.pitchDensity.fit(target, w, h, this.view?.sub === 'goal') : target;
     const dpr = this.view?.phase !== 'play' || this.pitchDensity.previewIntro
-      ? Math.min(target, 0.9, Math.sqrt(300000 / (w * h)))
-      : this.q?.lv === 6 ? this.pitchDensity.fit(target, w, h, this.view.sub === 'goal') : target;
+      ? Math.min(field, 0.9, Math.sqrt(300000 / (w * h))) : field;
     const W = Math.max(2, Math.round(w * dpr)), H = Math.max(2, Math.round(h * dpr));
     // Eski çözünürlüğe dönmeden üst kaliteye atlama. DPR düşükse
     // kademe değişmiş olsa da gerçek tampon boyu zaten hedefte olabilir.
@@ -7172,7 +7226,7 @@ Object.assign(Game.prototype, {
     if (X.un.u.uFogR) gl.uniform2f(X.un.u.uFogR, fogA, fogB);
     gl.blendFunc(gl.ONE, gl.ONE);
     gl.uniform1f(X.un.u.uAdd, 1);
-    drawMesh(X, W.cones, ONE_M, ONE3, tod.stars ? 1 : 0.6);
+    drawMesh(X, distant ? W.wideCones : W.cones, ONE_M, ONE3, tod.stars ? 1 : 0.6);
     // sen oku
     if (this.ref && this.ref.show && v.phase === 'play' && !this.rpOn) {
       {
@@ -7203,35 +7257,27 @@ Object.assign(Game.prototype, {
   // yağmur çizgileri + zemin halkaları (alfa harmanlı, derinlik yazmaz)
   drawRain(F, tod, c) {
     const X = this.X, gl = X.gl, lv = Math.max(this.eco ? 4 : 0, this.q?.lv || 0);
-    if (!this.rainB || this.rainB.lv !== lv) {
-      if (this.rainB) { gl.deleteBuffer(this.rainB.r.b); gl.deleteBuffer(this.rainB.s.b); }
-      this.rainB = { lv, r: rainBuf(gl, lv >= 3 ? 700 : 1500), s: rainBuf(gl, lv >= 3 ? 160 : 360) };
-    }
+    bindWeather(X);
     const tt = this.time % 600, lt = this.ltK || 0;
     const col = tod.night >= 1 ? [0.72 + lt, 0.8 + lt, 0.95 + lt] : [0.85, 0.88, 0.95];
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
-    const draw = (P, B) => {
+    const draw = (P, first, count) => {
       const u = P.u;
       gl.useProgram(P.p); X.cur = P; X.lastBuf = null;
       gl.uniformMatrix4fv(u.uVP, false, F.VP);
       if (u.uCam) gl.uniform3f(u.uCam, F.cx, F.cy, F.cz);
       gl.uniform3f(u.uC, c.lx, 0, c.lz); gl.uniform1f(u.uT, tt); gl.uniform3fv(u.uCol, col);
-      gl.bindBuffer(gl.ARRAY_BUFFER, B.b);
-      gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 16, 0);
-      for (let k = 1; k < 4; k++) gl.disableVertexAttribArray(k);
-      gl.drawArrays(gl.TRIANGLES, 0, B.n);
+      gl.drawElements(gl.TRIANGLES, count * 6, gl.UNSIGNED_SHORT, first * 6 * Uint16Array.BYTES_PER_ELEMENT);
     };
-    draw(this.splProg, this.rainB.s);
-    draw(this.rainProg, this.rainB.r);
+    draw(this.splProg, 1500, lv >= 3 ? 160 : 360);
+    draw(this.rainProg, 0, lv >= 3 ? 700 : 1500);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
     X.lastBuf = null; X.cur = null;
   },
   // kar taneleri (alfa harmanlı, derinlik yazmaz): kamera hedefi çevresindeki kutuda süzülür
   drawSnow(F, tod, c) {
     const X = this.X, gl = X.gl, lv = Math.max(this.eco ? 4 : 0, this.q?.lv || 0);
-    if (!this.snowB || this.snowB.lv !== lv) {
-      if (this.snowB) gl.deleteBuffer(this.snowB.r.b);
-      this.snowB = { lv, r: rainBuf(gl, lv >= 3 ? 1100 : 2600) };
-    }
+    bindWeather(X);
     const V = F.V, P = this.snowProg, u = P.u;
     const col = tod.night >= 1 ? [0.86, 0.9, 0.98] : [0.95, 0.96, 0.99];
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
@@ -7240,10 +7286,8 @@ Object.assign(Game.prototype, {
     gl.uniform3f(u.uCam, F.cx, F.cy, F.cz);
     gl.uniform3f(u.uC, c.lx, 0, c.lz); gl.uniform1f(u.uT, this.time % 600); gl.uniform3fv(u.uCol, col);
     gl.uniform3f(u.uRt, V[0], V[4], V[8]); gl.uniform3f(u.uUp, V[1], V[5], V[9]);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.snowB.r.b);
-    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 16, 0);
-    for (let k = 1; k < 4; k++) gl.disableVertexAttribArray(k);
-    gl.drawArrays(gl.TRIANGLES, 0, this.snowB.r.n);
+    gl.drawElements(gl.TRIANGLES, (lv >= 3 ? 1100 : 2600) * 6, gl.UNSIGNED_SHORT, 0);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
     X.lastBuf = null; X.cur = null;
   },
   // hava sesi: yağmurda yağmur, karda rüzgâr; yağmurlu gecede şimşek: parlama, ardından gecikmeli gök gürültüsü
@@ -7731,15 +7775,16 @@ Object.assign(Game.prototype, {
       const rpOn = this.stepReplay();
       if (rpOn !== this.rpOn) { this.rpOn = rpOn; this.el.wrap.classList.toggle('rpl', rpOn); }
       // Lobi ve sonuç panelinin ardındaki sahne için tam maç hızında çizim gerekmez.
-      const probe = this.pitchDensity?.opening && window.__qKilit == null && !document.hidden &&
-        !this.lost && !this.el.settings.open && this.X &&
-        (this.view?.phase === 'ready' || this.view?.sub === 'intro');
+      const automatic = this.X && !this.lost && window.__qKilit == null && !document.hidden && !this.el.settings.open;
+      if (automatic && this.view?.phase === 'ready' && this.q?.lv < 6) {
+        this.pitchDensity.countdown(this.view.startAt, this.srvNow());
+      }
+      const probe = automatic && this.pitchDensity.opening && (this.view?.phase === 'ready' || this.view?.sub === 'intro');
       if (!window.__hsNoDraw && (probe || this.view?.phase === 'play' || !this.lastDraw || now - this.lastDraw >= 100 ||
           this.drawWidth !== this.vw || this.drawHeight !== this.vh)) {
         if (probe) this.lastProbe = now;
         const sameSize = this.drawWidth === this.vw && this.drawHeight === this.vh;
-        const intro = this.view?.sub === 'intro' && window.__qKilit == null && this.X &&
-          !document.hidden && !this.lost && !this.el.settings.open && this.q?.lv < 6;
+        const intro = automatic && this.view?.sub === 'intro' && this.q?.lv < 6;
         const continuous = sameSize && afterIntro;
         const slowIntro = this.pitchDensity.checkIntro(raw * 1000, intro, continuous) ||
           this.pitchDensity.introSlow(raw * 1000, intro && continuous && !this.pitchDensity.previewIntro);
@@ -7749,7 +7794,7 @@ Object.assign(Game.prototype, {
           // kalite denetimi geri yükseltir. Kullanıcı tercihini değiştirme.
           Object.assign(this.q, { lv: 6, post: 0, shd: 0, act: 0 });
           this.scale = 0.55;
-          this.pitchDensity.level = 2;
+          this.pitchDensity.startLow();
           this.fastFor = this.slowFor = 0;
           this.lastDown = now;
         }
@@ -7784,7 +7829,6 @@ Object.assign(Game.prototype, {
       this.res = new Res(this.X, this.brand);
       this.lost = false;
       this.W = null; this.sh = null;
-      this.rainB = null; this.snowB = null;
       this.fans = null; this.ref = null;
       this.ents.forEach((e) => { e.mm = null; });
       this.initGL();
@@ -7812,6 +7856,10 @@ Object.assign(Game.prototype, {
         if (this.sh) [this.sh.upper, this.sh.fore, this.sh.lids, ...this.sh.all()].forEach((mm) => freeMesh(this.X, mm));
         freeMesh(this.X, this.ballM); freeMesh(this.X, this.ballMS);
         Object.values(this.tex || {}).forEach((t) => t && this.X.gl.deleteTexture(t));
+        if (this.X.weatherMesh) {
+          this.X.gl.deleteBuffer(this.X.weatherMesh.b);
+          this.X.gl.deleteBuffer(this.X.weatherMesh.ib);
+        }
         this.X.surface?.release();
         this.res?.dispose();
         this.X.gl.getExtension('WEBGL_lose_context')?.loseContext();

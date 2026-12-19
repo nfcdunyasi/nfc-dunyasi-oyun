@@ -473,3 +473,91 @@ test("Santrada tek 50 ms takılma varsa hızlı ortalama hemen çözünürlük y
   for (let i = 0; i < 84; i++) q.step(18, true, true);
   assert.equal(q.level, 1);
 });
+
+test("Son kadroyu geri sayımda tek sefer ölçer, sürmekte olan lobi ölçümünü sıfırlamaz", () => {
+  const q = new PitchDensity();
+  for (let i=0; i<12; i++) assert.equal(q.probe(16,true),false);
+  q.countdown(undefined,0);
+  q.countdown(30000,1000);
+  q.countdown(1500,300);
+  assert.equal(q.opening,false);
+  q.countdown(5000,1500);
+  assert.equal(q.opening,true);
+  for (let i=0; i<12; i++) {
+    q.countdown(5000,1500+i*60);
+    assert.equal(q.probe(60,true),i===11);
+  }
+  q.countdown(5000,2700);
+  assert.equal(q.opening,false);
+  const next = new PitchDensity();
+  for (let i=0; i<7; i++) next.probe(16,true);
+  next.countdown(6000,3000);
+  assert.equal(next.probes,7);
+});
+
+test("Düşük kademede tanıtım için lobi tamponunu tekrar kurmaz", () => {
+  const body = src.slice(src.indexOf("  fitCanvas(w, h) {"),src.indexOf("  skyOf() {"));
+  const methods = Function("window","return ({"+body+"})")({devicePixelRatio:2});
+  const g = {...methods,el:{cv:{}},vw:844,vh:390,scale:.55,view:{phase:"ready"},
+    pitchDensity:new PitchDensity(),q:{lv:6}};
+  g.pitchDensity.level=2;
+  assert.deepEqual(g.resize().slice(0,2),[608,281]);
+  assert.equal(g.pitchDensity.limited,false);
+  g.view={phase:"play",sub:"intro"};
+  assert.deepEqual(g.resize().slice(0,2),[608,281]);
+  assert.equal(g.pitchDensity.limited,true);
+});
+
+test("Geri sayımda tek yükleme ya da 30 Hz sınırı ağır kadro sayılmaz", () => {
+  const run = series => {
+    const q = new PitchDensity();
+    q.countdown(4000,500);
+    q.probe(220,true);
+    q.probe(180,true);
+    return series.map(ms => q.probe(ms,true)).at(-1);
+  };
+  assert.equal(run(Array(10).fill(33.4)),false);
+  assert.equal(run([475,...Array(9).fill(33.3)]),false);
+  assert.equal(run([400,380,210,...Array(7).fill(16.7)]),false);
+  assert.equal(run([33.3,33.3,50,33.3,66.7,33.3,50,33.4,66.7,49.9]),true);
+});
+
+test("Çözünürlük artar artmaz takılma başlarsa önceki kademeye döner ve yeniden yükselmek için bekler", () => {
+  const q = new PitchDensity();
+  q.level = 2;
+  // Santradan sonra 608 pikselde 82 aralık, 760 pikselde 56 aralık.
+  const feed = (n,ms) => { for (let i=0;i<n;i++) q.step(ms,true,true); };
+  feed(50,16.7); feed(23,16.6); feed(4,33.3); feed(2,33.4); feed(1,33.5); feed(1,16.5); feed(1,33.2);
+  assert.equal(q.level,1);
+  feed(20,33.3); feed(19,16.7); feed(7,33.4); feed(6,16.6); feed(1,50); feed(1,66.6); feed(1,33.2); feed(1,50.1);
+  assert.equal(q.level,2);
+  for (let i=0;i<3;i++) {
+    feed(84,18);
+    assert.equal(q.level,i===2 ? 1 : 2);
+  }
+  feed(2,50); feed(56,25);
+  assert.equal(q.level,1);
+});
+
+test("Duraklama sonrası eski yükseltmeyi geri almak için tek yavaş ölçüm yetmez", () => {
+  const q = new PitchDensity();
+  q.level=2;
+  for (let i=0; i<84; i++) q.step(18,true,true);
+  assert.equal(q.level,1);
+  q.step(25,false,true);
+  for (let i=0; i<60; i++) q.step(i<4 ? 50 : 25,true,true);
+  assert.equal(q.level,1);
+});
+
+test("Ağır açılıştan sonra yalnız santradaki hızlı çizim çözünürlüğü artırmaz", () => {
+  const q = new PitchDensity();
+  q.startLow();
+  for (let i=0; i<8; i++) q.step(33.3,false,true);
+  for (let i=0; i<3; i++) {
+    // İlk maçta 77 aralığın 74'ü zamanında, ardından kale önünde takılmalar.
+    for (const [n,ms] of [[34,16.7],[24,16.6],[10,33.3],[5,16.8],[3,33.4],[1,33.2]]) {
+      for (let j=0; j<n; j++) q.step(ms,true,true);
+    }
+    assert.equal(q.level,i===2 ? 1 : 2);
+  }
+});
