@@ -3599,10 +3599,13 @@ class PitchDensity {
     // Ortalama iyi görünse de 60 Hz'de üç yenileme süren kareleri yakala.
     // 30 FPS sınırındaki 33,3 / 33,4 ms farkı kaliteyi düşürmesin.
     const uneven = this.drops >= 3 && this.drops * 20 >= this.frames;
-    // Kamera kale önüne geldikçe ara boyut sonradan da ağırlaşabilir.
-    // Hem uzun aralıklar sıklaşmış hem de bütçe aşılmış olmalı.
-    const midBusy = this.midStep && this.nearLimit * 4 > this.frames && this.overBudget * 20 > this.frames;
-    this.slow = mean > 37.5 || uneven || midBusy ? this.slow + 1 : 0;
+    // Ara boyutta %95 hedefi kaçıyorsa 42 ms üstü bir takılma veya
+    // sık uzun kareler ilk uyarıdır. Ancak bir sonraki ölçüm de hedefi
+    // kaçırırsa geri dön. Tek ölçümle sahayı bulanıklaştırma.
+    const over = this.overBudget * 20 > this.frames;
+    const midBusy = this.midStep && over && this.nearLimit * 4 > this.frames;
+    const midPressure = this.midStep && over && (this.drops > 0 || this.slow > 0);
+    this.slow = mean > 37.5 || uneven || midBusy || midPressure ? this.slow + 1 : 0;
     // Yalnız ortalamaya bakıldığında kare süreleri 16,7 ve 33,4 ms arasında
     // gidip gelirken de daha ağır çizime geçebiliyor. Bütçe aşımı tek başına
     // kaliteyi düşürmez, yalnızca çözünürlüğün erken yükselmesini önler.
@@ -3612,7 +3615,10 @@ class PitchDensity {
     const busy = this.level !== 3 && this.nearLimit * 10 > this.frames;
     const heavier = this.fast > 0 && busy && !this.wasBusy;
     this.wasBusy = busy;
-    const headroom = !heavier && !uneven && this.overBudget * 20 <= this.frames;
+    // Ağır açılış ya da alt boyuta geri dönüş sonrası üç ölçüm de takılmasız
+    // olmalı. Bir kez takılmak mevcut çözünürlüğü tek başına düşürmez.
+    const retryLow = this.level === 2 && !this.midStep && this.waitForStable;
+    const headroom = !heavier && !uneven && !over && !(retryLow && this.drops > 0);
     // Üç ekran yenilemesi süren tek kare bile varsa bir ölçüme güvenme.
     // Üç iyi pencereyle kademeli dönüş seçeneği açık kalır.
     // Yükseltmenin ilk ölçümü sınırdaysa bir ölçüm daha izle. Tek bir
@@ -6230,7 +6236,7 @@ Object.assign(Game.prototype, {
     const lv = this.q?.lv;
     const heavy = lv >= 3 && lv <= 5 && this.view?.phase === 'play' &&
       w >= 1.2 * this.vw && w * h <= 1250000;
-    const low = lv === 6 && X.shdOff && (this.pitchDensity.level >= 2 || X.surface?.fb);
+    const low = X.shdOff && (this.compactPitch(w) || (lv === 6 && X.surface?.fb));
     if ((!low && !heavy) || !X.postOff) {
       if (X.surface?.fb) X.surface.release();
       return false;
@@ -6244,6 +6250,12 @@ Object.assign(Game.prototype, {
     X.surface?.release();
     X.surface = null;
     return false;
+  },
+  // Düşük piksel yoğunluğunda kademe değişirken gerçek tampon aynı
+  // kalabilir. Canlı saha ve tekrar aynı çizim genişliğini esas alsın.
+  compactPitch(width = this.el.cv?.width) {
+    return this.q?.lv === 6 && (this.pitchDensity?.level >= 2 ||
+      (this.vw > 0 && width > 0 && width <= Math.round(this.vw * 0.72)));
   },
   initGL() {
     const X = this.X;
@@ -6534,12 +6546,6 @@ Object.assign(Game.prototype, {
     }
   },
 
-  // Düşük piksel yoğunluğunda tampon zaten küçük olabilir. Otomatik
-  // kademe yükselse de çizim genişliği değişmediyse yakın çekimi ağırlaştırma.
-  compactReplay() {
-    return this.q?.lv === 6 && (this.pitchDensity?.level >= 2 ||
-      (this.vw > 0 && this.el.cv?.width > 0 && this.el.cv.width <= Math.round(this.vw * 0.72)));
-  },
   replayEye(c, gx, w) {
     c.ex = gx * (HX - lerp(5.5, 3, w));
     c.ey = lerp(2.6, 2, w);
@@ -6592,7 +6598,7 @@ Object.assign(Game.prototype, {
   // kalan oyuncuları yeni tampon boyutuna göre yeniden değerlendir.
   prepareReplay() {
     const rp = this.rp;
-    if (!rp?.frames || this.rpOn || !this.compactReplay()) return;
+    if (!rp?.frames || this.rpOn || !this.compactPitch()) return;
     const { width, height } = this.el.cv;
     if (rp.warm?.width !== width || rp.warm?.height !== height) {
       rp.warm = this.replayCandidates(rp, width, height);
@@ -6897,7 +6903,7 @@ Object.assign(Game.prototype, {
       // Kaleciler, golcü ve klibin herhangi bir anında topa üç metre
       // yaklaşanlar yakın çekim eşiklerini korur. Ayrımı bir kere yap,
       // kamera hareket ederken mücadeleye giren oyuncunun yüzü değişmesin.
-      const compact = this.compactReplay();
+      const compact = this.compactPitch();
       rp.poses = this.ents.map((e, i) => {
         const pose = new Ath(i + 1), o = i * 44;
         pose.replayBackground = compact && !e.kp && i !== v.cel?.i && !F.some(({ E, b }) =>
@@ -7271,7 +7277,7 @@ Object.assign(Game.prototype, {
     const tu = turf.u;
     // Sadece en uzak, düşük çözünürlüklü sahada tek mip düzeyi seç.
     // İki doku da kendi düzeyinde doğrusal süzülür.
-    const compact = turf === this.wideTurf && this.pitchDensity.level >= 2;
+    const compact = turf === this.wideTurf && this.compactPitch();
     if (tu.uFogR) gl.uniform2f(tu.uFogR, fogA, fogB);
     if (tu.uTurf) gl.uniform4f(tu.uTurf, 0.08, tod.stars ? 0.085 : 0.055, side || 1, 0.55);
     if (tu.uSnow) gl.uniform1f(tu.uSnow, snow ? 1 : 0);
@@ -7329,7 +7335,7 @@ Object.assign(Game.prototype, {
     // Renk ve gölge geçişinde aynı kamerayı ve gerçek çizim çözünürlüğünü kullan.
     this.athR.vp = mt.VP;
     this.athR.playerPixels = 1.8 * Hp * mt.P[5] * 0.5;
-    this.athR.compactReplay = !!replay && this.compactReplay();
+    this.athR.compactReplay = !!replay && this.compactPitch();
     this.athR.fieldView = this.q?.lv === 6 && v.phase === 'play' && !this.rpOn &&
       v.sub !== 'pen' && v.sub !== 'goal' && !(c.pk > 0.02 || c.ce > 0.02) &&
       Math.hypot(c.ex - c.lx, c.ey - c.ly, c.ez - c.lz) >= 10;
@@ -7463,7 +7469,7 @@ Object.assign(Game.prototype, {
       useProg(X, env, F, tod);
       gl.uniform2f(env.u.uFogR, fogA, fogB);
       drawPitchLines(X, W.lines);
-      drawEnvironment(X, W.env, mt.VP, this.athR.compactReplay || (lateGrass && this.pitchDensity.level >= 2));
+      drawEnvironment(X, W.env, mt.VP, (replay || lateGrass) && this.compactPitch());
     }
     gl.depthMask(false);
     if (lateSky) drawDistantSky(X, F, tod);

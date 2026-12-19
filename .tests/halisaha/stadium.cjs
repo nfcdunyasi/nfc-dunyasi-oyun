@@ -330,7 +330,9 @@ test("Uzak çim filtresi diğer yüzeylere, yakın kameraya ve yedek çizime ta�
   };
   const filters = { 2: "iki", 3: "iki" };
   const wide = { u: { uGrass: 1, uDetK: 1 } }, fallback = { u: { uGrass: 1 } };
-  const X = { gl, detT: {} }, g = { X, tex: { grass: {} }, W: {}, wideTurf: wide, pitchDensity: { level: 2 } };
+  const X = { gl, detT: {} }, g = { X, tex: { grass: {} }, W: {}, wideTurf: wide, pitchDensity: { level: 2 },
+    q: {lv:6}, vw:844, el:{cv:{width:675}},
+    ...Function('return ({'+part('  compactPitch(', '  initGL() {')+'})')() };
   let during;
   const draw = Function("useProg", "detailOn", "drawIndexed",
     part("function drawPitchDetail(", "function drawEnvironment(") + "return ({" + part("  drawGrass(turf, F", "  draw() {") + "}).drawGrass"
@@ -348,6 +350,11 @@ test("Uzak çim filtresi diğer yüzeylere, yakın kameraya ve yedek çizime ta�
   X.detT = {};
   g.pitchDensity.level = 1;
   check(wide, ["iki", "iki"]);
+  g.el.cv.width = 464;
+  check(wide, ["tek", "tek"]);
+  g.q.lv = 5;
+  check(wide, ["iki", "iki"]);
+  g.q.lv = 6;
   g.pitchDensity.level = 3;
   check(wide, ["tek", "tek"]);
 });

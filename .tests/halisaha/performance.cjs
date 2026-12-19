@@ -818,3 +818,82 @@ test("Ara genişlikte deneme bittikten sonra artan yük iki ölçüm sürerse so
     if (!interrupted) assert.equal(q.waitForStable,true);
   }
 });
+
+test("Ara boyutta takılma ve iki ölçümlük bütçe aşımı 608 piksele döndürür", () => {
+  // İki yağmurlu maçtaki ardışık 1,5 saniyelik ölçümlerin dağılımları.
+  const runs = [
+    [
+      [[39,16.7],[21,16.6],[2,16.8],[9,33.3],[3,33.4],[1,66.6]],
+      [[35,16.7],[19,16.6],[2,16.8],[1,33.2],[11,33.3],[4,33.4],[1,49.9]]
+    ],
+    [
+      [[31,16.7],[24,16.6],[4,16.8],[1,33.2],[5,33.4],[1,50],[9,33.3]],
+      [[38,16.7],[25,16.6],[2,16.8],[2,33.2],[4,33.3],[7,33.4]]
+    ]
+  ];
+  for (const [first, second] of runs) {
+    const { q, width, feed, recover } = measuredPitch();
+    recover();
+    for (const [n,ms] of first) feed(n,ms);
+    assert.equal(q.frames,0);
+    assert.equal(width(),675);
+    for (const [n,ms] of second) feed(n,ms);
+    assert.equal(q.frames,0);
+    assert.equal(width(),608);
+    assert.equal(q.waitForStable,true);
+  }
+});
+
+test("Ara boyutta tek takılma, bütçeye dönüş veya mola çözünürlüğü düşürmez", () => {
+  for (const reason of ["single","met","pause"]) {
+    const { q, width, feed, recover } = measuredPitch();
+    recover();
+    // 80 aralıkta dördü geçse dahi %95 hedefi tutar.
+    const windowOf = late => {
+      feed(1,50); feed(late-1,33.4);
+      feed(80-late,(1500-50-(late-1)*33.4)/(80-late));
+      assert.equal(q.frames,0);
+    };
+    windowOf(reason==="single" ? 1 : 5);
+    if (reason==="pause") q.step(50,false,true);
+    windowOf(reason==="met" ? 4 : 5);
+    assert.equal(width(),675);
+  }
+});
+
+test("Ağır başlangıçtan sonra artış için üç temiz ölçüm gerekir, iyi hızda yükselme sürer", () => {
+  const { width, feed } = measuredPitch();
+  assert.equal(width(),608);
+  feed(84,18);
+  feed(1,50); feed(87,16.7);
+  feed(168,18);
+  assert.equal(width(),608);
+  feed(82,18); feed(1,33.3);
+  assert.equal(width(),675);
+  feed(84,18);
+  assert.equal(width(),760);
+});
+
+test("Düşük piksel yoğunluğunda kademe değişse bile küçük saha tek örnekle başlar", () => {
+  const body = src.slice(src.indexOf("  beginSurface(w, h) {"), src.indexOf("  initGL() {"));
+  class Surface {
+    begin(w,h) { this.fb = [w,h]; return true; }
+    release() { this.fb = null; }
+  }
+  const methods = Function("MatchSurface", "return ({" + body + "})")(Surface);
+  for (const [vw, w, h] of [[844,464,215],[667,367,206],[390,215,464]]) {
+    for (const level of [0,1]) {
+      const X = {gl:{getContextAttributes:()=>({antialias:true})}, postOff:true, shdOff:true};
+      const g = {...methods, X, vw, q:{lv:6}, view:{phase:"play"}, pitchDensity:{level}};
+      assert.equal(g.beginSurface(Math.round(vw*0.72)+1,h),false);
+      assert.equal(g.beginSurface(w,h),true);
+      assert.deepEqual(X.surface.fb,[w,h]);
+      g.q.lv=5;
+      assert.equal(g.beginSurface(w,h),false);
+      assert.equal(X.surface.fb,null);
+      X.shdOff=false;
+      g.q.lv=6;
+      assert.equal(g.beginSurface(w,h),false);
+    }
+  }
+});

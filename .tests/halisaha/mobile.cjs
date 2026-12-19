@@ -868,11 +868,11 @@ test("Tekrarda düşük piksel yoğunluğunda gerçek tampon boyutuna göre kara
   for (const [vw,width,compact] of [[844,464,true],[667,367,true],[844,608,true],[844,609,false],[844,760,false],[844,0,false]]) {
     g.vw=vw;
     g.el.cv.width=width;
-    assert.equal(g.compactReplay(),compact);
+    assert.equal(g.compactPitch(),compact);
   }
   g.el.cv.width=464;
   g.q.lv=5;
-  assert.equal(g.compactReplay(),false);
+  assert.equal(g.compactPitch(),false);
 });
 
 test("Tekrar kamerası iki kısa adımda tek uzun adımla aynı hedefi izler", () => {
