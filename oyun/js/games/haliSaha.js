@@ -1630,6 +1630,25 @@ const STYLE_HS = `
 #ky.hs .hint{margin-top:8px;text-align:center;font-weight:700;opacity:.7}
 @media (max-aspect-ratio:1/1){#ky.hs .sb{top:calc(env(safe-area-inset-top,0px) + 58px)}#ky.hs canvas.radar{display:none!important}}
 @media (max-height:360px){#ky.hs .ab.p{width:90px;height:90px}#ky.hs .ab.s{width:68px;height:68px;right:98px}#ky.hs .ab.t{width:56px;height:56px;bottom:100px;right:8px}#ky.hs .ab.u{width:56px;height:56px;bottom:82px;right:84px}#ky.hs .btns{height:166px}#ky.hs canvas.radar{width:110px;height:70px}#ky.hs .gmsg .gl{font-size:70px}}
+#ky.hs .hs-foot .train{font:inherit;font-size:14px;font-weight:900;border:2px solid var(--ink);border-radius:13px;background:#dcf9ed;min-height:42px;padding:5px 12px;color:#075844}
+#ky.hs .hs-foot:has(.train) .kb{width:auto;flex:1}
+#ky.hs .drill{position:absolute;top:calc(8px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;max-width:760px;width:calc(100% - 28px - env(safe-area-inset-left) - env(safe-area-inset-right));gap:7px;align-items:center;border-radius:15px;box-sizing:border-box;padding:7px 9px;background:#091a2df2;color:#fff;z-index:19;text-align:left;box-shadow:0 3px 12px #02142744}
+#ky.hs .drill[hidden],#ky.hs.training :is(.sb,.hud,.feed,.radar,.ab.u,.ab.t),#ky.hs.training.done .btns{display:none!important}
+#ky.hs .drill div{flex:1;line-height:1.25;font-size:13px;font-weight:700}
+#ky.hs .drill strong{display:block;color:#72efd1;font-size:14px;font-weight:900}
+#ky.hs .drill.miss strong{color:#ffcd78}
+#ky.hs .drill button{font:inherit;font-size:13px;line-height:1.1;color:white;border:1px solid #ffffff54;background:#203852;border-radius:10px;min-height:39px;padding:5px 10px;font-weight:800;pointer-events:auto}
+#ky.hs .drill button:last-child{background:#72efd1;border-color:#72efd1;color:#061d28}
+#ky.hs.training .ab.cue{outline:3px solid #80ffcb;outline-offset:4px}
+@media(max-width:600px){
+ #ky.hs .drill{gap:5px;width:calc(100% - 16px);padding:6px}
+ #ky.hs .drill div,#ky.hs .drill button{font-size:12px}
+ #ky.hs .drill button{padding:4px 7px}
+ #ky.hs .hs-foot:has(.train){gap:6px}
+ #ky.hs .hs-foot .train{font-size:12px;padding-inline:6px}
+ #ky.hs .hs-foot:has(.train) .cd span{display:none}
+}
+@media(max-width:450px){#ky.hs .drill{flex-wrap:wrap}#ky.hs .drill div{flex-basis:100%;order:-1}}
 /* Sabit alt satır, kısa ekranlarda yalnızca kadro ve ayarlar kayar. */
 #ky.hs .card.hsr{display:flex;flex-direction:column;overflow:hidden;padding:12px 14px;gap:10px}
 #ky.hs .hsr .grid{margin:0;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;align-items:start;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
@@ -3047,6 +3066,11 @@ class Game {
         <button type="button" aria-label="Tekrarı geç">Geç ▸▸</button></div>
       <button type="button" class="skip-goal" aria-label="Gol sevincini ve tekrarı geç" hidden>Geç ▸▸</button>
       <div class="next-ko"></div>
+      <div class="drill" hidden>
+        <button data-train="exit">Maça dön</button>
+        <div role="status" aria-live="polite"><strong></strong><span></span></div>
+        <button data-train="retry">Tekrar</button><button data-train="next">Sonraki</button>
+      </div>
       <div class="panel"></div>
       <dialog class="hs-controls" aria-label="Halı Saha ayarları">
         <header>Halı Saha ayarları<button type="button">Tamam</button></header>
@@ -3071,7 +3095,7 @@ class Game {
     document.body.appendChild(w);
     const q = (s) => w.querySelector(s);
     this.el = {
-      edge: q('.edge'), settings: q('.hs-controls'), passRing: q('.s .pw'),
+      drill: q('.drill'), edge: q('.edge'), settings: q('.hs-controls'), passRing: q('.s .pw'),
       wrap: w, cv: q('canvas'), focus: q('.ball-focus'), lbls: q('.lbls'), fx: q('.fx'), vig: q('.vig'), hud: q('.hud'), ex: q('.ex'), sb: q('.sb'), s0: q('.sc.s0'), s1: q('.sc.s1'), clk: q('.clk'),
       t0: q('.tn.t0'), t1: q('.tn.t1'), tip: q('.tip2'), radar: q('.radar'), ctlL: q('.ctlL'), joy: q('.joy'), knob: q('.joy i'), joyh: q('.joyh'), btns: q('.btns'),
       pb: q('.ab.p'), sbt: q('.ab.s'), tbt: q('.ab.t'), ubt: q('.ab.u'), gfx: q('.gfx'), pw: q('.ab.p .pw'), zn: q('.ab.p .zn'), ptag: q('.ptag'), gmsg: q('.gmsg'), intro: q('.intro'), lt2: q('.lt2'), msg: q('.headline'), replayName: q('.rpb b'), progress: q('.rpb i'), nextKO: q('.next-ko'), toastk: q('.event-text'), panel: q('.panel'),
@@ -3149,12 +3173,22 @@ class Game {
     };
     q('.tune-live').addEventListener('click', openSettings);
     settings.querySelector('button').addEventListener('click', () => settings.close());
+    this.el.drill.addEventListener('click', e => {
+      const action = e.target.closest('[data-train]')?.dataset.train, d = this.view?.drill;
+      if (!d || !action) return;
+      const next = { pass: 'curl', curl: 'defend', defend: 'pass' };
+      this.send('train', { kind: action === 'retry' ? d.kind : action === 'next' ? next[d.kind] : 'exit' });
+    });
     this.el.panel.addEventListener('click', (e) => {
+      if (e.target.closest('[data-train="pass"]')) this.send('train', { kind: 'pass' });
       if (e.target.closest('[data-hs="controls"]')) openSettings();
     });
   }
   send(action, payload = {}) { try { this.ctx.send(action, payload); } catch { /* yok say */ } }
-  sendQ(action, payload = {}) { try { if (this.ctx.sendQuiet) this.ctx.sendQuiet(action, payload); else this.ctx.send(action, payload); } catch { /* yok say */ } }
+  sendQ(action, payload = {}) {
+    if (this.view?.drill) payload = { ...payload, drill: this.view.rs };
+    try { if (this.ctx.sendQuiet) this.ctx.sendQuiet(action, payload); else this.ctx.send(action, payload); } catch { /* yok say */ }
+  }
 
   /* ---------- giriş ---------- */
   bindInput() {
@@ -3206,7 +3240,7 @@ class Game {
     this.onDown = (e) => {
       if (e.target.closest('.panel.on, button, a, .em-pal, dialog')) return;
       if (this.rpOn) { this.skipReplay(); return; }
-      if (this.joy || !this.playing() || (this.view.sub !== 'live' && !this.setP())) return;
+      if (this.joy || !this.playing() || this.view.drill?.result || (this.view.sub !== 'live' && !this.setP())) return;
       const area = this.el.ctlL.getBoundingClientRect();
       const x = e.clientX - area.left, y = e.clientY - area.top;
       if ((this.lefty ? area.width - x : x) > area.width * 0.55) return;
@@ -3315,7 +3349,7 @@ class Game {
   setP() { const v = this.view; return !!v && (v.sub === 'ko' || v.sub === 'fk' || v.sub === 'pen'); }
   canAct() {
     const v = this.view;
-    if (!this.playing() || (v.sub !== 'live' && !this.setP())) return false;
+    if (!this.playing() || v.drill?.result || (v.sub !== 'live' && !this.setP())) return false;
     const now = this.srvNow();
     return !(this.me.trip > now) && !this.me.slide;
   }
@@ -3902,6 +3936,7 @@ class Game {
     if (v.T && (v.T !== prev?.T || v.me !== prev?.me)) this.syncRoster(v);
     if (prev && prev.phase !== 'play' && v.phase === 'play') this.evSeen = 0;
     this.surface = v.surface || 0;
+    if (v.drill || prev?.drill) this.syncDrill(v, prev);
     if (v.phase === 'play') this.ingest(v);
     if (!prev || prev.phase !== v.phase) this.onPhase(prev, v);
     const intro = v.phase === 'play' && v.sub === 'intro';
@@ -3919,6 +3954,58 @@ class Game {
     }
     if (intro !== !!this.introOn) this.showIntro(intro, v);
     this.panel();
+  }
+  syncDrill(v, prev) {
+    const d = v.drill, el = this.el, bar = el.drill;
+    const reset = v.rs !== prev?.rs || !d;
+    if (!reset && d.result === prev?.drill?.result && d.move === prev?.drill?.move) return;
+    el.wrap.classList.toggle('training', !!d);
+    el.wrap.classList.toggle('done', !!d?.result);
+    bar.hidden = !d;
+    el.pb.classList.toggle('cue', !!d && d.kind !== 'pass');
+    el.sbt.classList.toggle('cue', d?.kind === 'pass');
+    if (reset) {
+      this.onBlur();
+      this.snaps.length = 0;
+      this.seg = this.pred = this.drib = this.actSeg = null;
+      this.me.wind = this.me.slide = this.me.skill = this.me.airK = null;
+      Object.assign(this.me, { kickAt: -1e9, tkAt: 0, tkCd: 0, slideCd: 0, trip: 0, noTouch: 0, stam: 1 });
+      this.ball.key = ''; this.ball.trail.length = 0;
+      if (d) {
+        const owner = v.P[v.B.own] || v.P[v.me];
+        this.ball.x = owner[0] + HS.FOOT * Math.cos(owner[2]);
+        this.ball.z = owner[1] + HS.FOOT * Math.sin(owner[2]);
+        this.ball.y = BR;
+      }
+      this.ball.ox = this.ball.oy = this.ball.oz = 0;
+      this.cam.init = false;
+      this.ents.forEach(e => {
+        e.rx = undefined; e.av = null; e.kickAt = e.rcvAt = e.airAt = -1e9;
+      });
+      el.toastk.classList.remove('on');
+    }
+    if (!d) return;
+    const steps = {
+      pass: ['1/3 · Yerden pas', 'Takım arkadaşına pas ver. PAS’a kısa dokun.'],
+      curl: ['2/3 · Falsolu gol', 'ŞUT’tan sağa veya sola kaydırıp bırak.'],
+      defend: ['3/3 · Bire bir savunma', 'Rakip yaklaşınca MÜDAHALE’ye dokun.']
+    };
+    const tips = {
+      received: 'Takım arkadaşına ulaştı.', ground: 'Topu yerden gönder. PAS’a kısa dokun.',
+      missPass: 'Pas hedefi bulmadı. Çubuğu arkadaşına yönelt.',
+      goal: 'Gol oldu.', straight: 'Gol oldu. Bu kez ŞUT’tan yana kaydır.',
+      wide: 'Kale dışına gitti. Çubuğu bırakıp yana kaydır.',
+      won: 'Topu rakibin ayağından aldın.', past: 'Rakip geçti. Bir adım önce müdahale et.',
+      late: 'Rakibin önüne geçip yakınken dokun.'
+    };
+    const moves = { pass: 'Pas', lob: 'Havadan pas', shot: 'Şut', curl: 'Falsolu şut', tackle: 'Müdahale' };
+    const [title, hint] = steps[d.kind];
+    const move = moves[d.move] || '';
+    if (d.result) { this.onBlur(); this.me.vx = this.me.vz = 0; }
+    bar.classList.toggle('miss', !!d.result && !d.ok);
+    bar.querySelector('strong').textContent = title + (d.result ? d.ok ? '  ✓' : ' · Tekrar dene' : '');
+    bar.querySelector('span').textContent = d.result ? (move ? move + ' · ' : '') + tips[d.result] : move || hint;
+    bar.querySelector('[data-train="next"]').textContent = d.kind === 'defend' ? 'Başa dön' : 'Sonraki';
   }
   syncRoster(v) {
     const key = JSON.stringify(v.T) + '|' + v.me;
@@ -4258,7 +4345,7 @@ class Game {
   /* ---------- kendi futbolcun ---------- */
   stepMe(dt) {
     const v = this.view, m = this.me;
-    if (!this.playing()) return;
+    if (!this.playing() || v.drill?.result) return;
     const now = this.srvNow();
     let [ix, iz] = this.inputVec();
     const am = this.assistMove(now);
@@ -5533,6 +5620,11 @@ Object.assign(Game.prototype, {
       const bias = clamp(edge / half - clearX + 0.12, 0, 0.24);
       tx += hand * s * Math.max(half * bias, Math.abs(dx) * (0.84 - clearX) / (2 * (0.84 + clearX)));
     }
+    // Falso çalışırken kale ağzını da ilk kareden itibaren göster.
+    if (v0?.drill?.kind === 'curl' && !narrow) {
+      tx = s * 15.4; tz = s * 0.7;
+      want = Math.max(19, want);
+    }
     const debug = window.__hsCam;
     if (debug) { want = debug.d || want; if (debug.tx != null) { tx = debug.tx; tz = debug.tz; } }
     if (!c.init) { c.tx = tx; c.tz = tz; c.d = want; c.init = true; }
@@ -6083,9 +6175,9 @@ Object.assign(Game.prototype, {
     // pas geliyor
     const pt = performance.now() - this.ptAt < 1600 && this.playing() && !this.iOwn();
     el.ptag.classList.toggle('on', !!pt);
-    if (play && !this.tipShown && this.meI >= 0 && v.sub === 'live') { this.tipShown = true; this.chipTip = false; this.tip(this.me.ctl || this.sentOnce ? 'Depar için tam sürükle · Şutu yeşilde bırak' : 'Kontrolü almak için hareket kolunu sürükle', 3200); }
+    if (play && !v.drill && !this.tipShown && this.meI >= 0 && v.sub === 'live') { this.tipShown = true; this.chipTip = false; this.tip(this.me.ctl || this.sentOnce ? 'Depar için tam sürükle · Şutu yeşilde bırak' : 'Kontrolü almak için hareket kolunu sürükle', 3200); }
     // maçta bir kez: topla kaleye yaklaşırken rakip kaleci çizgiden çıkmışsa aşırtmayı hatırlat
-    if (play && !this.chipTip && v.sub === 'live' && this.iOwn()) {
+    if (play && !v.drill && !this.chipTip && v.sub === 'live' && this.iOwn()) {
       const dir = HS.dirOf(this.myTeam), gx = dir * HX, m = this.me, kp = this.ents.find((e) => e.kp && e.team !== this.myTeam && e.rx !== undefined);
       if (kp && Math.abs(gx - m.x) < 17 && Math.abs(gx - kp.rx) > 2.2 && Math.hypot(kp.rx - m.x, kp.rz - m.z) > 3) { this.chipTip = true; this.tip('🎈 Kaleci önde: ŞUT’a bas, parmağını yukarı kaydır → aşırtma', 2600); }
     }
@@ -6220,7 +6312,7 @@ Object.assign(Game.prototype, {
     if (v.phase === 'loading') html = '<div class="card"><div class="tt">⚽ Saha hazırlanıyor…</div></div>';
     else if (v.phase === 'ready') {
       const T = v.T || [];
-      key = `ready|${JSON.stringify([o.dur, o.size, o.diff, o.wx, o.target, v.N])}|${JSON.stringify(T)}|${v.me}|${ctx.isHost}`;
+      key = `ready|${!!v.canTrain}|${JSON.stringify([o.dur, o.size, o.diff, o.wx, o.target, v.N])}|${JSON.stringify(T)}|${v.me}|${ctx.isHost}`;
       const chip = (k, val, lab) => `<button class="${o[k] === val ? 'on' : ''}" aria-pressed="${o[k] === val}" aria-label="${lab}" data-game-action="opt" data-payload='${JSON.stringify({ k, v: val })}'>${k === 'wx' ? lab.replace(' ', '<span class="wx-word"> ') + '</span>' : lab}</button>`;
       const col = (t) => `<div class="tm t${t}"><b><i></i>${TEAM[t].ns}</b><ul>${T.map((p, i) => [p, i]).filter(([p]) => p[2] === t).map(([p, i]) => `<li class="${p[6] ? 'bot' : ''}${i === v.me ? ' me' : ''}"><em>${p[4]}</em><span>${p[5] ? '🧤 ' : ''}${name(p[1])}${p[6] && !p[5] ? ' 🤖' : ''}</span></li>`).join('')}</ul></div>`;
       const meRow = T[v.me];
@@ -6243,6 +6335,7 @@ Object.assign(Game.prototype, {
           </div>
         </div>
         <div class="hs-foot"><div class="cd"><span>Maç başlıyor</span><b data-cd></b></div>
+        ${ctx.isHost && v.canTrain ? '<button class="train" data-train="pass">Antrenman</button>' : ''}
         ${ctx.isHost ? '<button class="kb btn" data-game-action="go">Hemen başla ▶</button>' : ''}</div>
       </div>`;
     } else if (v.phase === 'play') key = 'play';
