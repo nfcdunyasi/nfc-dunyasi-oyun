@@ -203,6 +203,44 @@ function onlineField() {
   return g;
 }
 
+test("Botu devralırken güncel konum bir kez gider, onay gelmeden başarı gösterilmez", () => {
+  const g = onlineField(), tips = [];
+  g.inputVec = () => [0,0];
+  g.tip = text => tips.push(text);
+  Object.assign(g.view, { ctl:0, P:[[6,-3,1,2,1,0]] });
+  Object.assign(g.me, { ctl:0, vx:2, vz:1, ks:true });
+  g.lastStateAt = performance.now() - 1300;
+  g.takeControl();
+  assert.equal(g.sent.length,0);
+  g.lastStateAt = performance.now();
+  g.takeControl();
+  g.takeControl();
+  assert.equal(g.sent.length,1);
+  const { action, payload } = g.sent[0];
+  assert.equal(action,"p");
+  assert.deepEqual(payload.d,[6,-3,1,0,0,0]);
+  assert.deepEqual([payload.seen,payload.rs,payload.rv],[4100,5,2]);
+  g.takeAt = performance.now() - 1300;
+  Object.assign(g.view,{ srv:5400, P:[[7,-4,2,0,0,0]] });
+  g.ingest(g.view);
+  assert.equal(g.sentOnce,false);
+  g.takeControl();
+  assert.deepEqual(g.sent[1].payload.d,[7,-4,2,0,0,0]);
+  assert.deepEqual(tips,[]);
+  g.ingest({...g.view,ctl:1});
+  assert.equal(g.takeAt,null);
+  assert.deepEqual(tips,["Kontrol sende"]);
+});
+
+test("Duraklamada, tekrarda ve antrenmanda bot devralınmaz", () => {
+  for (const state of [{stalled:true},{rpOn:true},{view:{phase:"play",sub:"live",ctl:0,drill:{}}}]) {
+    const g = onlineField();
+    g.view.ctl = 0;
+    Object.assign(g,state);
+    assert.equal(g.canTakeControl(),false);
+  }
+});
+
 test("Kısa kesintide basılı şut ve hareket iptal olur, güncel konum ilk pakette alınır", () => {
   const g = onlineField();
   Object.assign(g.me, {ctl:1, vx:4, wind:{at:4100}});
@@ -294,6 +332,21 @@ function runPitch(fps, own = false, stopAt = Infinity) {
   assert.ok(!g.errLogged);
   return g;
 }
+
+test("Çizim yavaşlasa da her uzun karede yalnız bir güncel hareket gönderilir", () => {
+  const g = runPitch(10);
+  const x = g.me.x;
+  g.sent.length = 0;
+  for (let i=1; i<=6; i++) {
+    g.view.srv += 1080;
+    g.lastStateAt = performance.now();
+    g.frame(2000+1080*i);
+    assert.equal(g.sent.length,i);
+    assert.equal(g.sent.at(-1).action,"p");
+    assert.equal(g.sent.at(-1).payload.seen,g.view.srv);
+  }
+  assert.ok(g.me.x - x < 1.2);
+});
 
 test("10–60 FPS arasında iki saniyelik deparın mesafesi ve dayanıklılık kaybı aynı kalır", () => {
   for (const own of [false, true]) {

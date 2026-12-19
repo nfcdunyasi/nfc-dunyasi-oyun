@@ -1718,6 +1718,10 @@ const STYLE_HS = `
 #ky.hs .feed>*{display:none;max-width:100%;padding:6px 12px;border-radius:5px;background:#06162bea;box-shadow:0 3px 9px #0013293d;font-size:clamp(11px,3vh,14px);font-weight:750;line-height:1.25;overflow-wrap:anywhere}
 #ky.hs .feed>.on{display:block;animation:hsroster .14s ease-out}
 #ky.hs .feed>.on~.on{display:none}
+#ky.hs .feed .hs-take:not([hidden]){display:flex;align-items:center;gap:12px;pointer-events:auto;min-height:44px;border:1px solid #7fffd44a;border-radius:24px;color:#fff;padding:5px 6px 5px 15px;background:#081c31f5;touch-action:manipulation}
+#ky.hs .hs-take b{background:#78f7d4;color:#041a32;font-size:13px;padding:7px 14px;border-radius:20px}
+#ky.hs .hs-take:disabled b{background:#ffe18a}
+#ky.hs .feed .hs-take:not([hidden])~.on,#ky.hs.stalled .feed .hs-take:not([hidden]){display:none}
 #ky.hs .feed .headline{color:#fff;letter-spacing:.08em;border-left:4px solid #78f7d4}
 #ky.hs .feed .headline.gold{background:#ffda59;color:#041a32;border:0}
 #ky.hs .feed .ptag{background:#78f7d4;color:#041a32}
@@ -3201,22 +3205,29 @@ class FrameStats {
 class PitchDensity {
   constructor() {
     this.level = 0;
-    this.elapsed = this.frames = 0;
+    this.elapsed = this.frames = this.slow = this.fast = 0;
   }
   step(ms, active, lowest) {
     if (!lowest) this.level = 0;
     if (!lowest || !active || ms <= 0 || ms > 500) {
-      this.elapsed = this.frames = 0;
+      this.elapsed = this.frames = this.slow = this.fast = 0;
       return;
     }
     this.elapsed += ms;
     this.frames++;
     if (this.elapsed < 1500 || this.frames < 10) return;
     const mean = this.elapsed / this.frames;
-    // Son kademeyi ancak önceki iki düşüşten sonra da yaklaşık 20 FPS altında aç.
-    if (mean > 42 && this.level < 2) this.level++;
-    else if (this.level === 2 && mean > 50) this.level++;
-    else if (mean < 25 && this.level > 0) this.level--;
+    // Yaklaşık 27 FPS altında iki ölçüm bekle. Daha ağır yükte hemen düşür.
+    this.slow = mean > 37.5 ? this.slow + 1 : 0;
+    this.fast = mean < 25 ? this.fast + 1 : 0;
+    if (this.level < 3 && (mean > (this.level < 2 ? 42 : 50) || this.slow >= 2)) {
+      this.level++;
+      this.slow = 0;
+    } else if (this.level > 0 && (mean <= 20 || this.fast >= 3)) {
+      // Kısa hızlanmalarda tamponları sürekli yeniden kurma.
+      this.level--;
+      this.fast = 0;
+    }
     this.elapsed = this.frames = 0;
   }
   fit(dpr, w, h) {
@@ -3324,6 +3335,7 @@ class Game {
         <button class="ib ex" aria-label="Oyunlara dön" style="display:none">✕</button></div></div>
       <div class="sb" style="visibility:hidden"><div class="tn t0"><span>KIR</span></div><div class="sc s0">0</div><div class="clk">0:00</div><div class="sc s1">0</div><div class="tn t1"><span>MAV</span></div></div>
       <div class="feed" role="status" aria-live="polite">
+        <button type="button" class="hs-take" hidden>Bot oynuyor <b>Devral</b></button>
         <div class="headline"></div><div class="ptag">PAS GELİYOR</div>
         <div class="event-text"></div><div class="tip2"></div>
       </div>
@@ -3381,7 +3393,7 @@ class Game {
     document.body.appendChild(w);
     const q = (s) => w.querySelector(s);
     this.el = {
-      link: q('.hs-link'), drill: q('.drill'), edge: q('.edge'), settings: q('.hs-controls'), passRing: q('.s .pw'),
+      link: q('.hs-link'), take: q('.hs-take'), drill: q('.drill'), edge: q('.edge'), settings: q('.hs-controls'), passRing: q('.s .pw'),
       wrap: w, cv: q('canvas'), focus: q('.ball-focus'), lbls: q('.lbls'), fx: q('.fx'), vig: q('.vig'), hud: q('.hud'), ex: q('.ex'), sb: q('.sb'), s0: q('.sc.s0'), s1: q('.sc.s1'), clk: q('.clk'),
       t0: q('.tn.t0'), t1: q('.tn.t1'), tip: q('.tip2'), radar: q('.radar'), ctlL: q('.ctlL'), joy: q('.joy'), knob: q('.joy i'), joyh: q('.joyh'), btns: q('.btns'),
       pb: q('.ab.p'), sbt: q('.ab.s'), tbt: q('.ab.t'), ubt: q('.ab.u'), gfx: q('.gfx'), pw: q('.ab.p .pw'), zn: q('.ab.p .zn'), ptag: q('.ptag'), gmsg: q('.gmsg'), intro: q('.intro'), lt2: q('.lt2'), msg: q('.headline'), replayName: q('.rpb b'), progress: q('.rpb i'), nextKO: q('.next-ko'), toastk: q('.event-text'), panel: q('.panel'),
@@ -3512,6 +3524,7 @@ class Game {
   /* ---------- giriş ---------- */
   bindInput() {
     const w = this.el.wrap, pb = this.el.pb, sb = this.el.sbt;
+    this.el.take.addEventListener('click', () => this.takeControl());
     // Her tuş yalnız kendi parmağını dinler. İptal edilen bir dokunuş vuruş üretmez.
     const active = new Map();
     const bind = (btn, start, release, cancel, move) => {
@@ -3521,6 +3534,7 @@ class Game {
         if (active.has(btn) || !this.canAct() || this.rpOn) return;
         // Son çizilen simge ile sunucudan gelen yeni sahiplik çelişirse başka eylem başlatma.
         if (!this.buttonMatches(btn)) return;
+        this.takeControl();
         this.perf.touch(e);
         active.set(btn, e.pointerId);
         btn.classList.add('on');
@@ -3565,6 +3579,7 @@ class Game {
       const x = e.clientX - area.left, y = e.clientY - area.top;
       if ((this.lefty ? area.width - x : x) > area.width * 0.55) return;
       this.perf.touch(e);
+      this.takeControl();
       this.joy = { id: e.pointerId, bx: x, by: y, left: area.left, top: area.top, x: 0, y: 0 };
       this.el.joy.style.display = 'block';
       this.el.joyh.classList.add('off');
@@ -4404,7 +4419,11 @@ class Game {
     this.syncClock(v);
     this.lastStateAt = now;
     // Bağlantı kesildiğinde yapay zekâ hareket etmiş olabilir. Eski konumu geri gönderme.
-    if (gap || (this.me.ctl && v.ctl === 0)) {
+    // Gönderim tek başına kontrol onayı değildir. Paket ulaşmazsa yeni konumdan tekrar denensin.
+    const pending = this.takeAt != null;
+    const expired = pending && v.ctl === 0 && now - this.takeAt >= LINK_TIMEOUT;
+    if (gap || expired || (this.me.ctl && v.ctl === 0)) {
+      this.takeAt = null;
       this.sentOnce = false; this.lastMove = null; this.tipShown = false;
       this.onBlur();
       this.me.slide = this.me.wind = this.me.skill = this.pred = null;
@@ -4438,6 +4457,11 @@ class Game {
       this.onBlur();
     }
     if (v.tr && v.tr > this.srvNow()) this.me.trip = v.tr;
+    if (this.takeAt != null && v.ctl === 1) {
+      this.takeAt = null;
+      this.tipShown = true;
+      if (v.sub === 'live' && !this.rpOn) this.tip('Kontrol sende', 1300);
+    }
     this.me.ctl = v.ctl ? 1 : 0;
     if (v.B && (!this.seg || v.B.id !== this.seg.id)) this.onSeg(v.B);
     else if (v.B) this.seg.nx = v.B.nx;
@@ -4656,6 +4680,7 @@ class Game {
     if (v.phase !== 'play') {
       this.setStalled(false);
       this.lastStateAt = 0;
+      this.takeAt = null;
     }
     if (v.phase === 'ready') {
       this.sendQ('physics', { version: 3 });
@@ -4909,22 +4934,37 @@ class Game {
     const p = this.pred;
     if (p && performance.now() - p.at > (p.kind === 'kick' ? 900 : 600)) this.pred = null;
   }
-  net(dt) {
-    if (!this.playing()) return;
+  canTakeControl() {
+    const v = this.view;
+    return v?.ctl === 0 && this.playing() && !this.stalled && !this.rpOn && !v.drill &&
+      (v.sub === 'live' || this.setP());
+  }
+  takeControl() {
+    if (!this.canTakeControl() || this.sentOnce || document.hidden ||
+        performance.now() - this.lastStateAt >= LINK_TIMEOUT) return;
+    // İlk dokunuşu iki çizim arasında kaybetme. Eski konumu veya vuruşu yeniden gönderme.
+    const p = this.view.P?.[this.meI];
+    if (!p) return;
+    Object.assign(this.me, { x: p[0], z: p[1], f: p[2], vx: 0, vz: 0 });
+    this.net(0, true);
+  }
+  net(dt, taking = false) {
+    if (!this.playing() || document.hidden) return;
     const m = this.me;
     const [ix, iz] = this.inputVec();
     const active = m.ctl || this.sentOnce || Math.hypot(ix, iz) > 0.05 || this.press || this.mark || m.wind || m.slide || this.passHold || this.charge;
-    if (!active || this.stalled || performance.now() - this.lastStateAt >= LINK_TIMEOUT) return;
+    if ((!active && !taking) || this.stalled || performance.now() - this.lastStateAt >= LINK_TIMEOUT) return;
     this.sendT += dt;
-    if (this.sendT < 0.066) return;
+    if (!taking && this.sendT < 0.066) return;
     const r2 = (x) => Math.round(x * 100) / 100;
-    const flags = (m.slide ? 1 : 0) | (m.wind ? 2 | (m.wind.kind !== 'pass' ? 4 : 0) : 0) | (m.ks ? 8 : 0);
+    const flags = taking ? 0 : (m.slide ? 1 : 0) | (m.wind ? 2 | (m.wind.kind !== 'pass' ? 4 : 0) : 0) | (m.ks ? 8 : 0);
     const d = [r2(m.x), r2(m.z), r2(m.f), r2(m.vx), r2(m.vz), flags];
     const c = Date.now(), rv = this.view.rv, prev = this.lastMove;
     // Hareketsizken bağlantıyı ve saat ölçümünü canlı tut. İlk hareketi geciktirme.
-    if (!flags && !d[3] && !d[4] && prev && prev.rv === rv && prev.rs === this.view.rs &&
+    if (!taking && !flags && !d[3] && !d[4] && prev && prev.rv === rv && prev.rs === this.view.rs &&
         c >= prev.c && c - prev.c < 400 && d.every((x, i) => x === prev.d[i])) return;
     this.sendT = 0;
+    if (!m.ctl && !this.sentOnce) this.takeAt = performance.now();
     this.sentOnce = true;
     this.lastMove = { d, c, rv, rs: this.view.rs };
     this.sendQ('p', { d, c, rv });
@@ -5526,8 +5566,97 @@ function rainBuf(gl, n, quad) {
   const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, A, gl.STATIC_DRAW);
   return { b: buf, n: n * 6 };
 }
+// WebGL bağlamı açıldıktan sonra çoklu örnekleme kapatılamıyor. Ağır
+// sahnelerde dünyayı tek örnekle çiz, ekrana bir üçgenle aktar.
+class MatchSurface {
+  constructor(X) {
+    this.X = X;
+    this.blit = X.mkProg(
+      'attribute vec2 aP;varying mediump vec2 v;void main(){gl_Position=vec4(aP,0.,1.);v=aP*.5+.5;}',
+      `precision mediump float;
+       varying mediump vec2 v;
+       uniform vec2 pixel;
+       uniform sampler2D image;
+       void main() {
+         // İki simetrik örnekle saha çizgilerini hafifçe yumuşat.
+         vec2 d = .20 * pixel;
+         gl_FragColor = vec4(.5 * (texture2D(image, v+d).rgb + texture2D(image, v-d).rgb), 1.);
+       }`,
+      ['aP']);
+  }
+  release() {
+    const gl = this.X.gl;
+    if (this.fb) gl.deleteFramebuffer(this.fb);
+    if (this.color) gl.deleteTexture(this.color);
+    if (this.depth) gl.deleteRenderbuffer(this.depth);
+    this.fb = this.color = this.depth = null;
+  }
+  begin(w, h) {
+    const gl = this.X.gl;
+    if (this.fb && (w !== this.w || h !== this.h)) this.release();
+    if (!this.fb) {
+      this.w = w; this.h = h;
+      this.fb = gl.createFramebuffer();
+      this.depth = gl.createRenderbuffer();
+      this.color = gl.createTexture();
+      if (!this.fb || !this.depth || !this.color) return false;
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.color);
+      for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR);
+      for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      gl.bindRenderbuffer(gl.RENDERBUFFER, this.depth);
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_STENCIL, w, h);
+      gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.fb);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.color, 0);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, this.depth);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        return false;
+      }
+    } else gl.bindFramebuffer(gl.FRAMEBUFFER, this.fb);
+    return true;
+  }
+  end() {
+    const X = this.X, gl = X.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.disable(gl.DEPTH_TEST);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.color);
+    gl.useProgram(this.blit.p);
+    gl.uniform1i(this.blit.u.image, 0);
+    gl.uniform2f(this.blit.u.pixel, 1 / this.w, 1 / this.h);
+    gl.bindBuffer(gl.ARRAY_BUFFER, X.skyBuf);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
+    gl.disableVertexAttribArray(1);
+    gl.disableVertexAttribArray(2);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    X.lastBuf = X.cur = null;
+  }
+}
+
 const ONE = new Float32Array([1, 1, 1]);
 Object.assign(Game.prototype, {
+  beginSurface(w, h) {
+    const X = this.X;
+    if (this.q?.lv !== 6 || this.pitchDensity.level < 2 || !X.shdOff || !X.postOff) {
+      if (X.surface?.fb) X.surface.release();
+      return false;
+    }
+    if (X.surface === null) return false;
+    try {
+      if (!X.surface && X.gl.getContextAttributes()?.antialias) X.surface = new MatchSurface(X);
+      if (X.surface?.begin(w, h)) return true;
+    } catch { /* Gölgelendirici derlenemiyorsa normal çizime dön. */ }
+    X.gl.bindFramebuffer(X.gl.FRAMEBUFFER, null);
+    X.surface?.release();
+    X.surface = null;
+    return false;
+  },
   initGL() {
     const X = this.X;
     const mk = (fn, kind = 'lit') => { const mb = new MB(kind); fn(mb); return mb.build(X); };
@@ -6376,6 +6505,7 @@ Object.assign(Game.prototype, {
     // gerçek gölgeler (projektör ışığı)
     if (shadowBegin(X, sun, c.tx, 0, c.tz, 25, 25 * 2.2 + 10, 0.55)) this.casters((mesh, mm) => shadowCast(X, mesh, mm));
     shadowEnd(X, Wp, Hp);
+    const surface = this.beginSurface(Wp, Hp);
     gl.viewport(0, 0, Wp, Hp);
     gl.clearColor(F.fog[0], F.fog[1], F.fog[2], 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -6608,6 +6738,7 @@ Object.assign(Game.prototype, {
     else if (snow) this.drawSnow(F, tod);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
+    if (surface) { X.surface.end(); return; }
     postFX(X, Wp, Hp, snow ? { bloom: 0.62, th: 0.8, white: 0.2, sat: 0.8, con: 0.17, vig: 0.85 } : rain ? { bloom: 0.66, th: 0.8, white: 0.18, sat: 0.84, con: 0.22, vig: 0.9 } : tod.stars ? { bloom: 0.62, th: 0.82, white: 0.16, sat: 0.94, con: 0.2, vig: 0.85 } : { bloom: 0.48, th: 0.84, white: 0.22, sat: 0.96, con: 0.17, vig: 0.75 });
   },
   // yağmur çizgileri + zemin halkaları (alfa harmanlı, derinlik yazmaz)
@@ -6790,7 +6921,16 @@ Object.assign(Game.prototype, {
     // pas geliyor
     const pt = performance.now() - this.ptAt < 1600 && this.playing() && !this.iOwn();
     el.ptag.classList.toggle('on', !!pt);
-    if (play && !v.drill && !this.tipShown && this.meI >= 0 && v.sub === 'live') { this.tipShown = true; this.chipTip = false; this.tip(this.me.ctl || this.sentOnce ? 'Depar için tam sürükle · Şutu yeşilde bırak' : 'Kontrolü almak için hareket kolunu sürükle', 3200); }
+    const takeover = this.canTakeControl();
+    if (el.take.hidden === takeover) el.take.hidden = !takeover;
+    if (takeover && el.take.disabled !== (this.takeAt != null)) {
+      el.take.disabled = this.takeAt != null;
+      el.take.lastElementChild.textContent = el.take.disabled ? 'Bekleniyor…' : 'Devral';
+    }
+    if (play && !takeover && !v.drill && !this.tipShown && this.meI >= 0 && v.sub === 'live') {
+      this.tipShown = true; this.chipTip = false;
+      this.tip('Depar için tam sürükle · Şutu yeşilde bırak', 3200);
+    }
     // maçta bir kez: topla kaleye yaklaşırken rakip kaleci çizgiden çıkmışsa aşırtmayı hatırlat
     if (play && !v.drill && !this.chipTip && v.sub === 'live' && this.iOwn()) {
       const dir = HS.dirOf(this.myTeam), gx = dir * HX, m = this.me, kp = this.ents.find((e) => e.kp && e.team !== this.myTeam && e.rx !== undefined);
@@ -7031,7 +7171,9 @@ Object.assign(Game.prototype, {
       this.stepAvs(motionDt);
       this.stepRef(motionDt);
       this.stepFx(dt);
-      this.net(motionDt);
+      // Fizik uzun kareleri sınırlar, bağlantı gerçek geçen süreyi kullanır.
+      // Donma sonrasında birikmiş hamleler yerine yalnız son konumu yolla.
+      this.net(raw);
       this.stepFans(dt);
       this.stepRain(dt);
       this.crowdMood(dt);
@@ -7096,6 +7238,7 @@ Object.assign(Game.prototype, {
         if (this.sh) [this.sh.upper, this.sh.fore, this.sh.lids, ...this.sh.all()].forEach((mm) => freeMesh(this.X, mm));
         freeMesh(this.X, this.ballM); freeMesh(this.X, this.ballMS);
         Object.values(this.tex || {}).forEach((t) => t && this.X.gl.deleteTexture(t));
+        this.X.surface?.release();
         this.res?.dispose();
         this.X.gl.getExtension('WEBGL_lose_context')?.loseContext();
       }

@@ -110,7 +110,7 @@ test("Yoğun ekranda kalıcı yavaşlık çözünürlüğü kademeli düşürür
   assert.equal(size(), 1.1);
 });
 
-test("Üçüncü düşüş 20 FPS altına özgüdür, kısa kenar ve hızlanınca geri dönüş korunur", () => {
+test("20 FPS altında üçüncü düşüş beklemez, kısa kenar ve hızlanınca geri dönüş korunur", () => {
   const q = new PitchDensity();
   const play = (count, ms) => {
     for (let i = 0; i < count; i++) q.step(ms, true, true);
@@ -135,6 +135,30 @@ test("Üçüncü düşüş 20 FPS altına özgüdür, kısa kenar ve hızlanınc
   assert.equal(q.level, 0);
 });
 
+test("25 FPS kalıcıysa iki ölçümden sonra kademeyi değiştirir, duraklamada baştan sayar", () => {
+  const q = new PitchDensity();
+  const windowOf = (n, ms) => {
+    for (let i = 0; i < n; i++) q.step(ms, true, true);
+  };
+  for (let level=0; level<3; level++) {
+    windowOf(38,40);
+    assert.equal(q.level,level);
+    q.step(70,false,true);
+    windowOf(38,40);
+    windowOf(46,33.3);
+    windowOf(38,40);
+    assert.equal(q.level,level);
+    windowOf(38,40);
+    assert.equal(q.level,level+1);
+  }
+  windowOf(76,40);
+  assert.equal(q.level,3);
+  windowOf(126,24);
+  assert.equal(q.level,3);
+  windowOf(63,24);
+  assert.equal(q.level,2);
+});
+
 test("Menü, tek uzun kare, kesinti ve yüksek kalite çözünürlüğü düşürmez", () => {
   const q = new PitchDensity();
   for (let i = 0; i < 60; i++) q.step(100, false, true);
@@ -146,4 +170,30 @@ test("Menü, tek uzun kare, kesinti ve yüksek kalite çözünürlüğü düşü
   assert.equal(q.fit(1.1, 844, 390), 0.9);
   q.step(100, true, false);
   assert.equal(q.fit(2, 844, 390), 2);
+});
+
+test("Tek örnekli saha yalnız ağır sahnede açılır, destek yoksa aynı bağlamda tekrar denenmez", () => {
+  const calls = [];
+  class Surface {
+    constructor() { calls.push("create"); }
+    begin(w,h) { this.fb = true; calls.push([w,h]); return h === 240; }
+    release() { this.fb = null; calls.push("release"); }
+  }
+  const begin = src.slice(src.indexOf("  beginSurface(w, h) {"), src.indexOf("  initGL() {"));
+  const methods = Function("MatchSurface", "return ({" + begin + "})")(Surface);
+  const gl = { getContextAttributes: () => ({ antialias:true }),
+    bindFramebuffer(_, fb) { assert.equal(fb,null); calls.push("reset"); } };
+  const X = { gl, shdOff:true, postOff:true };
+  const g = { ...methods, X, q:{lv:6}, pitchDensity:{level:1} };
+  assert.equal(g.beginSurface(519,240),false);
+  g.pitchDensity.level = 3;
+  assert.equal(g.beginSurface(519,240),true);
+  g.q.lv = 0;
+  assert.equal(g.beginSurface(519,240),false);
+  g.q.lv = 6;
+  assert.equal(g.beginSurface(240,519),false);
+  assert.equal(g.beginSurface(519,240),false);
+  assert.deepEqual(calls,["create",[519,240],"release",[240,519],"reset","release"]);
+  g.X = { gl, shdOff:true, postOff:true };
+  assert.equal(g.beginSurface(519,240),true);
 });
