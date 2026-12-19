@@ -171,6 +171,20 @@ test("En küçük model normal ve kaleci formalarında aynı kramponu ve eldiven
   }
 });
 
+test("Küçük model, eklem ve forma sınırlarını koruyarak çizim bütçesine sığar", () => {
+  for (const keeper of [false, true]) {
+    const tiny = athGeo(model(keeper), "distant");
+    const rows = new Set();
+    for (let i = 0; i < tiny.v.length; i += 15) rows.add(tiny.v[i+1]);
+    // Omuz, kol ağzı, dirsek, bilek, paça, diz, tozluk ve ayak bileği.
+    for (const y of [1.44, 1.315, 1.3, 1.16, 1.12, 0.94, 0.905, 0.738, 0.726, 0.721, 0.53, 0.482, 0.458, 0.456, 0.13, 0.055]) {
+      assert.ok(rows.has(y), "Eksik kesit " + y);
+    }
+    assert.ok(tiny.n <= 590, tiny.n + " köşe");
+    assert.ok(tiny.ix.length / 3 <= 970, tiny.ix.length / 3 + " üçgen");
+  }
+});
+
 test("Düşük ayarda 44–54 piksel aralığında ağ değişimi ve ek tampon yüklemesi yok", () => {
   const buffers = new Set();
   const r = Object.create(AthR.prototype);

@@ -579,6 +579,31 @@ test("Düşük çözünürlükte geçen akıcı süre üst kaliteye geçiş içi
   }
 });
 
+test("SEN, dayanıklılık ve rakip etiketi topa yer açar, sonra yumuşak döner", () => {
+  const g = field();
+  const [me, rival, other] = g.ents;
+  me.lblW = 36;
+  rival.lblW = 80;
+  const labels = () => [
+    { o: me, x: 399, y: 170, sc: 1 },
+    { o: rival, x: 414, y: 158, sc: 1.05 },
+    { o: other, x: 440, y: 170, sc: 0.75 }
+  ];
+  const L = labels();
+  g.clearBallLabels(L, [380, 162, 8]);
+  assert.ok(L[0].y + 9 <= 154);
+  assert.ok(L[1].y + 4 <= 154);
+  assert.equal(L[2].y, 170);
+  const next = labels();
+  g.clearBallLabels(next, [100, 162, 8]);
+  assert.ok(next[0].y > L[0].y && next[0].y < 170);
+  for (let i = 0; i < 20; i++) g.clearBallLabels(labels(), null);
+  assert.equal(me.ballLift, 0);
+  const high = labels();
+  g.clearBallLabels(high, [399, 20, 15]);
+  assert.equal(high[0].y, 170);
+});
+
 test("Antrenman değişince SEN ve dayanıklılık korunur, ayrılan oyuncunun etiketi kaldırılır", () => {
   const g = field();
   g.ents = [];

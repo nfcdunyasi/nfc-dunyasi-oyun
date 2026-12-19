@@ -2512,7 +2512,7 @@ function athGeo(o, detail = 'near') {
   // şort gövdesi (kalça)
   const SHR = [[1.06, 0.134, 0.087, 0.09, 0.95, 0], [1.02, 0.145, 0.094, 0.1, 0.95, -0.002], [0.97, 0.157, 0.1, 0.11, 0.92, -0.004], [0.925, 0.152, 0.088, 0.104, 0.92, -0.006],
     [0.9, 0.11, 0.062, 0.075, 0.95, -0.006], [0.89, 0.05, 0.028, 0.034, 1, -0.006], [0.888, 0, 0, 0, 1, -0.006]].map(([y, ax, af, ab, e, cz]) => ({ y, cx: 0, cz, ax, af, ab, e }));
-  const sh = loftY(profile(SHR, [0, 2, 3, 4, 6]), far ? 8 : replay ? 16 : 24, (i, k, p, r) => ({ c: Math.abs(p[0]) > r.ax * 0.95 && r.y < 1.05 && r.y > 0.84 ? SHT : SH, uv: UVW, b: r.y > 0.95 ? [BN.pel, BN.spi, sst(0.95, 1.09, r.y)] : b1(BN.pel) }));
+  const sh = loftY(profile(SHR, distant ? [0, 2, 3, 6] : [0, 2, 3, 4, 6]), far ? 8 : replay ? 16 : 24, (i, k, p, r) => ({ c: Math.abs(p[0]) > r.ax * 0.95 && r.y < 1.05 && r.y > 0.84 ? SHT : SH, uv: UVW, b: r.y > 0.95 ? [BN.pel, BN.spi, sst(0.95, 1.09, r.y)] : b1(BN.pel) }));
   mb.grid(sh.G, sh.cen);
   // bacaklar: şort paçası (şeritli), ten, diz, tozluk (üst bant), tekmelik çıkıntısı, bilek
   const LEG = [[0.99, 0.078, 1, 1.05, -0.006, 'S'], [0.95, 0.096, 1, 1.05, -0.006, 'S'], [0.88, 0.108, 1, 1.03, -0.005, 'S'], [0.8, 0.111, 1, 1.01, -0.003, 'S'], [0.738, 0.113, 1, 1, -0.002, 'S'],
@@ -2523,7 +2523,7 @@ function athGeo(o, detail = 'near') {
   const LC = o.casual ? { S: SH, Q: SH, K: SH, T: SH, O: SH } : { S: SH, Q: SHT, K, T: SOT, O: SO };
   for (let j = 0; j < 2; j++) {
     const s = j ? 1 : -1;
-    const rings = profile(LEG, distant ? [0, 2, 4, 6, 8, 10, 12, 14, 16, 17, 19, 22, 24] : [0, 2, 4, 5, 6, 8, 10, 12, 14, 15, 16, 17, 18, 20, 22, 24]).map(([y, r, ff, fb, dz, cc]) => ({ y, cx: s * (y > 0.72 ? 0.092 + 0.012 * sst(0.99, 0.74, y) : 0.095), cz: dz, ax: r, af: r * ff, ab: r * fb, e: 1, cc }));
+    const rings = profile(LEG, distant ? [0, 2, 4, 6, 8, 12, 14, 16, 17, 19, 22, 24] : [0, 2, 4, 5, 6, 8, 10, 12, 14, 15, 16, 17, 18, 20, 22, 24]).map(([y, r, ff, fb, dz, cc]) => ({ y, cx: s * (y > 0.72 ? 0.092 + 0.012 * sst(0.99, 0.74, y) : 0.095), cz: dz, ax: r, af: r * ff, ab: r * fb, e: 1, cc }));
     const lg = loftY(rings, limbSides, (i, k, p, r) => {
       const y = r.y;
       const b = y > 0.86 ? [BN.pel, BN.th[j], sst(0.995, 0.84, y)] : y > 0.6 ? b1(BN.th[j]) : y >= 0.46 ? [BN.th[j], BN.sh[j], sst(0.6, 0.47, y)] : y > 0.11 ? b1(BN.sh[j]) : [BN.sh[j], BN.ft[j], sst(0.11, 0.05, y)];
@@ -2534,7 +2534,7 @@ function athGeo(o, detail = 'near') {
     const BOOT = [[-0.072, 0.05, 0, 0, 0], [-0.066, 0.052, 0.024, 0.04, 0.04], [-0.052, 0.058, 0.04, 0.06, 0.052], [-0.025, 0.062, 0.046, 0.068, 0.058], [0.01, 0.05, 0.049, 0.046, 0.046],
       [0.055, 0.042, 0.052, 0.034, 0.038], [0.1, 0.038, 0.051, 0.03, 0.034], [0.145, 0.034, 0.046, 0.026, 0.031], [0.18, 0.032, 0.038, 0.022, 0.029], [0.203, 0.031, 0.026, 0.016, 0.027], [0.214, 0.031, 0, 0, 0]]
       .map(([z, cy, ax, au, ad]) => ({ z: z - 0.012, cy, cx: s * 0.095, ax, au, ad, e: 0.85 }));
-    const bt = loftZ(profile(BOOT, [0, 2, 3, 5, 7, 8, 10]), SL, (i, k, p, r, cu, su) => {
+    const bt = loftZ(profile(BOOT, distant ? [0, 2, 3, 5, 8, 10] : [0, 2, 3, 5, 7, 8, 10]), SL, (i, k, p, r, cu, su) => {
       let c = BO;
       if (su < -0.62) c = SOLE;
       else if (cu * s > 0.55 && su > -0.4 && su < 0.55 && r.z > -0.03 && r.z < 0.12) c = BOT;
@@ -2550,7 +2550,7 @@ function athGeo(o, detail = 'near') {
   const AC = { J, R: JT, K };
   for (let j = 0; j < 2; j++) {
     const s = j ? 1 : -1;
-    const rings = profile(ARM, distant ? [0, 3, 4, 6, 8, 10, 12, 13, 14, 17, 18] : [0, 2, 4, 6, 7, 8, 10, 12, 13, 14, 17, 18]).map(([y, r, dx, cc]) => {
+    const rings = profile(ARM, distant ? [0, 3, 4, 6, 8, 10, 13, 14, 17, 18] : [0, 2, 4, 6, 7, 8, 10, 12, 13, 14, 17, 18]).map(([y, r, dx, cc]) => {
       let col = cc, rr = r;
       if (keeper && y < 1.3) { col = y < 0.945 && y > 0.925 ? 'R' : 'J'; rr = r + 0.006; }
       return { y, cx: s * (0.185 + dx), cz: -0.015 + (y < 1.25 ? 0.003 : 0), ax: rr * 0.93, af: rr, ab: rr * 1.02, e: 1, cc: col };
@@ -5103,7 +5103,7 @@ class Game {
     // Ad ve dayanıklılık son değerleriyle birlikte aynı etikette kalmalı.
     // Antrenman geçişinde yalnız sahadan ayrılanların etiketini kaldır.
     old.forEach((e) => {
-      if (used.has(e)) { e.lblDy = null; return; }
+      if (used.has(e)) { e.lblDy = null; e.ballLift = 0; return; }
       e.lbl?.remove();
       this.freeEnt(e);
     });
@@ -8273,20 +8273,39 @@ Object.assign(Game.prototype, {
     const el = this.el.focus, b = this.ball;
     const live = this.X && this.view?.phase === 'play' && this.view.sub === 'live' && !this.rpOn;
     const y = Math.max(BR * 1.22, b.y);
-    const p = live && this.ballObscured() && this.project(b.x, y, b.z);
-    if (!p) {
-      if (this.focusOn) { el.style.opacity = '0'; this.focusOn = false; }
-      return;
+    const p = live && this.project(b.x, y, b.z);
+    if (p) {
+      // İşaret ve etiketler aynı ekran konumunu ve yarıçapı kullanır.
+      const m = this.mats.VP;
+      const depth = m[3] * b.x + m[7] * y + m[11] * b.z + m[15];
+      p[2] = clamp(BR * 1.22 * this.vh / (2 * depth * Math.tan(this.fov / 2)) + 3, 7, 15);
     }
-    // Projeksiyondaki top çapı ekran çözünürlüğüne ve zoom düzeyine göre değişir.
-    const m = this.mats.VP;
-    const depth = m[3] * b.x + m[7] * y + m[11] * b.z + m[15];
-    const size = clamp(BR * 1.22 * this.vh / (depth * Math.tan(this.fov / 2)) + 6, 14, 30);
+    if (!p || !this.ballObscured()) {
+      if (this.focusOn) { el.style.opacity = '0'; this.focusOn = false; }
+      return p;
+    }
+    const size = p[2] * 2;
     el.style.transform = 'translate3d(' + (p[0] - 9) + 'px,' + (p[1] - 9) + 'px,0) scale(' + size / 18 + ')';
     if (!this.focusOn) { this.focusOn = true; el.style.opacity = '0.94'; }
+    return p;
+  },
+  clearBallLabels(L, ball) {
+    // Etiketi ve altındaki dayanıklılık çubuğunu hemen kaldır. Top
+    // uzaklaşınca konumuna kademeli dön. Yeni DOM ölçümü yapma.
+    for (const q of L) {
+      const o = q.o;
+      let lift = (o.ballLift || 0) * 0.72;
+      if (ball && Math.abs(q.x - ball[0]) < (o.lblW || 70) * q.sc / 2 + ball[2] &&
+          q.y - 24 + (o.lblDy || 0) < ball[1] + ball[2]) {
+        const bottom = q.y + (o.i === this.meI ? 9 : 4);
+        lift = Math.max(lift, bottom - (ball[1] - ball[2]));
+      }
+      o.ballLift = lift < 0.5 ? 0 : lift;
+      q.y -= o.ballLift;
+    }
   },
   labels() {
-    this.ballFocus();
+    const ball = this.ballFocus();
     const v = this.view, edge = this.el.edge;
     let showEdge = false;
     if (this.X && this.playing() && !this.rpOn && (v.sub === 'live' || v.sub === 'fk' || v.sub === 'ko')) {
@@ -8335,6 +8354,7 @@ Object.assign(Game.prototype, {
         mine.o.lblDy = 0;
       }
     }
+    this.clearBallLabels(L, ball);
     placeLabels(L, 1);
   },
 
