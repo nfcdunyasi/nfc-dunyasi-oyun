@@ -561,3 +561,54 @@ test("Ağır açılıştan sonra yalnız santradaki hızlı çizim çözünürl�
     assert.equal(q.level,i===2 ? 1 : 2);
   }
 });
+
+test("608 pikselde sık sık iki yenileme süren kareler varsa 760 piksele erken geçmez", () => {
+  const q = new PitchDensity();
+  q.startLow();
+  // Yağmurlu 5'e 5 maçta üç iyi ortalama. Son ölçümde 77 karenin
+  // 75'i bütçede ama 13'ü yaklaşık 33 ms. Artıştan sonra altı takılma oldu.
+  const feed = samples => {
+    for (const [n, ms] of samples) for (let i=0; i<n; i++) q.step(ms,true,true);
+    assert.equal(q.frames,0);
+  };
+  const clean = [[84,18]];
+  feed([[41,16.7],[30,16.6],[5,16.8],[4,33.3],[1,16.5],[3,33.4]]);
+  feed([[45,16.7],[29,16.6],[4,33.4],[4,33.3],[1,16.8]]);
+  assert.equal(q.fast,2);
+  feed([[41,16.7],[21,16.6],[11,33.3],[2,33.4],[2,16.8]]);
+  assert.equal(q.level,2);
+  assert.equal(q.fast,0);
+  for (let i=0; i<3; i++) {
+    feed(clean);
+    assert.equal(q.level,i===2 ? 1 : 2);
+  }
+});
+
+test("Sık uzun kareler hızlı artışı da engeller, kesilen ölçüm tekrar kullanılmaz", () => {
+  const q = new PitchDensity();
+  q.level = 2;
+  const feed = (n,ms) => { for (let i=0; i<n; i++) q.step(ms,true,true); };
+  feed(12,33.3); feed(66,16.7);
+  assert.equal(q.level,2);
+  feed(10,33.3);
+  q.step(50,false,true);
+  feed(84,18);
+  assert.equal(q.level,1);
+});
+
+test("Çözünürlük artışı karelerin çoğunu yavaşlattığında takılma birikmesini beklemez", () => {
+  const q = new PitchDensity();
+  q.level = 2;
+  const feed = (n,ms) => { for (let i=0; i<n; i++) q.step(ms,true,true); };
+  feed(84,18);
+  assert.equal(q.level,1);
+  // Kayıttaki 760 piksel denemesi. İlk 58 aralıkta >42 ms yoktu,
+  // izleyen iki ölçümde dört ve on takılma görüldü.
+  feed(16,16.7); feed(8,16.6); feed(2,16.8); feed(24,33.3); feed(8,33.4);
+  assert.equal(q.level,2);
+  assert.equal(q.waitForStable,true);
+  feed(84,18);
+  assert.equal(q.level,2);
+  feed(168,18);
+  assert.equal(q.level,1);
+});

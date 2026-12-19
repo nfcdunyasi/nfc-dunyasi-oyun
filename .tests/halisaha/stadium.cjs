@@ -371,3 +371,37 @@ test("Kale arkası doku filtresi yalnız uzak görünümde değişir, hata durum
   assert.deepEqual(calls, ["tek", "geniş", "iki", "yakın", "tek", "kesinti", "iki"]);
   assert.equal(gl.unit, 0);
 });
+
+test("Düşük çözünürlüklü tekrardan dönünce çim filtresi yakın çekim ayarına döner", () => {
+  const applied = [];
+  const gl = {
+    activeTexture() {}, bindTexture() {}, uniform1i() {}, texParameteri() {},
+    texParameterf(target, key, n) { applied.push(n); }
+  };
+  const fast = { u: { uGrass: 1 } };
+  const g = { X: { gl, aniso: {} }, tex: { grass: {} }, grassMax: 8, W: {}, fastTurf: fast, pitchDensity: { level: 2 } };
+  const draw = Function("useProg", "detailOn", "drawIndexed",
+    part("function drawPitchDetail(", "function drawEnvironment(") + "return ({" + part("  drawGrass(turf, F", "  draw() {") + "}).drawGrass"
+  )(() => {}, () => {}, () => {});
+  const frame = () => draw.call(g, fast, {}, {}, 0, 0, 1, false, false, false);
+  frame();
+  g.rpOn = true;
+  frame(); frame();
+  g.rpOn = false;
+  frame();
+  g.pitchDensity.level = 1;
+  g.rpOn = true;
+  frame();
+  assert.deepEqual(applied, [8,1,8]);
+});
+
+test("Geç çizilen gökyüzü yalnız boş piksellere düşer ve hata halinde derinlik aralığını geri verir", () => {
+  const calls = [];
+  const gl = { depthRange(a,b) { calls.push([a,b]); } };
+  const sky = Function("drawSky", part("function drawDistantSky(", "function groundFillsView(") + "return drawDistantSky;")(
+    (X, F) => { calls.push("gök"); if (F.fail) throw Error("çizim"); }
+  );
+  sky({ gl }, {}, {});
+  assert.throws(() => sky({ gl }, { fail: true }, {}), /çizim/);
+  assert.deepEqual(calls, [[1,1],"gök",[0,1],[1,1],"gök",[0,1]]);
+});

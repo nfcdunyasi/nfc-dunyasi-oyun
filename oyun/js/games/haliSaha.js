@@ -970,6 +970,18 @@ function drawEnvironment(X, mesh, vp, compact = false) {
   detailOn(X, 0);
 }
 
+// Opak geçişten sonra derinlik testi açık, derinlik yazımı kapalı.
+// Uzak düzlemde çizerek yalnızca boş kalan pikselleri renklendir.
+function drawDistantSky(X, F, tod) {
+  const gl = X.gl;
+  gl.depthRange(1, 1);
+  try {
+    drawSky(X, F, tod);
+  } finally {
+    gl.depthRange(0, 1);
+  }
+}
+
 const ASPHALT_HALF = 120, ASPHALT_Y = -0.02;
 // Dört köşe ışını da asfalt ve çimin kapladığı alan içindeyse aradaki
 // bütün pikseller zemine düşer. Dikey kamera kayması P[9]'a dahildir.
@@ -3466,8 +3478,8 @@ class PitchDensity {
     this.level = 0;
     this.goalFrames = this.goalDrops = 0;
     this.goalSlow = false;
-    this.justRaised = this.waitForStable = false;
-    this.elapsed = this.frames = this.overBudget = this.drops = this.slow = this.fast = 0;
+    this.justRaised = this.waitForStable = this.wasBusy = false;
+    this.elapsed = this.frames = this.nearLimit = this.overBudget = this.drops = this.slow = this.fast = 0;
     this.opening = true;
     this.introLate = this.probes = this.late = this.probeTime = 0;
     this.previewIntro = this.introChecked = false;
@@ -3545,11 +3557,12 @@ class PitchDensity {
     if (!lowest) { this.level = 0; this.waitForStable = false; }
     if (!lowest || !active || ms <= 0 || ms > 500) {
       this.justRaised = false;
-      this.elapsed = this.frames = this.overBudget = this.drops = this.slow = this.fast = 0;
+      this.elapsed = this.frames = this.nearLimit = this.overBudget = this.drops = this.slow = this.fast = 0;
       return;
     }
     this.elapsed += ms;
     this.frames++;
+    if (ms > 25) this.nearLimit++;
     if (ms > 33.3 + 1e-6) this.overBudget++;
     if (ms > 42) this.drops++;
     if (this.elapsed < 1500 || this.frames < 10) return;
@@ -3561,14 +3574,23 @@ class PitchDensity {
     // Yalnız ortalamaya bakıldığında kare süreleri 16,7 ve 33,4 ms arasında
     // gidip gelirken de daha ağır çizime geçebiliyor. Bütçe aşımı tek başına
     // kaliteyi düşürmez, yalnızca çözünürlüğün erken yükselmesini önler.
-    const headroom = !uneven && this.overBudget * 20 <= this.frames;
+    // 0,72 → 0,90 geçişi piksel sayısını %56 artırır. 25 ms'yi aşan
+    // kareler %10'un üstüne çıkınca önceki hızlı ölçümlere güvenme.
+    // Yük bu düzeyde sabitlenirse üç iyi ölçümle yine yükselebilir.
+    const busy = this.level !== 3 && this.nearLimit * 10 > this.frames;
+    const heavier = this.fast > 0 && busy && !this.wasBusy;
+    this.wasBusy = busy;
+    const headroom = !heavier && !uneven && this.overBudget * 20 <= this.frames;
     // Üç ekran yenilemesi süren tek kare bile varsa bir ölçüme güvenme.
     // Üç iyi pencereyle kademeli dönüş seçeneği açık kalır.
     // Yükseltme sonrası ilk tam ölçümde sık takılma başladıysa önceki
     // boyuta dön. Aynı iki boyut arasında gidip gelmeden üç iyi ölçüm bekle.
-    const rollback = this.justRaised && uneven;
+    // Yüksek çözünürlük denemesinde aralıkların çoğu ve ortalama
+    // 25 ms'yi geçtiyse üç yenilemelik takılmaları beklemeden geri dön.
+    const saturated = this.level < 2 && mean > 25 && this.nearLimit * 2 > this.frames;
+    const rollback = this.justRaised && (uneven || saturated);
     this.justRaised = false;
-    const quickRise = mean <= 20 && this.drops === 0 && !this.waitForStable;
+    const quickRise = !busy && mean <= 20 && this.drops === 0 && !this.waitForStable;
     this.fast = mean < 25 && headroom ? this.fast + 1 : 0;
     if (this.level < 3 && (rollback || mean > (this.level < 2 ? 42 : 50) || this.slow >= 2)) {
       this.waitForStable = rollback;
@@ -3581,7 +3603,7 @@ class PitchDensity {
       this.waitForStable = false;
       this.fast = 0;
     }
-    this.elapsed = this.frames = this.overBudget = this.drops = 0;
+    this.elapsed = this.frames = this.nearLimit = this.overBudget = this.drops = 0;
   }
   // Yakın çekimlerde sürekli düşüş varsa yalnız o golün kalanında bir alt
   // çözünürlüğü kullan. Tekrarın yükü canlı maç kademesine yazılmaz.
@@ -7066,7 +7088,10 @@ Object.assign(Game.prototype, {
       if (tu.uWide) gl.uniform1f(tu.uWide, wide ? 1 : 0);
       gl.activeTexture(gl.TEXTURE3);
       gl.bindTexture(gl.TEXTURE_2D, this.tex.grass);
-      const filter = wide ? 1 : mid ? Math.min(2, this.grassMax) : this.grassMax;
+      // Alçak tekrar kamerasında çim ufka kadar uzanır. Küçük tamponda
+      // lif dokusunu koru, eğik açıdaki ek örnekleri azalt.
+      const lowReplay = this.rpOn && turf === this.fastTurf && this.pitchDensity.level >= 2;
+      const filter = wide || lowReplay ? 1 : mid ? Math.min(2, this.grassMax) : this.grassMax;
       if (X.aniso && this.grassFilter !== filter) {
         gl.texParameterf(gl.TEXTURE_2D, X.aniso.TEXTURE_MAX_ANISOTROPY_EXT, filter);
         this.grassFilter = filter;
@@ -7129,9 +7154,9 @@ Object.assign(Game.prototype, {
     gl.clearColor(F.fog[0], F.fog[1], F.fog[2], 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
-    if (!(this.q?.lv >= 3) || !groundFillsView(mt.V, mt.P, c.ex + jx, c.ey + jy, c.ez)) {
-      drawSky(X, F, tod);
-    }
+    const sky = !(this.q?.lv >= 3) || !groundFillsView(mt.V, mt.P, c.ex + jx, c.ey + jy, c.ez);
+    const lateSky = sky && X.shdOff && this.q?.lv >= 4;
+    if (sky && !lateSky) drawSky(X, F, tod);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
     const fogA = rain ? 48 : snow ? 38 : 70, fogB = rain ? 160 : snow ? 150 : 210;
     const mid = !X.shdOff && this.q?.lv === 3 && this.midTurf;
@@ -7246,9 +7271,10 @@ Object.assign(Game.prototype, {
       drawPitchLines(X, W.lines);
       drawEnvironment(X, W.env, mt.VP, lateGrass && this.pitchDensity.level >= 2);
     }
+    gl.depthMask(false);
+    if (lateSky) drawDistantSky(X, F, tod);
     // saydamlar
     gl.enable(gl.BLEND);
-    gl.depthMask(false);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     useProg(X, X.un, F, tod);
     if (X.un.u.uFogR) gl.uniform2f(X.un.u.uFogR, fogA, fogB);
