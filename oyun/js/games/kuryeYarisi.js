@@ -5388,7 +5388,7 @@ class Game {
     this.hand = handLoad();
     w.classList.add('ky-courier', 'hand-' + this.hand);
     // Sadece Kurye'nin stil önbelleğini bu sürümle eşleştir.
-    w.dataset.kyVersion = '43';
+    w.dataset.kyVersion = '44';
     const arrow = (angle) => `<svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32" fill="currentColor">
       <path transform="rotate(${angle} 16 16)" d="M14 3a3 3 0 0 1 4 0l11 11a3 3 0 0 1-4 4l-6-6v15a3 3 0 0 1-6 0V12l-6 6a3 3 0 0 1-4-4Z"/>
     </svg>`;
@@ -6006,35 +6006,48 @@ class Game {
       g.gain.value = 0;
       return g;
     };
-    const filter = (type,frequency) => {
+    const filter = (type,frequency,q=.7) => {
       const f = c.createBiquadFilter();
       f.type = type;
       f.frequency.value = frequency;
-      f.Q.value = .7;
+      f.Q.value = q;
       return f;
     };
     // Egzozun temel sesi ve küçük hoparlörlerde de duyulabilen üst harmonikler.
     const motor = c.createOscillator();
-    const harmonics = new Float32Array([0,.74,1,.42,.32,.15,.21,.08,.1,.04,.06]);
+    const harmonics = new Float32Array([0,.74,1,.42,.32,.15,.21,.08,.1,.04,.06,.035,.055,.02,.03]);
     motor.setPeriodicWave(c.createPeriodicWave(new Float32Array(harmonics.length),harmonics));
     motor.frequency.value = 39;
     const exhaust = filter('lowpass',460);
     const engine = gain(), tires = gain(), wind = gain(), echo = gain(), out = gain();
-    motor.connect(exhaust).connect(engine).connect(out);
+    // Emme uğultusunu aynı dalgadan al. Gaz açılınca üst harmonikler belirginleşir.
+    const intake = filter('bandpass',360,1.8), throttle = gain(), clutch = gain();
+    clutch.gain.value = 1;
+    motor.connect(exhaust).connect(engine).connect(clutch).connect(out);
+    motor.connect(intake).connect(throttle).connect(clutch);
     const road = c.createBufferSource();
     road.buffer = noise;
     road.loop = true;
     const surface = filter('bandpass',750);
     road.connect(surface).connect(tires).connect(out);
     road.connect(filter('bandpass',300)).connect(wind).connect(out);
+    // Diskin dar rezonansı ve lastiğin daha geniş sürtünme sesi. Tek yol
+    // tamponunu kullan, her frenlemede yeni ses kaynağı başlatma.
+    const disc = filter('bandpass',1700,24), scrub = filter('bandpass',800,2.4);
+    const brake = gain(), rubber = gain();
+    rubber.gain.value = .32;
+    road.connect(disc).connect(brake).connect(out);
+    road.connect(scrub).connect(rubber).connect(brake);
     // Kısa, tek yansıma. Tünelde egzoz ve lastik sesleri geri gelir.
     const delay = c.createDelay(.1);
     delay.delayTime.value = .067;
-    engine.connect(delay);
+    clutch.connect(delay);
+    brake.connect(delay);
     tires.connect(delay);
     delay.connect(filter('lowpass',1400)).connect(echo).connect(out);
     out.connect(bus);
-    this.rideAudio = {c,motor,engine,exhaust,road,surface,tires,wind,echo,out,gear:0};
+    this.rideAudio = {c,motor,engine,exhaust,intake,throttle,clutch,disc,scrub,brake,
+      road,surface,tires,wind,echo,out,gear:0,braking:false,shiftAfter:c.currentTime+.14};
     motor.start();
     road.start();
   }
@@ -6069,21 +6082,51 @@ class Game {
     if (!this.rideAudio) this.startRideAudio(this.snd.kit());
     const a = this.rideAudio, t = a.c.currentTime;
     // Vites düşürme eşiği daha düşük. Sınırdaki hız dalgalanması sesi zıplatmasın.
+    const previous = a.gear;
     if (speed >= 21) a.gear = 2;
     else if (speed < 14) a.gear = 0;
     else if ((speed >= 16 && a.gear === 0) || (speed < 19 && a.gear === 2)) a.gear = 1;
     const roof = moving && this.underRoof(r.d);
     const wet = this.rainOn && !roof;
-    const air = moving && r.air;
+    const air = moving && (r.air || r.y>0);
+    const contact = moving && !air && !r.stun && !this.spin;
+    const pose = this.bikePose(r);
+    const gas = contact && !pose.brakeT ? Math.max(0,pose.drive) : 0;
+    const brake = contact && pose.brakeT>0 ? Math.max(0,-pose.drive)*clamp((speed-3)/13,0,1) : 0;
+    // Ses saatine göre kısa gaz kesme ve vites küçültürken ara gazı.
+    // İlk açılışta, çarpışmada ve yeniden bağlanırken vites efekti üretme.
+    if (contact && previous!==a.gear && t>=a.shiftAfter) {
+      const up = a.gear>previous;
+      a.clutch.gain.setValueAtTime(1,t);
+      a.clutch.gain.linearRampToValueAtTime(up ? .48 : .8,t+.018);
+      a.clutch.gain.linearRampToValueAtTime(1,t+.112);
+      a.motor.detune.setValueAtTime(0,t);
+      a.motor.detune.linearRampToValueAtTime(up ? -65 : 135,t+.034);
+      a.motor.detune.linearRampToValueAtTime(0,t+.135);
+      a.shiftAfter = t+.15;
+    }
     const load = moving && (r.stun > 0 || r.slow > 0) ? .55 : 1;
     // Kalkış öncesi gaz ver. Sabit hızda hafif devir değişimi monoton uğultuyu azaltır.
     const rev = moving ? 1.1*Math.sin(4*t) + .6*Math.sin(9*t) :
       19*clamp(1-(v.startAt-sNow)/1600,0,1);
     const pitch = 39 + rev + speed*(a.gear === 2 ? 2.85 : a.gear === 1 ? 3.65 : 4.8);
     const set = (p,value,tau=.065) => p.setTargetAtTime(value,t,tau);
-    set(a.motor.frequency,pitch + (air ? 12 : 0) + (turbo ? 9 : 0));
-    set(a.exhaust.frequency,430 + 625*pace + (turbo ? 750 : 0));
-    set(a.engine.gain,load*(.052 + .067*pace + (turbo ? .024 : 0)));
+    const revs = pitch + 6*gas - 4*brake + (air ? 12 : 0) + (turbo ? 9 : 0);
+    set(a.motor.frequency,revs);
+    set(a.intake.frequency,6*revs,.038);
+    set(a.throttle.gain,.115*gas,.032);
+    set(a.exhaust.frequency,430 + 625*pace + 460*gas - 325*brake + (turbo ? 750 : 0));
+    set(a.engine.gain,load*(.052 + .067*pace + .019*gas - .035*brake + (turbo ? .024 : 0)));
+    // Serbest sürüşte sessiz filtrelere her karede yeni komut gönderme.
+    if (brake>0) {
+      set(a.disc.frequency,1120 + 26*speed + 160*brake,.025);
+      set(a.scrub.frequency,(wet ? 1120 : 460) + speed*13,.03);
+      set(a.brake.gain,brake*(wet ? .21 : .31),.012);
+      a.braking = true;
+    } else if (a.braking) {
+      set(a.brake.gain,0,.018);
+      a.braking = false;
+    }
     set(a.road.playbackRate,.64 + .53*pace);
     set(a.surface.frequency,wet ? 2400 : 760);
     set(a.tires.gain,air ? 0 : pace*(wet ? .057 : .038),.025);
@@ -7887,11 +7930,11 @@ class Game {
     }
   }
 
-  // Yalnızca çizim için. Yeni yarışçı nesnesi önceki yarışın yatışını devralmaz.
+  // Çizim ve ses için. Yeni yarışçı önceki yarışın yatışını ve motor yükünü devralmaz.
   bikePose(rider) {
     let p = this.bikePoses.get(rider);
     if (!p) {
-      p = { turn: 0, bank: 0, shift: 0, lean: 0, look: 0, yaw: 0, roll: 0, steer: 0, signal: 0, signalT: 0, braking: false, brakeT: 0, load: 0, travel: 0 };
+      p = { turn: 0, bank: 0, shift: 0, lean: 0, look: 0, yaw: 0, roll: 0, steer: 0, signal: 0, signalT: 0, braking: false, brakeT: 0, drive: 0, load: 0, travel: 0 };
       this.bikePoses.set(rider, p);
     }
     return p;
@@ -7907,8 +7950,15 @@ class Game {
     // Stop lambası sert yavaşlamada kısa süre yanar. Ağ düzeltmeleri ve havadaki
     // hız değişiklikleri fren sayılmaz. Şerit sinyali bağımsız çalışır.
     const forced = mine ? rider.stun > 0 || this.spin > 0 || rider.done : rider.spin > 0 || rider.f != null;
-    if (!mine || forced || idle || rider.air || rider.y > 0) p.brakeT = 0;
-    else p.brakeT = acceleration < -6 ? .14 : Math.max(0, p.brakeT - dt);
+    if (!mine || forced || idle || rider.air || rider.y > 0) {
+      p.brakeT = p.drive = 0;
+    } else {
+      p.brakeT = acceleration < -6 ? .14 : Math.max(0, p.brakeT - dt);
+      // Motor yükünü yerel fizik adımından ölç. Hareket azaltma tercihi
+      // sesi etkilemesin. Turbo bittiğinde yavaşlama, kalkış ivmesinden yüksek.
+      const demand = clamp(acceleration/(acceleration<0 ? 38 : 9),-1,1);
+      p.drive += (demand-p.drive)*(1-Math.exp(-dt*22));
+    }
     p.braking = forced || p.brakeT > 0;
     // Yalnız yerel sabit fizik adımını kullan. Ağ hız düzeltmeleri amortisörü oynatmasın.
     if (mine) {

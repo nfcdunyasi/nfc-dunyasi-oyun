@@ -299,6 +299,8 @@ def run(browser):
     print('OK daylight, shadow direction, tunnel transitions and headlight alignment')
     levels = page.evaluate(Path(__file__).with_name('audio.js').read_text())
     print('OK Web Audio, engine, shifts, rain, turbo, tunnel, combo, mute and finish', levels)
+    db = page.evaluate(Path(__file__).with_name('drive_audio.js').read_text())
+    print('OK throttle, gear transients, turbo expiry, dry/wet brakes (dBFS), air and mute', db)
     assert page.evaluate(Path(__file__).with_name('rivals.js').read_text())
     print('OK rival labels, rear direction, passing, network recovery and finish order')
     assert page.evaluate(Path(__file__).with_name('combo.js').read_text())
