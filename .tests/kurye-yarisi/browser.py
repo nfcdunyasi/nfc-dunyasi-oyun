@@ -185,7 +185,7 @@ def run(browser):
     page.wait_for_selector('#ky .card')
     assert page.evaluate("!!games['kurye-yarisi']._dbg().G.X") == GL
     page.wait_for_function("""['ready', 'controls', 'hud', 'results'].every(key =>
-        document.querySelector(`#ky.ky-courier link[href$="${key}.css"]`)?.sheet)""")
+        document.querySelector(`#ky.ky-courier link[href*="/kuryeYarisi/${key}.css?"]`)?.sheet)""")
     assert page.evaluate("""() => {
         const g = games['kurye-yarisi']._dbg().G;
         const [, human, bot] = g.view.racers;

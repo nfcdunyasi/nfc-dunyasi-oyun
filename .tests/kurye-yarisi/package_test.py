@@ -1,0 +1,97 @@
+"""python -B .tests/kurye-yarisi/package_test.py PATH.html [--webkit] [--preview]
+
+Check the single-file practice game against this checkout and its sibling ZIP.
+Use an isolated touch context with networking disabled, or the existing local preview.
+"""
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+from zipfile import ZipFile
+
+from playwright.sync_api import sync_playwright
+
+
+ROOT = Path(__file__).resolve().parents[2]
+GAME = ROOT/'oyun/js/games/kuryeYarisi.js'
+
+
+def verify(path):
+    data=path.read_bytes()
+    with ZipFile(path.with_suffix('.zip')) as archive:
+        assert archive.namelist()==[path.name] and archive.read(path.name)==data
+    html=data.decode()
+    revision=subprocess.check_output(['git','rev-parse','--short','HEAD'],cwd=ROOT,text=True).strip()
+    assert f'fiziği {revision} sürümünden.' in html
+    assert 'Content-Security-Policy' in html and "default-src 'none'" in html
+    assert not re.search(r'<script[^>]+src=|<link[^>]+rel="stylesheet"',html)
+    # The practice loader replaces only the external stylesheet creation in Game.
+    source=GAME.read_text()
+    body=source[source.index('class Game {'):source.rindex('let G = null;')]
+    before,links=body.split("      const style = document.createElement('link');")
+    after=links[links.index('      w.appendChild(style);'):]
+    assert before in html and after in html, 'Game differs from the checkout'
+    sheets,end=json.JSONDecoder().raw_decode(html.split('const localSheets=',1)[1])
+    assert sheets=={f.stem:f.read_text() for f in GAME.with_suffix('').glob('*.css')}
+    assert 'import.meta' not in html
+    print('OK package, ZIP, Game, CSS',revision,hashlib.sha256(data).hexdigest())
+    return data
+
+
+def play(browser,data,preview):
+    url='http://127.0.0.1:3000/' if preview else 'http://localhost/'
+    page=browser.new_page(has_touch=True,is_mobile=True,viewport={'width':768,'height':1024})
+    errors=[]
+    page.on('pageerror',lambda e:errors.append(str(e)))
+    page.on('console',lambda m:errors.append(m.text) if m.type=='error' else None)
+    page.on('request',lambda r:errors.append(r.url) if r.url.startswith('http') and r.url!=url else None)
+    if not preview:
+        page.route(url,lambda route:route.fulfill(body=data,content_type='text/html; charset=utf-8'))
+        page.context.set_offline(True)
+    response=page.goto(url)
+    assert response.status==200 and response.body()==data
+    page.wait_for_selector('#ky.ky-courier[data-ky-version="30"] .ky-start button')
+    assert '30' in page.title() and page.locator('#ky style').count()==4
+    assert page.locator('.chip').count()==3 and page.locator('[data-level]').count()==3
+    page.tap('[data-hand="2"]')
+    assert page.locator('#ky.hand-2').count()==1
+    page.tap('.ky-start button')
+    page.wait_for_selector('#ky .ctl:not(.off) .cb.r',timeout=60000)
+    page.evaluate('window.g=game._dbg().G')
+    def wait(expr):
+        for _ in range(350):
+            if page.evaluate(expr):return
+            page.wait_for_timeout(80)
+        raise AssertionError((expr,errors))
+    wait('g.me.d>2')
+    previous=page.evaluate('g.me.lane')
+    page.tap('.cb.l' if previous==2 else '.cb.r')
+    wait('g.me.lane!=='+str(previous))
+    page.tap('.cb.j')
+    wait('g.me.air')
+    page.set_viewport_size({'width':1024,'height':768})
+    wait('g.vw===1024 && g.vh===768 && !g.me.air')
+    assert page.evaluate('!g.errLogged && (!g.X || g.X.gl.getError()===0)')
+    print('OK',browser.version,'preview' if preview else 'offline',
+          page.evaluate("g.X?'WebGL':'2D'"),'start, lane, jump and rotation')
+    # Only the transition is accelerated here. The full timed race is tested separately.
+    page.evaluate('g.me.d=999.99')
+    page.wait_for_selector('.ky-results .ky-again',timeout=60000)
+    assert page.locator('.ky-place').count()==3
+    page.tap('.ky-again')
+    wait('g.view.round===2')
+    assert not errors,errors
+    page.close()
+
+
+if __name__=='__main__':
+    package=verify(Path(sys.argv[1]))
+    with sync_playwright() as pw:
+        if '--webkit' in sys.argv:
+            b=pw.webkit.launch(executable_path=pw.webkit.executable_path)
+        else:
+            b=pw.chromium.launch(executable_path='/usr/bin/chromium',args=['--disable-webgl'])
+        play(b,package,'--preview' in sys.argv)
+        b.close()

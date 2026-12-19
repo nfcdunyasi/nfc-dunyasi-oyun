@@ -5387,6 +5387,8 @@ class Game {
     w.id = 'ky';
     this.hand = handLoad();
     w.classList.add('ky-courier', 'hand-' + this.hand);
+    // Sadece Kurye'nin stil önbelleğini bu sürümle eşleştir.
+    w.dataset.kyVersion = '30';
     const arrow = (angle) => `<svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32" fill="currentColor">
       <path transform="rotate(${angle} 16 16)" d="M14 3a3 3 0 0 1 4 0l11 11a3 3 0 0 1-4 4l-6-6v15a3 3 0 0 1-6 0V12l-6 6a3 3 0 0 1-4-4Z"/>
     </svg>`;
@@ -5448,7 +5450,7 @@ class Game {
     for (const sheet of ['ready', 'controls', 'hud', 'results']) {
       const style = document.createElement('link');
       style.rel = 'stylesheet';
-      style.href = new URL(`./kuryeYarisi/${sheet}.css`, import.meta.url).href;
+      style.href = new URL(`./kuryeYarisi/${sheet}.css?v=${w.dataset.kyVersion}`, import.meta.url).href;
       w.appendChild(style);
     }
     document.body.appendChild(w);
@@ -6018,6 +6020,7 @@ class Game {
   }
 
   onPhase(prev, v) {
+    clearTimeout(this.winTimer);
     const p = v.phase;
     if (p === 'ready') {
       this.snd.music('idle');
@@ -6030,7 +6033,9 @@ class Game {
       this.snd.music('calm');
       const me = v.results?.find((r) => r.id === this.ctx.me);
       this.saveDelivery(v,me);
-      if (me?.place === 1 && me.t) setTimeout(() => this.snd.fx('win'), 300);
+      if (me?.place === 1 && me.t) {
+        this.winTimer = setTimeout(() => this.snd.fx('win'), 300);
+      }
     } else if (p === 'final') {
       this.msg('');
       this.stopRideAudio();
@@ -10142,6 +10147,13 @@ class Game {
     this.dead = true;
     try { this.emo && this.emo.dispose(); } catch { /* yok say */ }
     cancelAnimationFrame(this.raf);
+    clearTimeout(this.winTimer);
+    clearTimeout(this.flashT);
+    clearTimeout(this.toastT);
+    if (this.onLost) {
+      this.el.cv.removeEventListener('webglcontextlost', this.onLost);
+      this.el.cv.removeEventListener('webglcontextrestored', this.onRestore);
+    }
     this.stopRideAudio();
     this.snd.stopAll();
     window.removeEventListener('keydown', this.onKey);
