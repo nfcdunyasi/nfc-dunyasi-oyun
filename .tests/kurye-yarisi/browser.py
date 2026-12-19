@@ -242,6 +242,17 @@ def run(browser):
     assert page.locator('#ky [data-cd]').inner_text() == '10'
     page.tap('.ky-open')
     assert page.locator('.ky-garage[open] [data-bike]:disabled').count() == 2
+    page.tap('[data-category="helmet"]')
+    page.focus('[data-gear="kor"]')
+    page.keyboard.press('Enter')
+    assert page.locator('[data-gear="kor"][aria-pressed="true"]:focus').count() == 1
+    page.tap('[data-category="jacket"]')
+    page.tap('[data-gear="dalga"]')
+    assert page.locator('.ky-garage header small').inner_text() == 'Kor kask · Dalga mont'
+    page.tap('[data-gear="klasik"]')
+    page.tap('[data-category="helmet"]')
+    assert page.locator('[data-gear="kor"][aria-pressed="true"]').count() == 1
+    page.tap('[data-gear="klasik"]')
     page.keyboard.press('Escape')
     page.wait_for_selector('.ky-garage', state='detached')
     page.focus('.ky-open')
@@ -273,6 +284,8 @@ def run(browser):
     motorcycle_test = Path(__file__).with_name('motorcycle.js').read_text()
     assert page.evaluate(Path(__file__).with_name("garage.js").read_text())
     print("OK garage unlocks, persistence, local models and unchanged rider")
+    assert page.evaluate(Path(__file__).with_name('gear.js').read_text())
+    print('OK helmet, jacket, nine looks, local podium, buffers and storage')
     pedestrians_test = Path(__file__).with_name('pedestrians.js').read_text()
     for reduced in [False, True]:
         page.emulate_media(reduced_motion='reduce' if reduced else 'no-preference')

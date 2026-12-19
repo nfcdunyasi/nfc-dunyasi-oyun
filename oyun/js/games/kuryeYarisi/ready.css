@@ -296,3 +296,73 @@
   #ky.ky-courier .ky-ready:has(.ky-courses) .ky-open svg { height: 21px; }
   #ky.ky-courier .ky-ready:has(.ky-courses) .ky-courses button { min-height: 38px; padding-block: 1px; }
 }
+
+/* Motosiklet, kask ve mont seçimleri aynı pencerede. */
+#ky.ky-courier .ky-categories {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 1fr;
+  gap: 3px;
+  margin: 0 0 12px;
+  padding: 3px;
+  border-radius: 14px;
+  background: #e2ddd9;
+}
+#ky.ky-courier .ky-categories button {
+  min-height: 40px;
+  padding: 2px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  font-size: 14px;
+}
+#ky.ky-courier .ky-categories button[aria-pressed="true"] {
+  color: white;
+  background: var(--ink);
+}
+#ky.ky-courier .ky-garage .ky-models svg {
+  display: block;
+  width: 96%;
+  height: 78px;
+  margin: auto;
+}
+#ky.ky-courier .ky-models button[data-gear] { padding-top: 6px; }
+#ky.ky-courier .ky-models button[data-gear] small { min-height: 1.4em; }
+@media (max-width: 380px) {
+  #ky.ky-courier .ky-garage header small { font-size: 11px; }
+  #ky.ky-courier .ky-categories button { font-size: 13px; }
+  #ky.ky-courier .ky-garage .ky-models svg { height: 65px; }
+  #ky.ky-courier .ky-garage .ky-models button { font-size: 14px; }
+}
+@media (max-height: 430px) {
+  #ky.ky-courier .ky-garage { padding: 9px 12px; }
+  #ky.ky-courier .ky-garage header { font-size: 20px; }
+  #ky.ky-courier .ky-garage p { display: none; }
+  #ky.ky-courier .ky-categories { margin: 6px 0; }
+  #ky.ky-courier .ky-garage .ky-models svg { height: 58px; }
+  #ky.ky-courier .ky-garage .ky-models button { gap: 2px; padding-block: 2px 4px; }
+  #ky.ky-courier .ky-models small { min-height: 1.3em; }
+  #ky.ky-courier .ky-garage .ky-back { margin-top: 7px; }
+}
+/* Kask seçerken omuzları, mont seçerken takımın tamamını göster. */
+#ky.ky-courier .ky-garage .ky-outfit {
+  display: block;
+  position: relative;
+  width: 100%;
+  height: 98px;
+  overflow: hidden;
+}
+#ky.ky-courier .ky-garage .ky-outfit svg {
+  position: absolute;
+  inset-inline: 0;
+  top: 36%;
+  height: 66%;
+}
+#ky.ky-courier .ky-garage .ky-outfit svg.ky-helmet { top: -7%; height: 54%; }
+#ky.ky-courier .ky-garage .ky-outfit.ky-show-helmet svg:first-child { top: 61%; height: 86%; }
+#ky.ky-courier .ky-garage .ky-outfit.ky-show-helmet svg.ky-helmet { top: -14%; height: 90%; }
+@media (max-width: 380px) {
+  #ky.ky-courier .ky-garage .ky-outfit { height: 82px; }
+}
+@media (max-height: 430px) {
+  #ky.ky-courier .ky-garage .ky-outfit { height: 72px; }
+}

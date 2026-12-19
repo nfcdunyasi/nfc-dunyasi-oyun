@@ -73,6 +73,14 @@ def play(browser,data,version,preview):
         assert page.locator('.ky-profile:visible').count()==2
     page.tap('[data-hand="2"]')
     assert page.locator('#ky.hand-2').count()==1
+    page.tap('.ky-open')
+    for category,style in [('helmet','kutup'),('jacket','mercan')]:
+        page.tap(f'[data-category="{category}"]')
+        assert page.locator('.ky-outfit').count()==3
+        page.tap(f'[data-gear="{style}"]')
+        assert page.locator(f'[data-gear="{style}"][aria-pressed="true"]').count()==1
+    assert page.locator('.ky-garage header small').inner_text()=='Kutup kask · Mercan mont'
+    page.tap('.ky-back')
     # Change, undo, then take the alternative. Bots and rider all start fresh.
     for course in ('carsi','sahil','carsi'):
         page.tap(f'[data-course="{course}"]')
@@ -97,6 +105,9 @@ def play(browser,data,version,preview):
             page.wait_for_timeout(80)
         raise AssertionError((expr,errors))
     wait('g.me.d>2')
+    assert page.evaluate('''g.gear.helmet.id==="kutup" && g.gear.jacket.id==="mercan" &&
+      (!g.X || (g.gearMeshes.models.size<=2 && g.X.gl.isBuffer(g.gearMeshes.arms.upper.b)))''')
+    print('OK garage, fitted helmet and jacket through course change and start')
     # The two practice riders follow simulated player time, even while frames are slow.
     assert page.evaluate('bots.every(({r})=>r.d>0 && Math.abs(g.me.t-r.t)<1/60+1e-9)')
     previous=page.evaluate('g.me.lane')
@@ -118,6 +129,7 @@ def play(browser,data,version,preview):
     assert sorted(page.locator('.ky-place small').all_text_contents())==['Akrobat','Toplayıcı']
     page.tap('.ky-again')
     wait('g.view.round===2')
+    assert page.evaluate('g.gear.helmet.id==="kutup" && g.gear.jacket.id==="mercan"')
     assert page.evaluate("view.seed===673 && g.track.seed===673 && g.course.id==='carsi'")
     assert not page.locator('[data-course]').count()
     assert not errors,errors

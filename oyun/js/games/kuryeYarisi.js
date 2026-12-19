@@ -5351,6 +5351,7 @@ class Game {
     ];
     this.readPersonal();
     this.initGarage();
+    this.initGear();
     this.lastBeep = 99;
     this.snd = new Snd();
     this.mats = { a: M.make(), b: M.make(), c: M.make(), sky: M.make(), V: M.make(), P: M.make(), VP: M.make() };
@@ -5389,7 +5390,7 @@ class Game {
     this.hand = handLoad();
     w.classList.add('ky-courier', 'hand-' + this.hand);
     // Sadece Kurye'nin stil önbelleğini bu sürümle eşleştir.
-    w.dataset.kyVersion = '46';
+    w.dataset.kyVersion = '47';
     const arrow = (angle) => `<svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32" fill="currentColor">
       <path transform="rotate(${angle} 16 16)" d="M14 3a3 3 0 0 1 4 0l11 11a3 3 0 0 1-4 4l-6-6v15a3 3 0 0 1-6 0V12l-6 6a3 3 0 0 1-4-4Z"/>
     </svg>`;
@@ -6355,25 +6356,119 @@ class Game {
     return `${this.bikeIcon(this.bike)}Garaj`;
   }
 
+  initGear() {
+    const standard = {id:'klasik',name:'Klasik'};
+    this.styles = {
+      helmet:[standard,
+        {id:'kutup',name:'Kutup',color:'#e8faff',trim:'#18e3ff',ink:'#1259a4'},
+        {id:'kor',name:'Kor',color:'#ff492f',trim:'#ffcf40',ink:'#421643'}],
+      jacket:[standard,
+        {id:'dalga',name:'Dalga',color:'#1466d8',trim:'#55ffce',ink:'#133567'},
+        {id:'mercan',name:'Mercan',color:'#f03661',trim:'#ffba4a',ink:'#501d43'}]
+    };
+    this.gearKey = 'kuryeYarisi:gear:v1';
+    let saved;
+    try { saved = JSON.parse(localStorage.getItem(this.gearKey)); } catch { /* Kapalı veya bozuk kayıt. */ }
+    this.gear = {};
+    for (const [key,options] of Object.entries(this.styles)) {
+      this.gear[key] = options.find(o=>o.id===saved?.[key]) || standard;
+    }
+  }
+
+  selectGear(key,id) {
+    if (this.view?.phase!=='ready' || !this.view.racing || !Object.hasOwn(this.styles,key)) return false;
+    const style = this.styles[key].find(o=>o.id===id);
+    if (!style) return false;
+    if (style!==this.gear[key]) {
+      this.clearGearMeshes();
+      this.gear[key] = style;
+      const {helmet,jacket} = this.gear;
+      try { localStorage.setItem(this.gearKey,JSON.stringify({helmet:helmet.id,jacket:jacket.id})); }
+      catch { /* Depolama kapalıysa oyun belleğindeki seçim geçerli. */ }
+    }
+    return true;
+  }
+
+  jacketIcon(style) {
+    const {color=this.brand.boxHex,trim='#effaff',ink='#23273a'} = style;
+    return `<svg aria-hidden="true" viewBox="0 0 90 82" stroke="#17172b" stroke-width="3" stroke-linejoin="round">
+      <path d="M32 11 23 15Q14 17 12 29L5 60 18 65 25 44 23 73Q45 79 67 73L65 44 72 65 85 60 78 29Q76 17 67 15L58 11Z" fill="${color}"/>
+      <path fill="${ink}" d="M25 44 22 26 13 28Q15 17 25 15L34 12 45 24 56 12 65 15Q75 17 77 28L68 26 65 44 59 31 45 36 31 31Z" stroke="none"/>
+      <path d="M11 37 21 40M69 40 79 37M26 38 45 45 64 38" stroke="${trim}" stroke-width="6" fill="none"/>
+      ${style.id==='dalga' ? `<path d="M10 44 20 47M70 47 80 44M28 46 45 52 62 46" fill="none" stroke="${trim}" stroke-width="2"/>` : ''}
+      ${style.id==='mercan' ? `<path d="M14 27 20 24 19 34 14 32ZM76 27 70 24 71 34 76 32Z" fill="${trim}" stroke="none"/>` : ''}
+      <path fill="${ink}" d="M33 7H57L59 14 45 25 31 14ZM24 68Q45 71 66 68V73Q45 79 24 73ZM5 60 18 65 16 70 4 65ZM85 60 72 65 74 70 86 65Z"/>
+      <path d="M45 23V72M29 59 37 54M61 59 53 54" fill="none"/>
+      <path d="M45 24V34" stroke="white"/>
+    </svg>`;
+  }
+
+  garageChoices(key) {
+    if (key==='bike') {
+      const unlocked = this.unlockedBikes();
+      return this.bikes.map(b=>{
+        const active = b===this.bike, locked = !unlocked.includes(b);
+        return `<button type="button" data-bike="${b.id}" aria-pressed="${active}" ${locked?'disabled aria-label="'+b.name+' kilitli. '+b.hint+'"':''}>
+          ${this.bikeIcon(b)}<b>${b.name}</b><small>${locked ? b.hint : active ? '✓ Seçili' : 'Seç'}</small></button>`;
+      }).join('');
+    }
+    return this.styles[key].map(style=>{
+      const active = style===this.gear[key];
+      // Seçilmeyen parça sabit, dokunmadan önce birlikte nasıl göründükleri belli.
+      const helmet = key==='helmet' ? style : this.gear.helmet;
+      const jacket = key==='jacket' ? style : this.gear.jacket;
+      const icon = `<span class="ky-outfit ky-show-${key}" aria-hidden="true">
+        ${this.jacketIcon(jacket)}${this.resultHelmet(pcol(this.myServer?.c ?? 0),false,helmet)}</span>`;
+      return `<button type="button" data-gear="${style.id}" aria-pressed="${active}">
+        ${icon}<b>${style.name}</b><small>${active ? '✓ Seçili' : 'Seç'}</small></button>`;
+    }).join('');
+  }
+
   openGarage(button) {
     // Pencere kartla birlikte kaldırılır. Yarışın geri sayımı kesilmez.
     const dialog = document.createElement('dialog');
     dialog.className = 'ky-garage';
-    dialog.setAttribute('aria-label','Motosiklet garajı');
-    const unlocked = this.unlockedBikes();
+    dialog.setAttribute('aria-label','Garaj');
+    let key = 'bike';
     const timed = !this.ctx.practiceStep || this.view.round>1;
-    dialog.innerHTML = `<header>Garaj <small>${unlocked.length} / ${this.bikes.length} açık</small></header>
+    dialog.innerHTML = `<header>Garaj <small aria-live="polite"></small></header>
       <p>Görünümünü seç. Hız ve puanlar değişmez.</p>
-      <div class="ky-models">${this.bikes.map(b=>{
-        const active = b===this.bike, locked = !unlocked.includes(b);
-        return `<button type="button" data-bike="${b.id}" aria-pressed="${active}" ${locked?'disabled aria-label="'+b.name+' kilitli. '+b.hint+'"':''}>
-          ${this.bikeIcon(b)}<b>${b.name}</b><small>${locked ? b.hint : active ? '✓ Seçili' : 'Seç'}</small></button>`;
-      }).join('')}</div>
+      <div class="ky-categories" role="group" aria-label="Garaj bölümleri">
+        <button type="button" data-category="bike" aria-pressed="true">Motosiklet</button>
+        <button type="button" data-category="helmet" aria-pressed="false">Kask</button>
+        <button type="button" data-category="jacket" aria-pressed="false">Mont</button>
+      </div>
+      <div class="ky-models" role="group" aria-label="Seçenekler"></div>
       <button type="button" class="ky-back">Yarışa dön${timed ? `<span> · ${this.cdEl.textContent} sn</span>` : ''}</button>`;
+    const choices = dialog.querySelector('.ky-models');
+    const summary = dialog.querySelector('header small');
+    const announce = ()=>{
+      summary.textContent = key==='bike' ? `${this.unlockedBikes().length} / ${this.bikes.length} açık` :
+        `${this.gear.helmet.name} kask · ${this.gear.jacket.name} mont`;
+    };
+    const show = category=>{
+      key = category;
+      for (const tab of dialog.querySelectorAll('[data-category]')) {
+        tab.setAttribute('aria-pressed',String(tab.dataset.category===key));
+      }
+      choices.innerHTML = this.garageChoices(key);
+      announce();
+    };
+    show(key);
     button.closest('.ky-ready').appendChild(dialog);
     dialog.onclick = e=>{
       const choice = e.target.closest('button');
       if (!choice || choice.disabled) return;
+      if (choice.dataset.category) return show(choice.dataset.category);
+      if (choice.dataset.gear) {
+        if (!this.selectGear(key,choice.dataset.gear)) return;
+        for (const item of choices.children) {
+          item.setAttribute('aria-pressed',String(item===choice));
+          item.querySelector('small').textContent = item===choice ? '✓ Seçili' : 'Seç';
+        }
+        announce();
+        return;
+      }
       if (choice.dataset.bike) {
         if (!this.selectBike(choice.dataset.bike)) return;
         button.innerHTML = this.garageButton();
@@ -6473,13 +6568,17 @@ class Game {
 
   /* ---------- paneller ---------- */
   // Madalyalar oyunun kendi kask renklerini taşır. Ortak kürsü diğer oyunlara aittir.
-  resultHelmet(color, winner) {
+  resultHelmet(color, winner, style) {
+    const trim = style?.trim || '#fff';
+    color = style?.color || color;
     return `<svg class="ky-helmet" aria-hidden="true" viewBox="0 0 88 82" fill="none">
       <ellipse cx="44" cy="76" rx="32" ry="5" fill="#0b082a" opacity=".6"/>
       <path d="M9 57C6 35 19 18 42 18s35 15 36 35l3 12-6 9-29 2L17 65Z" fill="${color}" stroke="#0f0c27" stroke-width="4" stroke-linejoin="round"/>
       <path d="M12 56q13 6 21 4l13 11-28-8Z" fill="#170f37" opacity=".5"/>
       <path d="M16 38q7-15 26-16l9 1-5 6q-13-3-30 9Z" fill="white" opacity=".7"/>
-      <path d="m47 20-6 11 8-1 6-9m3 1-5 8h4l4-7" fill="#fff"/>
+      <path d="m47 20-6 11 8-1 6-9m3 1-5 8h4l4-7" fill="${trim}"/>
+      ${style?.color ? `<path d="M13 48 20 33 34 25 29 34 40 29 20 48 23 40Z" fill="${style.ink}"/>
+        <path d="M13 54 21 48 26 52 32 47 38 56 20 60Z" fill="${trim}"/>` : ''}
       <path d="M27 44q0-10 14-11l30 1q7 7 7 21l-24 3q-14 0-27-14Z" fill="#191632" stroke="#0e0d21" stroke-width="3"/>
       <path d="M32 42q0-5 10-6l28 1 4 6-24 1-8 7Z" fill="#376392"/>
       <path d="m45 36 8 1-10 11-5-4m18-7h4L46 52l-2-2Z" fill="#95e8ff"/>
@@ -6530,7 +6629,7 @@ class Game {
     const podium = qualified.slice(0,3).map(r=>{
       const place = rank(r);
       return `<div class="ky-step ky-step-${place}">
-        ${this.resultHelmet(color(r),place===1 && !draw)}
+        ${this.resultHelmet(color(r),place===1 && !draw,r===mine ? this.gear.helmet : null)}
         <bdi>${name(r)}</bdi>
         <div class="ky-plinth"><strong>${place}</strong><span>${final ? r.score+' puan' : time(r.t)}</span></div>
       </div>`;
@@ -7874,7 +7973,8 @@ class Game {
 
   // Kask ve mont yamaları milimetre cinsinden. Her satır, renk şeritlerini
   // kesen bir profil. İki taraf da motorla aynı yerel eksende çizilir.
-  addRiderGear(jacket, side, mb = jacket) {
+  addRiderGear(jacket, side, mb = jacket, gear = null) {
+    const helmet = gear?.helmet, coat = gear?.jacket;
     const graphite = C('#192132', -0.25), shell = C('#34445b', -0.48);
     const reflector = C('#e8f5ff', 0.45);
     const bands = (center, colors, rows) => {
@@ -7887,7 +7987,8 @@ class Game {
     // Kaskın arkasından şakaklara doğru incelen V, vizörde gökyüzü yansıması.
     mb.push().T(0, 1.632, -0.012, 0, -0.06, 0, 0.001);
     const head = [0, 0, 0];
-    bands(head, [reflector, graphite], [
+    const stripe = helmet?.trim ? C(helmet.trim,1) : reflector;
+    bands(head, [stripe, helmet?.ink ? C(helmet.ink,-.28) : graphite], [
       [[0,-82,154], [0,-65,160], [0,-55,163]],
       [[46,-69,151], [48,-52,156], [48,-40,159]],
       [[89,-55,131], [91,-35,135], [92,-21,136]],
@@ -7897,7 +7998,19 @@ class Game {
       [[131,59,-28], [124,71,-26], [117,81,-25]],
       [[100,91,-55], [99,92,-55], [98,93,-54]],
     ]);
-    bands(head, [C('#3267a1', -0.78), C('#90deff', -0.7)], [
+    if (helmet?.color) {
+      // İki kavis kabuğun arka yüzünden tepeye çıkar.
+      const wide = helmet.id==='kor';
+      bands(head,[C(helmet.ink,-.4),stripe],[
+        [[10,-29,171],[35,-29,168],[50,-29,162]],
+        [[19,9,174],[51,9,164],[68,9,155]],
+        [[wide?56:25,49,158],[68,49,147],[84,49,135]],
+        [[wide?36:24,82,137],[54,82,127],[71,82,112]],
+        [[14,122,95],[35,122,85],[51,122,75]],
+        [[9,146,45],[18,146,42],[25,146,35]],
+      ]);
+    }
+    bands(head, [C(helmet?.ink || '#3267a1', -0.78), C(helmet?.trim || '#90deff', -0.7)], [
       [[0,4,-183], [0,29,-175], [0,38,-170]],
       [[43,9,-174], [41,32,-166], [40,41,-162]],
       [[81,16,-152], [77,36,-146], [75,45,-142]],
@@ -7914,7 +8027,8 @@ class Game {
     mb = jacket;
     mb.push().T(0, 0, 0, 0, 0, 0, 0.001);
     const shoulder = [200, 1385, 125], chest = [0, 1280, 135];
-    bands(shoulder, [graphite, shell, reflector, graphite], [
+    const piping = coat?.trim ? C(coat.trim,1) : reflector;
+    bands(shoulder, [graphite, coat?.color ? C(coat.color,-.4) : shell, piping, graphite], [
       [[154,1442,128], [157,1432,85], [181,1398,49], [195,1378,32], [211,1357,17]],
       [[177,1456,132], [192,1455,91], [217,1420,54], [231,1400,35], [244,1379,18]],
       [[187,1460,154], [231,1455,116], [257,1421,82], [271,1400,63], [280,1378,43]],
@@ -7923,7 +8037,7 @@ class Game {
       [[186,1405,201], [222,1376,201], [248,1341,169], [261,1321,150], [273,1301,127]],
       [[165,1390,193], [184,1351,190], [210,1314,158], [224,1295,139], [238,1280,116]],
     ]);
-    bands(chest, [graphite, reflector], [
+    bands(chest, [graphite, piping], [
       [[0,1313,289], [0,1332,281], [0,1354,271]],
       [[56,1322,282], [56,1340,274], [56,1361,264]],
       [[110,1340,264], [110,1359,256], [110,1379,246]],
@@ -7997,10 +8111,45 @@ class Game {
     }
   }
 
+  // Yerel sürücü için yalnız seçili takımın duran ve hareketli sürümünü tut.
+  clearGearMeshes() {
+    if (!this.gearMeshes) return;
+    const release = kit=>Object.values(kit).forEach(mesh=>freeMesh(this.X,mesh));
+    this.gearMeshes.models.forEach(release);
+    if (this.gearMeshes.arms) release(this.gearMeshes.arms);
+    this.gearMeshes = null;
+  }
+
+  // scooterModel kaskı motosikletle, montu teslimat kutusuyla aynı renkte
+  // üretir. Yalnız sürücünün işaretli aralığındaki malzemeleri değiştir.
+  paintRider(bike,ci) {
+    const {d,waist,helmet} = bike;
+    if (!(waist>0 && helmet>waist && helmet<d.length)) return;
+    const paint = (from,to,source,target)=>{
+      for (let i=from+6;i<to;i+=10) {
+        if (d[i]!==source[0] || d[i+1]!==source[1] || d[i+2]!==source[2] || d[i+3]!==source[3]) continue;
+        for (let j=0;j<4;++j) d[i+j] = target[j];
+      }
+    };
+    const hat = this.gear.helmet, coat = this.gear.jacket;
+    if (coat.color) {
+      const fabric = C(this.brand.boxHex,-.25);
+      paint(waist,helmet,fabric,C(coat.color,-.25));
+      paint(waist,helmet,shade(fabric,.72),C(coat.ink,-.25));
+      paint(waist,helmet,C('#2b2d34',-.15),C(coat.ink,-.15));
+    }
+    if (hat.color) {
+      paint(helmet,d.length,C(pcol(ci),-.92),C(hat.color,-.92));
+      paint(helmet,d.length,C('#f4f4f2',-.92),C(hat.trim,1));
+      paint(helmet,d.length,C('#24262c',-.9),C(hat.ink,-.9));
+    }
+  }
+
   // Ortak scooterModel tek bir ağ üretir. Yalnız Kurye'nin yerel kopyasında
   // sağ taban, ilk omuz ve kask başlangıcını işaretle. Üçgen sayısı sabit değil.
-  riderMeshes(ci, stopped) {
-    const cache = this.riderCache || (this.riderCache = new Map());
+  riderMeshes(ci, stopped, mine = false) {
+    const custom = mine && (this.gear.helmet.color || this.gear.jacket.color);
+    const cache = custom ? (this.gearMeshes ??= {models:new Map()}).models : (this.riderCache ??= new Map());
     const key = ci*2 + Number(stopped);
     if (cache.has(key)) return cache.get(key);
     class RiderBuilder extends MB {
@@ -8020,6 +8169,7 @@ class Game {
     }
     const bike = new RiderBuilder();
     scooterModel(bike,pcol(ci),this.brand.boxHex,1,false,stopped);
+    if (custom) this.paintRider(bike,ci);
     const {waist,sleeves,helmet}=bike;
     // Model değişip eklem sınırları bulunamazsa eksiksiz sabit modeli koru.
     const moving = !stopped && waist>0 && waist<sleeves && sleeves<helmet && helmet<bike.d.length;
@@ -8038,7 +8188,7 @@ class Game {
         head.push().T(0,0,0,0,0,0,side,1,1);
       }
       body.push().T(0,0,0,0,0,0,side,1,1);
-      this.addRiderGear(body,side,head);
+      this.addRiderGear(body,side,head,custom ? this.gear : null);
       body.pop();
       if (moving) head.pop();
     }
@@ -8051,10 +8201,15 @@ class Game {
     return kit;
   }
 
-  buildSleeves() {
-    const upper = new MB(), lower = new MB(), fabric = C(this.brand.boxHex,-.25);
-    limb(upper,[0,0,0],[0,.32,0],[.066,.064,.058,.054],fabric,12,[[.55,.12,[.86,.88,.9,.45]]]);
-    limb(lower,[0,0,0],[0,.30,0],[.054,.052,.046,.041],fabric,12,[[.90,.16,C('#232429',-.3)]]);
+  buildSleeves(coat) {
+    const upper = new MB(), lower = new MB(), fabric = C(coat?.color || this.brand.boxHex,-.25);
+    const bands = [[.55,.12,coat ? C(coat.trim,1) : [.86,.88,.9,.45]]];
+    if (coat) {
+      bands.push([.76,.16,C(coat.ink,-.3)]);
+      if (coat.id==='dalga') bands.push([.37,.06,C(coat.trim,1)]);
+    }
+    limb(upper,[0,0,0],[0,.32,0],[.066,.064,.058,.054],fabric,12,bands);
+    limb(lower,[0,0,0],[0,.30,0],[.054,.052,.046,.041],fabric,12,[[.90,.16,C(coat?.ink || '#232429',-.3)]]);
     return {upper:upper.build(this.X),lower:lower.build(this.X)};
   }
 
@@ -8066,11 +8221,12 @@ class Game {
     m[14] = z - m[6]*y - m[10]*z;
   }
 
-  putRider(put,mm,ci,pose,stopped) {
-    const kit = this.riderMeshes(ci,stopped);
+  putRider(put,mm,ci,pose,stopped,mine = false) {
+    const kit = this.riderMeshes(ci,stopped,mine);
     put(mm,kit.bike);
     if (!kit.body) return;
-    const arms = this.sleeves || (this.sleeves = this.buildSleeves());
+    const arms = mine && this.gear.jacket.color ?
+      (this.gearMeshes.arms ??= this.buildSleeves(this.gear.jacket)) : (this.sleeves ??= this.buildSleeves());
     const {a,b,c} = this.mats;
     const lean = pose.lean, skid = pose.skid || 0;
     const tuck = -.09*Math.abs(lean) - .16*Math.abs(skid) - .14*(pose.recover || 0);
@@ -10169,7 +10325,7 @@ class Game {
       const far = !s.me && Math.abs(s.d - camD) > 20;
       if (far) put(mm,this.res.scooter(s.ci,true,stopped));
       else {
-        this.putRider(put,mm,s.ci,s.pose,stopped);
+        this.putRider(put,mm,s.ci,s.pose,stopped,s.me);
         this.putBikeKit(put,mm,s.pose,s.me);
       }
       this.putWheels(put, mm, s.pose, s.d, far);
@@ -10535,6 +10691,7 @@ class Game {
   drawBike2d(rider, x, y, ci) {
     const g = this.g2, pose = this.rideMotion(rider), mine = rider === this.me;
     const paint = pcol(ci), ink = '#101523', size = mine ? 1 : 0.78;
+    const helmet = mine ? this.gear.helmet : null, coat = mine ? this.gear.jacket : null;
     if (!this.bikePaths) {
       this.bikePaths = {
         shell: new Path2D('M-8 15L-9 8L-7 1L-10 -10Q0 -21 10 -10L7 1L9 8L8 15L0 18Z'),
@@ -10635,10 +10792,14 @@ class Game {
     g.moveTo(-12,-9); g.lineTo(-10+shift*.48,1-tuck);
     g.lineTo(shift,3-tuck); g.lineTo(10+shift*.48,1-tuck); g.lineTo(12,-9);
     g.lineWidth = 6; g.stroke();
-    g.lineWidth = 4; g.strokeStyle = this.brand.boxHex; g.stroke();
+    g.lineWidth = 4; g.strokeStyle = coat?.color || this.brand.boxHex; g.stroke();
     for (const side of [-1, 1]) {
       g.fillStyle = ink; g.fillRect(side * 12 - 2, -12, 4, 5);
-      g.fillStyle = '#e8f5ff'; g.fillRect(side * 11 - 2, -5, 4, 2);
+      g.fillStyle = coat?.trim || '#e8f5ff'; g.fillRect(side * 11 - 2, -5, 4, 2);
+      if (coat?.color) {
+        g.fillStyle = coat.ink;
+        g.fillRect(side*10-2+shift*.48,-2-tuck,4,3);
+      }
     }
     // Vizör dönüşe yönelir, kask gövde yatışını kısmen dengeler.
     g.save();
@@ -10646,11 +10807,16 @@ class Game {
     g.rotate(pose.roll*.45 - pose.look*.14);
     g.beginPath(); g.arc(0, -2, 7, 0, 2 * Math.PI);
     g.lineWidth = 2; g.strokeStyle = mine ? '#fff' : ink; g.stroke();
-    g.fillStyle = paint; g.fill();
+    g.fillStyle = helmet?.color || paint; g.fill();
+    if (helmet?.color) {
+      g.fillStyle = helmet.trim; g.fillRect(-1,-8,2,12);
+      g.fillStyle = helmet.ink;
+      for (const side of [-1,1]) g.fillRect(side*3-1,-7,2,10);
+    }
     g.fillStyle = ink; g.fill(v.visor);
-    g.fillStyle = '#87d5ff'; g.fill(v.reflection);
+    g.fillStyle = helmet?.trim || '#87d5ff'; g.fill(v.reflection);
     g.lineWidth = 1.4; g.strokeStyle = ink; g.stroke(v.stripe);
-    g.fillStyle = '#e8f5ff'; g.fill(v.stripe);
+    g.fillStyle = helmet?.trim || '#e8f5ff'; g.fill(v.stripe);
     g.restore();
     g.strokeStyle = pose.braking ? '#ff9883' : '#fa183c';
     g.lineWidth = pose.braking ? 4 : 2; g.stroke(v.tail);
@@ -11696,7 +11862,7 @@ class Game {
       this.trafficKit = null;
       this.districts = this.districtTexture = null;
       this.walkKit = this.foliage = null;
-      this.riderCache = this.sleeves = null;
+      this.gearMeshes = this.riderCache = this.sleeves = null;
       this.fairing = this.exhaustKit = this.wheelKit = this.bikeKit = this.bag = this.street = this.fronts = this.frontTexture = null;
       this.X = makeGL(this.el.cv);
       this.res = new Res(this.X, this.brand).kurye();
@@ -11739,6 +11905,7 @@ class Game {
           freeMesh(this.X, this.bag.mesh);
           this.X.gl.deleteTexture(this.bag.texture);
         }
+        this.clearGearMeshes();
         this.riderCache?.forEach(kit => Object.values(kit).forEach(m => freeMesh(this.X,m)));
         if (this.sleeves) Object.values(this.sleeves).forEach(m => freeMesh(this.X,m));
         if (this.exhaustKit) Object.values(this.exhaustKit).forEach(m => freeMesh(this.X, m));
