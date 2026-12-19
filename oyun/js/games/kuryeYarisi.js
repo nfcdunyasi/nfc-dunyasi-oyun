@@ -5421,6 +5421,19 @@ class Game {
         <button type="button" class="cb r" aria-label="Sağa">${arrow(90)}</button>
       </div>
       <div class="msg"></div>
+      <div class="ky-delivery" hidden role="status" aria-atomic="true">
+        <svg aria-hidden="true" viewBox="0 0 64 60" width="58" height="54">
+          <path fill="#ffc437" d="M3 14 28 3l25 11v29L28 55 3 43Z"/>
+          <path fill="#ffe58b" d="m3 14 25 11 25-11L28 3Z"/>
+          <path fill="#ed871c" d="M28 25 53 14v29L28 55Z"/>
+          <path fill="#732d20" d="m13 9 8-3 25 11v11l-8 4V21Z"/>
+          <path fill="#fff6df" d="m9 27 12 5v7L9 34Z"/>
+          <g><circle cx="48" cy="43" r="14" fill="#50efb2" stroke="#141126" stroke-width="3"/>
+            <path d="m41 43 5 5 9-11" stroke="#141126" fill="none" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+          </g>
+        </svg>
+        <div><strong></strong><span></span></div>
+      </div>
       <div class="panel"></div>`;
     // Diğer oyunlar da #ky kullanır. Bu stil sadece yarış açılırken yüklenir ve oyunla kaldırılır.
     for (const sheet of ['ready', 'controls', 'hud']) {
@@ -5434,7 +5447,8 @@ class Game {
     this.el = {
       wrap: w, cv: q('canvas'), lbls: q('.lbls'), fx: q('.fx'), vig: q('.vig'), pos: q('.pos'), posB: q('.pos b'), posS: q('.pos small'),
       tm: q('.tm'), ex: q('.ex'), bar: q('.bar'), fill: q('.bar .fill'), note: q('.note'), meter: q('.meter'), segs: [...w.querySelectorAll('.seg i')],
-      rear: q('.ky-rear'),
+      rear: q('.ky-rear'), left: q('.ky-left'), delivery: q('.ky-delivery'),
+      deliveryTitle: q('.ky-delivery strong'), deliveryInfo: q('.ky-delivery span'),
       combo: q('.ky-combo'), chain: q('.ky-combo strong'), countdown: q('.ky-combo i'),
       items: q('.ky-items'), total: q('.ky-items b'), remaining: q('.ky-left b'), charge: q('.ky-charge b'),
       ctl: q('.ctl'), bl: q('.cb.l'), bj: q('.cb.j'), br: q('.cb.r'), msg: q('.msg'), panel: q('.panel'), hud: q('.hud'), toastk: q('.toastk'), tip: q('.tip'),
@@ -5765,6 +5779,8 @@ class Game {
     this.knock.clear();
     this.finishWall = 0;
     this.finishMs = 0;
+    this.el.delivery.hidden = true;
+    this.el.left.classList.remove('near');
     this.lastSend = 0;
     this.place = 0;
     this.lastBeep = 99;
@@ -6346,8 +6362,10 @@ class Game {
         this.lastSend = 0;
         this.snd.fx('finish');
         vibrate([40, 50, 40, 50, 120]);
-        this.confetti(0, -KY.LEN, 160);
-        this.msg('TESLİM EDİLDİ!', 'gold', true);
+        this.msg('');
+        clearTimeout(this.toastT);
+        this.el.toastk.classList.remove('on');
+        if (this.X && !this.motionPref?.matches) this.confetti(0, -KY.LEN, 160);
         break;
       }
       default: break;
@@ -7186,8 +7204,7 @@ class Game {
     if (v.phase === 'ready' || v.phase === 'race') {
       if (v.phase === 'ready' && el < -3.2) mode = 'intro';
       else if (r && !r.done) mode = 'chase';
-      else if (r && r.done && performance.now() - this.finishWall < 3600) mode = 'orbit';
-      else if (r && r.done) mode = 'finish';
+      else if (r && r.done) mode = 'orbit';
       else mode = 'spect';
     }
     if (v.phase === 'ready' && !r && el < -3.2) mode = 'intro';
@@ -7265,10 +7282,16 @@ class Game {
       if (lead) chase(lead.x, lead.y, Math.min(lead.d, KY.LEN + 6));
       else chase(0, 0, 0);
     } else if (mode === 'orbit') {
-      const k = reduced ? 0 : (performance.now() - this.finishWall) / 1000;
-      const a = k * 0.8;
-      ex = clamp(r.x + Math.sin(a) * 3.2, -3.2, 3.2); ey = 2.1 + k * 0.15; ez = -r.d + Math.cos(a) * 6.8;
-      tx = r.x; ty = 1.0; tz = -r.d;
+      // Fren mesafesi hıza bağlı. Dönüşü bitiş çizgisine değil kuryeye sabitle.
+      // Dış şeritlerde kamerayı yolun içinden dolaştır.
+      const t = clamp((performance.now()-this.finishWall)/3200,0,1);
+      const a = reduced ? 0 : 2.62*t*t*(3-2*t);
+      const side = r.x > 0 ? -1 : 1;
+      const radius = Math.min(3.45+Math.abs(r.x),4.6);
+      ex = r.x + side*radius*Math.sin(a);
+      ey = 2.36 + r.y*.5;
+      ez = -r.d + 6.5*Math.cos(a);
+      tx = r.x; ty = 1.04 + r.y*.6; tz = -r.d;
     } else {
       const sw = Math.sin(t * 0.25) * 0.8;
       ex = 2.4 + sw; ey = 2.5; ez = -(KY.LEN + 11);
@@ -7285,6 +7308,11 @@ class Game {
       if (!reduced && c.prevFov && b < 1) c.fov = lerp(c.prevFov, c.fov, b);
       c.x = lerp(c.px, ex, b); c.y = lerp(c.py, ey, b); c.z = lerp(c.pz, ez, b);
       c.tx = lerp(c.ptx, tx, b); c.ty = lerp(c.pty, ty, b); c.tz = lerp(c.ptz, tz, b);
+      if (mode === 'orbit') {
+        // Geçişte de motorla aynı hızda ilerle, sabit bir noktada geride kalma.
+        c.z = ez;
+        c.tz = tz - (1-b)*8;
+      }
       if (c.blend >= 1) { c.x = ex; c.y = ey; c.z = ez; c.tx = tx; c.ty = ty; c.tz = tz; }
     }
     // İnişte kameranın gecikmesi tekeri düğmelerin arkasına itmesin.
@@ -8012,6 +8040,25 @@ class Game {
     }
   }
 
+  // Son 100 metrede kaldırım kenarındaki ışıklı işaretler tüm şeritleri açık bırakır.
+  deliveryLights(mb, start, end, cross) {
+    const gold = C('#ffc426',.84), mint = C('#4df4ca',.95);
+    for (let d=KY.LEN-96; d<KY.LEN; d+=6) {
+      if (d<start || d>=end || cross.some(x=>Math.abs(x-d)<8)) continue;
+      for (const side of [-1,1]) {
+        const x = side*3.91;
+        mb.box(x-.076,.17,-d-.8,x+.076,.21,-d+.8,d<KY.LEN-30 ? gold : mint,'b');
+      }
+    }
+    if (KY.LEN<start || KY.LEN>=end) return;
+    for (const side of [-1,1]) {
+      const x=4.5*side;
+      mb.box(x-.39,.15,-KY.LEN+.36,x-.29,5.4,-KY.LEN+.41,mint,'b');
+      mb.box(x+.29,.15,-KY.LEN+.36,x+.39,5.4,-KY.LEN+.41,mint,'b');
+    }
+    mb.box(-4.9,5.32,-KY.LEN-.42,4.9,5.43,-KY.LEN+.42,mint,'b');
+  }
+
   buildDistricts(mb, tb, world) {
     const L = world.L, {a,b,pier} = L.coast;
     const offsets = [];
@@ -8029,6 +8076,7 @@ class Game {
         }
       }
       if (here(96)) this.buildLighthouse(mb);
+      if (end>KY.LEN-100 && start<=KY.LEN) this.deliveryLights(mb,start,end,L.cross);
       for (const gate of L.gates) if (here(gate.d)) this.buildGate(mb,tb,gate);
       L.festoons.forEach((d,j) => { if (here(d)) this.buildFestoon(mb,d,j); });
     }
@@ -8108,7 +8156,9 @@ class Game {
       }
       gl.uniform4f(wave,0,0,0,0);
     }
-    if (dMin < world.L.market.b) this.drawSections(D,world,dMin,dMax);
+    if (dMin < world.L.market.b || (dMax >= KY.LEN-100 && dMin <= KY.LEN+1)) {
+      this.drawSections(D,world,dMin,dMax);
+    }
   }
 
   drawDistrictSigns(world,dMin,dMax) {
@@ -9563,6 +9613,30 @@ class Game {
     g.restore();
   }
 
+  drawDelivery2d(w,h,rw,y,ppm) {
+    if (y>h+60 || y < -100*ppm) return;
+    const g=this.g2;
+    g.save();
+    for (let gap=6; gap<=96; gap+=6) {
+      const sy=y+gap*ppm;
+      if (sy<0 || sy>h || this.world.L.cross.some(x=>Math.abs(x-KY.LEN+gap)<8)) continue;
+      g.fillStyle=gap>30 ? '#ffc426' : '#4df4ca';
+      for (const side of [-1,1]) g.fillRect(w/2+side*(rw/2+4)-3,sy-7,6,14);
+    }
+    if (y>=0) {
+      g.fillStyle='#4df4ca';
+      g.fillRect((w-rw)/2,y-12,rw,3);
+      g.fillRect((w-rw)/2,y+9,rw,3);
+      g.fillStyle='#141126';
+      g.fillRect(w/2-64,y-39,128,27);
+      g.fillStyle='#ffda51';
+      g.font='900 16px system-ui';
+      g.textAlign='center'; g.textBaseline='middle';
+      g.fillText('TESLİMAT',w/2,y-25);
+    }
+    g.restore();
+  }
+
   draw2d() {
     const g = this.g2;
     const cv = this.el.cv;
@@ -9588,6 +9662,7 @@ class Game {
     this.drawNight2d(w,h,rw,py+base*ppm,ppm);
     this.drawRain2d(w,h,rw,py+base*ppm,ppm);
     this.drawSidewalk2d(w, h, rw, py + base * ppm, ppm);
+    this.drawDelivery2d(w,h,rw,Y(KY.LEN),ppm);
     this.drawTurbo2d(w,h,rw,py,ppm);
     g.textAlign = 'center'; g.textBaseline = 'middle';
     for (const o of this.track.obs) {
@@ -9611,6 +9686,27 @@ class Game {
   }
 
   /* ---------- HUD ---------- */
+  showDelivery(r, phase) {
+    const {delivery,deliveryTitle,deliveryInfo,left} = this.el;
+    const near = phase==='race' && !!r && !r.done && r.d>=KY.LEN-100;
+    left.classList.toggle('near',near);
+    const show = phase==='race' && !!r?.done;
+    if (delivery.hidden !== !show) delivery.hidden = !show;
+    if (!show) return;
+    // Yerel geçiş anında sıra kesinleşmez. Odanın onayını ve kayıtlı süreyi bekle.
+    const accepted = this.myServer?.f != null;
+    let title='Yarışı bitirdin', info='Süren doğrulanıyor…';
+    if (accepted) {
+      let waiting = 0;
+      this.ghosts.forEach(g=>{ if (g.on && g.f==null) waiting++; });
+      title = 'Teslim edildi';
+      info = waiting ? waiting+' kurye yolda' : 'Sonuçlar hazırlanıyor…';
+    }
+    delivery.classList.toggle('accepted',accepted);
+    if (deliveryTitle.textContent!==title) deliveryTitle.textContent = title;
+    if (deliveryInfo.textContent!==info) deliveryInfo.textContent = info;
+  }
+
   hud(sNow) {
     const v = this.view;
     if (!v) return;
@@ -9645,17 +9741,13 @@ class Game {
     // not
     let note = '';
     if (racing && !r && v.phase === 'race') note = '👀 Bu yarışı izliyorsun — sonraki yarışta sen de varsın!';
-    if (r && r.done && v.phase === 'race') {
-      const st = this.standings();
-      const pl = st.findIndex((s) => s.me) + 1;
-      note = `✅ ${pl}. sırada teslim ettin · ${fmtSec(this.finishMs)} — diğerleri bekleniyor…`;
-    }
+    this.showDelivery(r,v.phase);
     if (note !== this.noteText) { this.noteText = note; this.el.note.textContent = note; this.el.note.classList.toggle('on', !!note); }
     this.showCombo(racing ? r : null);
     this.el.lbls.hidden = v.phase !== 'race';
     if (!showHud) return;
     // süre
-    const raceMs = r && r.done ? this.finishMs : Math.max(0, sNow - v.startAt);
+    const raceMs = r && r.done ? (this.myServer?.f ?? this.finishMs) : Math.max(0, sNow - v.startAt);
     const tt = v.phase === 'result' ? '' : `${(raceMs / 1000).toFixed(1).replace('.', ',')} sn`;
     if (tt !== this.ttText) { this.ttText = tt; this.el.tm.textContent = tt || '🏁'; }
     // sıra
@@ -9696,10 +9788,11 @@ class Game {
       this.el.remaining.setAttribute('aria-label', `Bitişe ${remaining} metre`);
     }
     if (this.el.items.hidden !== !r) this.el.items.hidden = !r;
-    if (r && r.items !== this.lastItems) {
-      this.lastItems = r.items;
-      this.el.total.textContent = r.items;
-      this.el.total.setAttribute('aria-label', `Toplanan ürün sayısı ${r.items}`);
+    const items = r?.done && this.myServer?.f != null ? (this.myServer.it ?? r.items) : r?.items;
+    if (r && items !== this.lastItems) {
+      this.lastItems = items;
+      this.el.total.textContent = items;
+      this.el.total.setAttribute('aria-label', `Toplanan ürün sayısı ${items}`);
     }
     // turbo vinyeti
     const wantTb = !!r && r.turbo > 0 && !r.done;

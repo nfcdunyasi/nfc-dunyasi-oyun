@@ -205,3 +205,80 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* Son düzlük ve teslim onayı */
+#ky.ky-courier .ky-left.near {
+  background: #58f5c1;
+  color: #141126;
+  box-shadow: 0 0 0 2px #141126, 0 0 12px #58f5c194;
+}
+#ky.ky-courier .ky-delivery:not([hidden]) {
+  --accent: #ffda51;
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  position: absolute;
+  pointer-events: none;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + clamp(14px, 5vh, 52px));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(342px, 92%);
+  box-sizing: border-box;
+  padding: 13px 18px;
+  border: 2px solid var(--accent);
+  border-radius: 20px;
+  color: white;
+  background: #141126f7;
+  box-shadow: 0 5px 0 #08071b, 0 10px 26px #08071b70;
+  line-height: 1.24;
+}
+#ky.ky-courier .ky-delivery.accepted:not([hidden]) { --accent: #50efb2; }
+#ky.ky-courier .ky-delivery strong {
+  display: block;
+  color: var(--accent);
+  font-size: clamp(20px, 6vw, 25px);
+  font-weight: 900;
+}
+#ky.ky-courier .ky-delivery span {
+  display: block;
+  margin-top: 3px;
+  color: #e6e6fa;
+  font-size: 14px;
+  font-weight: 650;
+}
+#ky.ky-courier .ky-delivery svg { flex: none; }
+#ky.ky-courier .ky-delivery:not(.accepted) g { visibility: hidden; }
+#ky.ky-courier .ky-delivery::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 20px;
+  border-radius: 0 18px 18px 0;
+  background: repeating-conic-gradient(var(--accent) 0 25%, transparent 0 50%) 0 0 / 20px 20px;
+  opacity: .45;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #ky.ky-courier .ky-delivery:not([hidden]) svg {
+    animation: kyParcelDrop .42s ease-out both;
+  }
+  #ky.ky-courier .ky-delivery.accepted g {
+    transform-origin: 48px 43px;
+    animation: kyStamp .27s ease-out both;
+  }
+}
+@keyframes kyParcelDrop {
+  from { opacity: 0; transform: translateY(-16px) rotate(-12deg); }
+  70% { transform: translateY(2px) rotate(3deg); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes kyStamp {
+  from { transform: scale(.2); }
+  75% { transform: scale(1.12); }
+  to { transform: scale(1); }
+}
+@media (max-height: 460px), (max-width: 360px) {
+  #ky.ky-courier .ky-delivery:not([hidden]) { padding: 7px 13px; gap: 10px; bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); }
+  #ky.ky-courier .ky-delivery svg { width: 44px; height: 42px; }
+  #ky.ky-courier .ky-delivery strong { font-size: 19px; }
+  #ky.ky-courier .ky-delivery span { font-size: 13px; }
+}

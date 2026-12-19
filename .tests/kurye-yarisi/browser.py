@@ -287,6 +287,8 @@ def run(browser):
     print('OK turbo, trail, activation, frame rate, reduced motion and finish')
     assert page.evaluate(Path(__file__).with_name('rain.js').read_text())
     print('OK rain, tunnel boundaries, motion preference, spray, thunder and weather reset')
+    assert page.evaluate(Path(__file__).with_name('delivery.js').read_text())
+    print('OK finish line, room confirmation, reconnect counts, camera and spectator')
     close_game(page, 'kurye-yarisi')
     assert not errors, errors
 
