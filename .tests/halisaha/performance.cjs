@@ -800,3 +800,21 @@ test("675 piksele geri dönüşte yük sürerse 608'e iner, tek bir takılmada a
     assert.equal(width(),heavy ? 608 : 760);
   }
 });
+
+test("Ara genişlikte deneme bittikten sonra artan yük iki ölçüm sürerse son akıcı genişliğe dön", () => {
+  for (const interrupted of [false,true]) {
+    const {q,width,feed,recover} = measuredPitch();
+    recover();
+    // 5'e 5 kaydında ilk iki ölçümde yük henüz düşük.
+    feed(59,16.7); feed(9,33.3); feed(7,33.4);
+    feed(60,16.7); feed(11,33.3); feed(4,33.4);
+    assert.equal(q.riseChecks,0);
+    assert.equal(width(),675);
+    feed(49,16.7); feed(13,33.3); feed(8,33.4);
+    assert.equal(width(),675);
+    if (interrupted) q.step(60,false,true);
+    feed(38,16.7); feed(16,33.3); feed(11,33.4);
+    assert.equal(width(),interrupted ? 675 : 608);
+    if (!interrupted) assert.equal(q.waitForStable,true);
+  }
+});

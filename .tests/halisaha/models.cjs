@@ -48,7 +48,7 @@ function extent(geo, bone, axis) {
 test("Uzak modelde kramponun temas sınırları ve kaleci eldiveninin ucu korunur", () => {
   for (const keeper of [false, true]) for (const hair of ["short", "curly", "bun", "long", "bob", "buzz", "spiky"]) {
     const opts = model(keeper, hair);
-    const full = athGeo(opts), far = athGeo(opts, true);
+    const full = athGeo(opts), far = athGeo(opts, "far");
     assert.ok(far.ix.length < full.ix.length * 0.32);
     assert.ok(far.v.every(Number.isFinite));
     assert.equal(far.v.length, far.n * 15);
@@ -95,7 +95,7 @@ test("Kamera sınırda titreşince model sabit, gölge ve görüntü aynı tampo
   assert.deepEqual(removed, [actor.tex]);
 });
 
-test("Uzak ışık yalnızca gölgesiz küçük oyuncuda seçilir, her çizimde doğru iskelet bağlanır", () => {
+test("Gölgesiz uzak ve küçük tekrar modelinde hızlı ışık her çizimde doğru iskeleti kullanır", () => {
   const programs = [], frames = [], poses = [];
   let active;
   const gl = {
@@ -122,13 +122,20 @@ test("Uzak ışık yalnızca gölgesiz küçük oyuncuda seçilir, her çizimde 
     r.end();
   }
   frame(true, false, true, true);
+  const replay = () => {
+    r.begin({}, {}, { l: [], fogR: [] });
+    r.draw({ small: false, useReplay: true, tex: {} }, { S: poses.length }, [1, 1, 1]);
+    r.end();
+  };
+  replay();
   X.shdOff = false;
   frame(true);
   X.shdOff = true;
   r.fast = null;
+  replay();
   frame(true);
-  assert.deepEqual(programs, ["fast", "full", "fast", "fast", "full", "full"]);
-  assert.deepEqual(frames, ["fast", "full", "full", "full"]);
+  assert.deepEqual(programs, ["fast", "full", "fast", "fast", "fast", "full", "full", "full"]);
+  assert.deepEqual(frames, ["fast", "full", "fast", "full", "full", "full"]);
   assert.deepEqual(poses, programs.map((p, i) => [p, i]));
 });
 
@@ -153,7 +160,7 @@ test("Kamera düzlemini kesen bölümler korunur, ardışık gruplar birleştiri
 test("En küçük model normal ve kaleci formalarında aynı kramponu ve eldiven erişimini korur", () => {
   for (const keeper of [false, true]) for (const hair of ["short", "curly", "bun", "long", "bob", "buzz", "spiky"]) {
     const opts = model(keeper, hair);
-    const far = athGeo(opts, true), tiny = athGeo(opts, true, true);
+    const far = athGeo(opts, "far"), tiny = athGeo(opts, "distant");
     assert.ok(tiny.ix.length < far.ix.length * 0.75);
     assert.ok(tiny.v.every(Number.isFinite));
     assert.ok(tiny.ix.every(i => Number.isInteger(i) && i >= 0 && i < tiny.n));
@@ -239,8 +246,8 @@ test("En düşük saha ayarında kamera yaklaşırken ağlar sabit kalır, tekra
 test("Kadraj dışında kalan kalça görünür eldiven veya kramponu gizlemez", () => {
   const vp = M.make(), V = M.make(), P = M.make();
   let clipped = 0, partial = 0;
-  for (const keeper of [false,true]) for (const tier of [0,1,2]) {
-    const mesh = athGeo(model(keeper,"bun"), tier>0, tier>1);
+  for (const keeper of [false,true]) for (const tier of ["near","replay","far","distant"]) {
+    const mesh = athGeo(model(keeper,"bun"), tier);
     const v = new Float32Array(mesh.v), bounds = skinBounds(v);
     const a = new Ath(1);
     a.ground = 0;
@@ -379,4 +386,70 @@ test("Maç kapatıldıktan sonra gelen WebGL geri yükleme olayı artık oyuncul
   cv.dispatchEvent(new Event("webglcontextrestored"));
   cv.dispatchEvent(new Event("webglcontextlost"));
   assert.equal(events, 1);
+});
+
+test("Tekrar modeli kramponu, bileği, kaleci erişimini ve forma dikişini korur", () => {
+  function vertices(geo,bone) {
+    const points = [];
+    for (let i=0; i<geo.v.length; i+=15) {
+      if (geo.v[i+12]===bone || geo.v[i+13]===bone) points.push(geo.v.slice(i,i+15));
+    }
+    return points;
+  }
+  for (const keeper of [false,true]) for (const style of ["buzz","long","bun","curly","spiky"]) {
+    const opts = model(keeper,style);
+    const near = athGeo(opts), replay = athGeo(opts,"replay");
+    assert.ok(replay.ix.length < near.ix.length * 0.72);
+    assert.ok(replay.v.every(Number.isFinite));
+    assert.ok(replay.ix.every(i=>Number.isInteger(i) && i>=0 && i<replay.n));
+    for (const foot of BN.ft) {
+      const boot = m => vertices(m,foot).filter(v=>v[12]===v[13]);
+      assert.deepEqual(boot(replay),boot(near));
+      assert.deepEqual(extent(replay,foot,1),extent(near,foot,1));
+    }
+    for (const hand of BN.hd) assert.equal(extent(replay,hand,1)[0],extent(near,hand,1)[0]);
+    const seam = m => vertices(m,BN.spi).filter(v => (v[10]===0 || v[10]===1) && v[11]<=0.5)
+      .map(v=>[...v.slice(0,3),...v.slice(10)]);
+    assert.ok(seam(near).length>12);
+    assert.deepEqual(seam(replay),seam(near));
+  }
+});
+
+test("Tekrar kamerası yaklaşınca tam modele geçer, çıkışta her tamponu bir kez bırakır", () => {
+  const r = Object.create(AthR.prototype), buffers = new Set();
+  r.X = { shdOff:true, gl:{
+    createBuffer(){const b={}; buffers.add(b); return b;},
+    bindBuffer(){}, bufferData(){}, isContextLost(){return false;},
+    deleteBuffer(b){assert.ok(buffers.delete(b));}
+  }};
+  const player = r.make(model(true),null), detailed = r.make(model(false,"short",1),null);
+  r.vp = new Float32Array(16);
+  r.vp[15] = 10;
+  const pose = {W:[new Float32Array(16)]};
+  const at = px => { r.playerPixels=px*10; return r.mesh(player,pose); };
+  const near = at(120);
+  r.compactReplay=true;
+  const replay = at(120);
+  assert.ok(replay.n<near.n);
+  for(let i=0;i<8;i++){
+    assert.equal(at(191),replay);
+    assert.equal(at(192),near);
+    assert.equal(at(168),near);
+    assert.equal(at(167),replay);
+  }
+  assert.equal(buffers.size,4);
+  assert.equal(at(70),player.far);
+  assert.equal(at(40),player.distant);
+  assert.equal(at(130),replay);
+  r.X.shdOff=false;
+  assert.equal(at(130),near);
+  r.X.shdOff=true;
+  r.mesh(detailed,pose);
+  assert.ok(detailed.near && !detailed.replay);
+  r.compactReplay=false;
+  assert.equal(at(130),near);
+  assert.equal(buffers.size,10);
+  r.free(player);
+  r.free(detailed);
+  assert.equal(buffers.size,0);
 });

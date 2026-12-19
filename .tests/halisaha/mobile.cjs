@@ -761,3 +761,44 @@ test("Gizli sekmede oyun adımı, vuruş ve çizim durur, dönüşte yalnız yen
   assert.ok(g.me.x > x && g.me.x - x < 0.2);
   assert.ok(!g.errLogged);
 });
+
+test("Gol sevincinde mücadeleye katılanların tekrar modelleri kare başına bir kez hazırlanır", () => {
+  const g=field(), calls=[];
+  g.q={lv:6};
+  g.pitchDensity={level:2};
+  g.athR={prepare(actor,key){calls.push(actor.i);actor[key]={};}};
+  for (const e of g.ents) { e.lowQ=true; e.mm={i:e.i}; }
+  g.rp={poses:g.ents.map(e=>({replayBackground:e.i===1}))};
+  g.prepareReplay();
+  assert.deepEqual(calls,[0]);
+  g.rpOn=true;
+  g.prepareReplay();
+  g.rpOn=false;
+  g.q.lv=5;
+  g.prepareReplay();
+  g.q.lv=6;
+  g.pitchDensity.level=1;
+  g.prepareReplay();
+  assert.deepEqual(calls,[0]);
+  g.pitchDensity.level=2;
+  g.prepareReplay();
+  g.prepareReplay();
+  g.rp=null;
+  g.prepareReplay();
+  assert.deepEqual(calls,[0,2]);
+});
+
+test("Tekrarda düşük piksel yoğunluğunda gerçek tampon boyutuna göre karar verilir", () => {
+  const g=field();
+  g.q={lv:6};
+  g.pitchDensity={level:0};
+  g.el.cv={};
+  for (const [vw,width,compact] of [[844,464,true],[667,367,true],[844,608,true],[844,609,false],[844,760,false],[844,0,false]]) {
+    g.vw=vw;
+    g.el.cv.width=width;
+    assert.equal(g.compactReplay(),compact);
+  }
+  g.el.cv.width=464;
+  g.q.lv=5;
+  assert.equal(g.compactReplay(),false);
+});

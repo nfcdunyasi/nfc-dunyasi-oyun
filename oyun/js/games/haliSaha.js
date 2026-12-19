@@ -2275,10 +2275,13 @@ function frontZ(G, S) {
   };
 }
 // o: { skin, hairS, hairC, kit: { hex, trim, short, shortT, sock, sockT }, keeper, glove, boot: [ana, şerit], q, casual }
-function athGeo(o, far = false, distant = false) {
+function athGeo(o, detail = 'near') {
+  const replay = detail === 'replay', distant = detail === 'distant', far = distant || detail === 'far';
   const mb = new SkinMB();
-  const q = o.q || 1, ST = distant ? 8 : far ? 12 : q >= 1 ? 32 : 24, SL = far ? 8 : q >= 1 ? 16 : 12;
-  const limbSides = distant ? 6 : SL;
+  const q = o.q || 1, ST = distant ? 8 : far ? 12 : replay ? 16 : q >= 1 ? 32 : 24, SL = far ? 8 : q >= 1 ? 16 : 12;
+  // Küçük tekrar görüntüsünde tüm eklem halkalarını ve kramponu koru.
+  // Yalnız kesit çevresindeki örnekleri seyrekleştir.
+  const limbSides = distant ? 6 : replay ? 8 : SL;
   // Uzakta yalnız silueti, eklem ağırlıklarını ve renk sınırlarını belirleyen halkalar.
   // Gövdenin UV dikişi, kramponun tabanı ve eldivenin ucu her ölçekte aynı yerde.
   const profile = (rings, indices) => far ? indices.map(i => rings[i]) : rings;
@@ -2303,7 +2306,7 @@ function athGeo(o, far = false, distant = false) {
   // şort gövdesi (kalça)
   const SHR = [[1.06, 0.134, 0.087, 0.09, 0.95, 0], [1.02, 0.145, 0.094, 0.1, 0.95, -0.002], [0.97, 0.157, 0.1, 0.11, 0.92, -0.004], [0.925, 0.152, 0.088, 0.104, 0.92, -0.006],
     [0.9, 0.11, 0.062, 0.075, 0.95, -0.006], [0.89, 0.05, 0.028, 0.034, 1, -0.006], [0.888, 0, 0, 0, 1, -0.006]].map(([y, ax, af, ab, e, cz]) => ({ y, cx: 0, cz, ax, af, ab, e }));
-  const sh = loftY(profile(SHR, [0, 2, 3, 4, 6]), far ? 8 : 24, (i, k, p, r) => ({ c: Math.abs(p[0]) > r.ax * 0.95 && r.y < 1.05 && r.y > 0.84 ? SHT : SH, uv: UVW, b: r.y > 0.95 ? [BN.pel, BN.spi, sst(0.95, 1.09, r.y)] : b1(BN.pel) }));
+  const sh = loftY(profile(SHR, [0, 2, 3, 4, 6]), far ? 8 : replay ? 16 : 24, (i, k, p, r) => ({ c: Math.abs(p[0]) > r.ax * 0.95 && r.y < 1.05 && r.y > 0.84 ? SHT : SH, uv: UVW, b: r.y > 0.95 ? [BN.pel, BN.spi, sst(0.95, 1.09, r.y)] : b1(BN.pel) }));
   mb.grid(sh.G, sh.cen);
   // bacaklar: şort paçası (şeritli), ten, diz, tozluk (üst bant), tekmelik çıkıntısı, bilek
   const LEG = [[0.99, 0.078, 1, 1.05, -0.006, 'S'], [0.95, 0.096, 1, 1.05, -0.006, 'S'], [0.88, 0.108, 1, 1.03, -0.005, 'S'], [0.8, 0.111, 1, 1.01, -0.003, 'S'], [0.738, 0.113, 1, 1, -0.002, 'S'],
@@ -2358,9 +2361,9 @@ function athGeo(o, far = false, distant = false) {
       [0.785, 0.018, 0.04, 0.033, -0.009], [0.76, 0.015, 0.033, 0.027, -0.013], [0.744, 0.009, 0.018, 0.015, -0.016], [0.738, 0, 0, 0, -0.017]];
     const hc = keeper ? GL : K;
     const hr = HAND.map(([y, ax, af, ab, dx]) => ({ y: 0.912 - (0.912 - y) * gs, cx: s * (0.185 + dx * gs), cz: -0.012, ax: ax * gs, af: af * gs, ab: ab * gs, e: 0.9 }));
-    const hn = loftY(profile(hr, [0, 1, 3, 5, 7]), far ? 6 : 12, (i, k, p, r) => ({ c: keeper && i <= 1 ? GLT : hc, uv: UVW, b: i === 0 ? [BN.fa[j], BN.hd[j], 0.6] : b1(BN.hd[j]) }));
+    const hn = loftY(profile(hr, [0, 1, 3, 5, 7]), far ? 6 : replay ? 8 : 12, (i, k, p, r) => ({ c: keeper && i <= 1 ? GLT : hc, uv: UVW, b: i === 0 ? [BN.fa[j], BN.hd[j], 0.6] : b1(BN.hd[j]) }));
     mb.grid(hn.G, hn.cen);
-    if (!far) ellip(mb, [s * (0.185 - 0.007 * gs), 0.868 - 0.01 * (gs - 1), -0.012 + 0.03 * gs], [0.011 * gs, 0.027 * gs, 0.012 * gs], [0, -0.5, s * 0.3], hc, b1(BN.hd[j]), 8, 6);
+    if (!far) ellip(mb, [s * (0.185 - 0.007 * gs), 0.868 - 0.01 * (gs - 1), -0.012 + 0.03 * gs], [0.011 * gs, 0.027 * gs, 0.012 * gs], [0, -0.5, s * 0.3], hc, b1(BN.hd[j]), 8, replay ? 4 : 6);
   }
   // boyun: biraz kalın, arkası enseye doğru dolgun
   const NECK = [[1.455, 0.063, -0.021], [1.49, 0.061, -0.02], [1.53, 0.0585, -0.017], [1.57, 0.057, -0.013], [1.605, 0.056, -0.009], [1.632, 0.052, -0.005]]
@@ -2368,7 +2371,7 @@ function athGeo(o, far = false, distant = false) {
   const nk = loftY(profile(NECK, [0, 2, 5]), limbSides, (i, k, p, r) => ({ c: K, uv: UVW, b: [BN.che, BN.head, sst(1.49, 1.6, r.y)] }));
   mb.grid(nk.G, nk.cen);
   // baş: profil tablosu sık halkalara yeniden örneklenir, yüz hatları yer değiştirmeyle yontulur (çene, elmacık, kaş, dudak)
-  const HST = distant ? 8 : far ? 12 : q >= 1 ? 48 : 32;
+  const HST = distant ? 8 : far ? 12 : replay ? 16 : q >= 1 ? 48 : 32;
   const HR = headRings(distant ? 7 : far ? 9 : q >= 1 ? 30 : 17);
   const hd = loftY(HR, HST, () => ({ c: K, uv: UVW, b: b1(BN.head) }));
   sculptHead(hd.G, hd.cen, HST);
@@ -2382,13 +2385,14 @@ function athGeo(o, far = false, distant = false) {
   });
   if (!far) {
     // kulaklar
-    for (let j = 0; j < 2; j++) { const s = j ? 1 : -1; ellip(mb, [s * 0.0785, 1.662, -0.008], [0.012, 0.03, 0.019], [s * -0.22, 0.18, 0], K2, b1(BN.head), 10, 7); }
+    for (let j = 0; j < 2; j++) { const s = j ? 1 : -1; ellip(mb, [s * 0.0785, 1.662, -0.008], [0.012, 0.03, 0.019], [s * -0.22, 0.18, 0], K2, b1(BN.head), replay ? 6 : 10, replay ? 4 : 7); }
     // burun: ayrı loft (köprü → uç → kanatlar), yüzün önüne gömülü; alt yüzü (burun delikleri) koyu
     const fz = frontZ(hd.G, HST);
     const NOSE = [[1.702, 0.0055, 0.0015], [1.688, 0.006, 0.0045], [1.668, 0.0068, 0.008], [1.65, 0.0082, 0.0113], [1.637, 0.0104, 0.0138], [1.6275, 0.0138, 0.0132], [1.62, 0.0134, 0.0096], [1.6155, 0.0082, 0.004], [1.6135, 0, 0]]
       .map(([y, ax, af]) => ({ y, cx: 0, cz: fz(y) - 0.0035, ax, af: af + 0.0035, ab: 0.006, e: 1.08 }));
     const KN = rgba(mixh(o.skin, '#3a1a10', 0.42), -2.04);
-    const ns = loftY(NOSE, 16, (i, k) => { const th = Math.PI - (TAU * k) / 16, cu = Math.abs(Math.cos(th)), su = Math.sin(th); return { c: i >= 7 && su > 0 && cu > 0.2 && cu < 0.85 ? KN : i <= 1 ? K : KTIP, uv: UVW, b: b1(BN.head) }; });
+    const sides = replay ? 8 : 16;
+    const ns = loftY(NOSE, sides, (i, k) => { const th = Math.PI - (TAU * k) / sides, cu = Math.abs(Math.cos(th)), su = Math.sin(th); return { c: i >= 7 && su > 0 && cu > 0.2 && cu < 0.85 ? KN : i <= 1 ? K : KTIP, uv: UVW, b: b1(BN.head) }; });
     mb.grid(ns.G, ns.cen);
   }
   // saç: baş yüzeyinin dışa kaydırılmış kabuğu; saç çizgisinde derinin altına dalar (temiz sınır). Doku: tel tel (saç bölgesi)
@@ -2710,7 +2714,7 @@ class AthR {
   }
   make(model, cv) {
     // Forma dokusu ve iskelet ortak. Her ayrıntı düzeyini ilk ihtiyaçta bir kez yükle.
-    return { model, tex: cv ? makeTexture(this.X, cv) : null, near: null, far: null, distant: null, small: false, tiny: false };
+    return { model, tex: cv ? makeTexture(this.X, cv) : null, near: null, replay: null, far: null, distant: null, small: false, tiny: false };
   }
   mesh(actor, a) {
     const p = a.W[0], m = this.vp;
@@ -2728,12 +2732,16 @@ class AthR {
     const mediumAt = field ? (actor.tiny ? 68 : 58) : (actor.tiny ? 54 : 44);
     actor.small = depth <= 0 || this.playerPixels < depth * fullAt;
     actor.tiny = actor.small && low && depth > 0 && this.playerPixels < depth * mediumAt;
-    const key = actor.tiny ? 'distant' : actor.small ? 'far' : 'near';
+    // Kameraya çok yaklaşan oyuncuda tam ayrıntı kullan. Sınırda kamera
+    // gidip gelirken ağlar arasında sürekli geçiş yapma.
+    actor.useReplay = low && this.compactReplay && !actor.small &&
+      this.playerPixels < depth * (actor.useReplay ? 192 : 168);
+    const key = actor.tiny ? 'distant' : actor.small ? 'far' : actor.useReplay ? 'replay' : 'near';
     return this.prepare(actor, key);
   }
   prepare(actor, key) {
     if (actor[key]) return actor[key];
-    const geo = athGeo(actor.model, key !== 'near', key === 'distant');
+    const geo = athGeo(actor.model, key);
     const gl = this.X.gl;
     const vertices = new Float32Array(geo.v);
     const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
@@ -2746,7 +2754,7 @@ class AthR {
     if (!m) return;
     const gl = this.X.gl;
     if (gl.isContextLost()) return;
-    for (const mesh of [m.near, m.far, m.distant]) {
+    for (const mesh of [m.near, m.replay, m.far, m.distant]) {
       if (!mesh) continue;
       if (mesh.colorLayout) this.vao.deleteVertexArrayOES(mesh.colorLayout);
       if (mesh.shadowLayout) this.vao.deleteVertexArrayOES(mesh.shadowLayout);
@@ -2823,7 +2831,7 @@ class AthR {
   draw(actor, a, tint) {
     const m = this.mesh(actor, a);
     if (m.bounds && !skinInFrame(a, this.vp, m.bounds)) return;
-    const program = actor.small && this.X.shdOff && this.fast ? this.fast : this.P;
+    const program = (actor.small || actor.useReplay) && this.X.shdOff && this.fast ? this.fast : this.P;
     this.use(program);
     const gl = this.X.gl, u = program.u;
     gl.bindTexture(gl.TEXTURE_2D, actor.tex || this.white());
@@ -3583,7 +3591,10 @@ class PitchDensity {
     // Ortalama iyi görünse de 60 Hz'de üç yenileme süren kareleri yakala.
     // 30 FPS sınırındaki 33,3 / 33,4 ms farkı kaliteyi düşürmesin.
     const uneven = this.drops >= 3 && this.drops * 20 >= this.frames;
-    this.slow = mean > 37.5 || uneven ? this.slow + 1 : 0;
+    // Kamera kale önüne geldikçe ara boyut sonradan da ağırlaşabilir.
+    // Hem uzun aralıklar sıklaşmış hem de bütçe aşılmış olmalı.
+    const midBusy = this.midStep && this.nearLimit * 4 > this.frames && this.overBudget * 20 > this.frames;
+    this.slow = mean > 37.5 || uneven || midBusy ? this.slow + 1 : 0;
     // Yalnız ortalamaya bakıldığında kare süreleri 16,7 ve 33,4 ms arasında
     // gidip gelirken de daha ağır çizime geçebiliyor. Bütçe aşımı tek başına
     // kaliteyi düşürmez, yalnızca çözünürlüğün erken yükselmesini önler.
@@ -3601,7 +3612,7 @@ class PitchDensity {
     const saturated = (this.level < 2 || this.midStep) && mean > 25 && this.nearLimit * 2 > this.frames;
     // Geri döndüğümüz ara boyutta da dört kareden biri iki yenileme
     // sürüyor ve zaman bütçesi aşılıyorsa ikinci kez aynı boyutu seçme.
-    const stillBusy = this.midStep && this.waitForStable && !headroom && this.nearLimit * 4 > this.frames;
+    const stillBusy = this.waitForStable && midBusy;
     const rollback = this.riseChecks > 0 && (uneven || saturated || stillBusy);
     this.riseChecks = headroom ? 0 : Math.max(0, this.riseChecks - 1);
     const quickRise = !busy && mean <= 20 && this.drops === 0 && !this.waitForStable;
@@ -6506,6 +6517,21 @@ Object.assign(Game.prototype, {
     }
   },
 
+  // Düşük piksel yoğunluğunda tampon zaten küçük olabilir. Otomatik
+  // kademe yükselse de çizim genişliği değişmediyse yakın çekimi ağırlaştırma.
+  compactReplay() {
+    return this.q?.lv === 6 && (this.pitchDensity?.level >= 2 ||
+      (this.vw > 0 && this.el.cv?.width > 0 && this.el.cv.width <= Math.round(this.vw * 0.72)));
+  },
+  // Gol sevinci sırasında mücadeleye katılanların tekrar modelini
+  // kare başına bir kez hazırla. Erken geçilen klipler iş bırakmaz.
+  prepareReplay() {
+    const poses = this.rp?.poses;
+    if (!poses || this.rpOn || !this.compactReplay()) return;
+    const next = this.ents.find(e => e.lowQ && e.mm && !e.mm.replay && poses[e.i]?.replayBackground === false);
+    if (next) this.athR.prepare(next.mm, 'replay');
+  },
+
   /* ---------- karakter pozları ---------- */
   stepAvs(dt) {
     const v = this.view;
@@ -6783,7 +6809,7 @@ Object.assign(Game.prototype, {
       // Kaleciler, golcü ve klibin herhangi bir anında topa üç metre
       // yaklaşanlar yakın çekim eşiklerini korur. Ayrımı bir kere yap,
       // kamera hareket ederken mücadeleye giren oyuncunun yüzü değişmesin.
-      const compact = this.q?.lv === 6 && this.pitchDensity?.level >= 2;
+      const compact = this.compactReplay();
       rp.poses = this.ents.map((e, i) => {
         const pose = new Ath(i + 1), o = i * 44;
         pose.replayBackground = compact && !e.kp && i !== v.cel?.i && !F.some(({ E, b }) =>
@@ -7172,6 +7198,7 @@ Object.assign(Game.prototype, {
     const seed = 7 + (((v.startAt || 0) / 1000) | 0) % 97;
     if (!this.W) this.buildWorld(seed);
     if (this.res.img && this.adsImg !== this.res.img) this.makeAds();
+    if (this.rp && !replay) this.prepareReplay();
     const gl = X.gl, W = this.W;
     // Yalnız 3B sahnenin maliyetini düşür. Arayüz ve dokunma alanları CSS pikselinde kalır.
     // Lobi ve sonuç kartlarının örttüğü sahneye gölge ve son işlem çizme.
@@ -7193,6 +7220,7 @@ Object.assign(Game.prototype, {
     // Renk ve gölge geçişinde aynı kamerayı ve gerçek çizim çözünürlüğünü kullan.
     this.athR.vp = mt.VP;
     this.athR.playerPixels = 1.8 * Hp * mt.P[5] * 0.5;
+    this.athR.compactReplay = !!replay && this.compactReplay();
     this.athR.fieldView = this.q?.lv === 6 && v.phase === 'play' && !this.rpOn &&
       v.sub !== 'pen' && v.sub !== 'goal' && !(c.pk > 0.02 || c.ce > 0.02) &&
       Math.hypot(c.ex - c.lx, c.ey - c.ly, c.ez - c.lz) >= 10;
