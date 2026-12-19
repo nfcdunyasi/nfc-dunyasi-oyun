@@ -80,7 +80,7 @@ def play(browser,data,version,preview):
         assert page.locator('[data-level="1"].on, [data-hand="2"].on').count()==2
         assert page.evaluate("""id=>{
           const {G:g,KY}=game._dbg(), bazaar=id==='carsi', L=g.world.L;
-          return g.course.id===id && g.track.seed===view.seed && view.seed===(bazaar?608:124)
+          return g.course.id===id && g.cuts.gates.length===2 && g.cuts===routes.shortcuts(g.track) && g.track.seed===view.seed && view.seed===(bazaar?608:124)
             && JSON.stringify(g.track)===JSON.stringify(KY.track(view.seed))
             && g.rainOn && !g.started && g.me.d===0 && bots.every(d=>d.r.t===0)
             && g.recordKey==='kuryeYarisi:personal:v1'+(bazaar?':carsi':'')

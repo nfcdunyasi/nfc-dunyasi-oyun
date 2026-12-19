@@ -288,3 +288,10 @@
   #ky.ky-courier .ky-delivery strong { font-size: 19px; }
   #ky.ky-courier .ky-delivery span { font-size: 13px; }
 }
+
+#ky.ky-courier .tip.ky-cut {
+  background: #42ffda;
+  color: #062b36;
+  border-color: #062b36;
+  font-size: clamp(13px, 3.7vw, 17px);
+}

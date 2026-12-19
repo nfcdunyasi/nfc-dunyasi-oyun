@@ -165,12 +165,32 @@ export function passingLane(KY,r,track,traffic) {
   return r.lane;
 }
 
-export function practiceTeam(KY) {
+export function practiceTeam(KY,routes=null) {
   // Toplayıcının daha sık kazandığı turboyu karar aralığıyla dengele.
   const profiles = [[.10,.33], [.32,.49], [.78,.795]];
   const traffic = [];
-  const bots = courierBots({...KY, bot(r,track,memory,focus,random) {
+  const acrobats = new WeakSet();
+  const bots = courierBots({...KY, step(r,track,dt,input) {
+    const before=r.d;
+    KY.step(r,track,dt,input);
+    routes?.shortcuts(track).advance(r,before);
+  }, bot(r,track,memory,focus,random) {
     const choice=KY.bot(r,track,memory,focus,random);
+    // Akrobat gördüğü kestirmeye yalnız bir şerit uzaktaysa yaklaşır.
+    // Girişe geç kaldıysa zorlamaz. Zıplama ve şerit değişimi normal girdi.
+    if (routes && acrobats.has(r) && !r.air && !r.stun && r.v>=15) {
+      const cuts=routes.shortcuts(track), gate=cuts.gates[cuts.status(r).index];
+      if (gate && memory.blind[gate.id]===false && Math.abs(r.lane-gate.lane)<=1) {
+        const eta=(gate.z-r.d)/r.v;
+        if (eta>.55 && eta<1.25 && !traffic.some(p=>p.source!==r && !p.done &&
+            p.lane===gate.lane && Math.abs(p.d-r.d)<5)) {
+          return {l:+(gate.lane<r.lane),r:+(gate.lane>r.lane),j:0};
+        }
+        if (gate.lane===r.lane && eta>.18 && eta<=.55) {
+          return {l:0,r:0,j:+(eta<=.45)};
+        }
+      }
+    }
     if (!traffic.length || choice.l || choice.r || choice.j || r.t<memory.passUntil) return choice;
     const lane=passingLane(KY,r,track,traffic);
     if (lane!==r.lane) {
@@ -192,8 +212,11 @@ export function practiceTeam(KY) {
   return {
     start(seed, racers, level) {
       const base = profiles[level] || profiles[1];
-      return racers.slice(1,3).map((p,i) =>
-        bots.create(seed, i+1, base[i]+offsets[i], p.l, p.d));
+      return racers.slice(1,3).map((p,i) => {
+        const driver=bots.create(seed,i+1,base[i]+offsets[i],p.l,p.d);
+        if (routes && driver.style==='acrobat') acrobats.add(driver.r);
+        return driver;
+      });
     },
     advance(drivers,track,elapsed,maxSteps=900,player=null) {
       for (let i=0;i<maxSteps;i++) {

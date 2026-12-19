@@ -5388,7 +5388,7 @@ class Game {
     this.hand = handLoad();
     w.classList.add('ky-courier', 'hand-' + this.hand);
     // Sadece Kurye'nin stil önbelleğini bu sürümle eşleştir.
-    w.dataset.kyVersion = '42';
+    w.dataset.kyVersion = '43';
     const arrow = (angle) => `<svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32" fill="currentColor">
       <path transform="rotate(${angle} 16 16)" d="M14 3a3 3 0 0 1 4 0l11 11a3 3 0 0 1-4 4l-6-6v15a3 3 0 0 1-6 0V12l-6 6a3 3 0 0 1-4-4Z"/>
     </svg>`;
@@ -5913,6 +5913,7 @@ class Game {
     this.seed = v.seed;
     this.tod = v.tod || 0;
     this.makeWorld(v.seed, this.tod);
+    this.cuts = this.course ? this.ctx.practiceRoutes.shortcuts(this.track) : null;
     try { this.snd.amb(this.rainOn ? 'city+rain' : 'city', this.rainOn ? 0.85 : 0.7); } catch { /* yok say */ }
     const mine0 = v.racers?.find((x) => x.id === this.ctx.me);
     this.me = v.racing ? KY.runner(mine0?.l ?? 1, Math.min(0, mine0?.d ?? 0)) : null;
@@ -6267,7 +6268,9 @@ class Game {
       recap = `<div class="ky-fastest"><strong>En hızlı teslimat</strong><bdi>${name(v.best)}</bdi>
         <span>${time(v.best.t)} · ${v.best.round}. yarış</span></div>`;
     } else if (!final && mine) {
+      const saved = this.me && this.cuts?.status(this.me).metres;
       recap = `<div class="ky-receipt"><span><b>${mine.it}</b> ürün</span><span><b>${mine.h}</b> çarpma</span>
+        ${saved ? `<span>Kestirme · <b>${saved} m</b></span>` : ''}
         ${mine.t!=null && this.combo?.best>=2 ? `<span class="ky-best">En uzun kombo · ${this.combo.best} ürün</span>` : ''}
       </div>`;
     }
@@ -6333,7 +6336,7 @@ class Game {
           <div class="tt">Kurye Yarışı${v.racing && this.personal.ms ?
             `<span class="ky-target">Rekor ${this.recordTime()}</span>` : ''}</div>
           <div class="sub">Yarış ${v.round}/${v.rounds} · ${weather} · ${lineup}</div>
-          <div class="ky-goal">${this.course && first ? 'Seçtiğin yol üç yarış için geçerli.' :
+          <div class="ky-goal">${this.course && first ? 'Turkuaz oklarda zıpla, 5 m kazan!' :
             (this.brand.slug === 'nfc' ? 'Siparişi' : esc(this.brand.name) + ' siparişini')+' ilk teslim eden kazanır!'}</div>
           ${first && v.racing ? `<div class="how">
             <div><span class="k" aria-hidden="true"><svg width="28" height="18" viewBox="0 0 28 18" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3 2 9l6 6m12-12 6 6-6 6M2 9h24"/></svg></span><span><b>Şerit değiştir</b><small>Sağa veya sola kaydır ya da dokun.</small></span></div>
@@ -6418,7 +6421,9 @@ class Game {
     let n = 0;
     while (this.simT + H <= el && n < 150) {
       const prevTurbo = r.turbo, prevX = r.x, prevVy = r.vy, prevV = r.v;
+      const before = r.d;
       KY.step(r, this.track, H, this.inp);
+      this.cuts?.advance(r,before);
       this.ctx?.practiceStep?.(this.track,r);
       this.spin = Math.max(0,(this.spin || 0) - H*1.1);
       this.stepBikePose(r, prevX, H, prevV);
@@ -6475,6 +6480,24 @@ class Game {
     return '';
   }
 
+  shortcutHint(r,action) {
+    if (!this.cuts || r.done || r.stun>0) return '';
+    const s=this.cuts.status(r), gate=this.cuts.gates[s.index];
+    if (r.t<s.until && !action) return this.cuts.saved+' m kazandın!';
+    if (!gate || (action && action!=='j')) return '';
+    const gap=gate.z-r.d, speed=Math.max(1,r.v);
+    if (gap>Math.min(32,speed*1.45) || gap< -8) return '';
+    if (r.lane!==gate.lane || Math.abs(r.x-gate.x)>=.55) {
+      if (action || r.air || gap<speed*(.54+.22*Math.abs(gate.lane-r.lane))) return '';
+      return gate.lane===0 ? '◀ Sol kestirme' : 'Sağ kestirme ▶';
+    }
+    if (gap<=3) return s.entered ? 'Şeridi koru' : '';
+    if (r.air) return 'Şeridi koru';
+    const front=gate.l+.85;
+    if ((gap-front)/speed<.16) return '';
+    return (gap+front)/speed<=.5 ? 'j' : 'Kestirme · Hazır ol';
+  }
+
   // Yarış içi anlık olaylar: kilometre taşları, yakın geçişler, yeni başlayan ipuçları
   milestones() {
     const r = this.me;
@@ -6495,13 +6518,16 @@ class Game {
     }
     // ipuçları: ilk yarışın ilk yarım dakikası
     const action = v.round === 1 && this.simT < 32 ? this.trafficHint(r) : '';
-    const hint = action[0];
-    const tip = action === 'll' ? '◀◀ İKİ ŞERİT SOLA' : action === 'rr' ? 'İKİ ŞERİT SAĞA ▶▶' :
-      hint === 'l' ? '◀ SOLA GEÇ' : hint === 'r' ? 'SAĞA GEÇ ▶' : hint === 'j' ? '⤒ ZIPLA!' : '';
+    const shortcut = this.shortcutHint(r,action);
+    const hint = shortcut || action[0];
+    const tip = shortcut==='j' ? '↑ ZIPLA · '+this.cuts.saved+' m' :
+      shortcut || (action === 'll' ? '◀◀ İKİ ŞERİT SOLA' : action === 'rr' ? 'İKİ ŞERİT SAĞA ▶▶' :
+      hint === 'l' ? '◀ SOLA GEÇ' : hint === 'r' ? 'SAĞA GEÇ ▶' : hint === 'j' ? '⤒ ZIPLA!' : '');
     if (tip !== this.tipText) {
       this.tipText = tip;
       this.el.toastk.style.visibility = tip ? 'hidden' : '';
       this.el.tip.textContent = tip;
+      this.el.tip.classList.toggle('ky-cut', !!shortcut);
       this.el.tip.classList.toggle('on', !!tip);
       this.el.bl.classList.toggle('glow', hint === 'l');
       this.el.br.classList.toggle('glow', hint === 'r');
@@ -8214,6 +8240,31 @@ class Game {
 
   // Tek tampon, her 50 m için bir başlangıç konumu. Taşların arasındaki
   // derzler, ızgaralar, yol boyası ve yağmur yansımaları kendi yerinde kalır.
+  // Aynı şerit kenarları ve yön okları iki çizim kipinde de metreyle tanımlı.
+  shortcutPaint(from,to,quad) {
+    for (const {z,x} of this.cuts.gates) {
+      if (z+8<from || z-16>=to) continue;
+      const ink='#062b36', mint='#42ffda';
+      for (let d=z-15;d<z+8;d+=2) {
+        if (d<from || d>=to) continue;
+        for (const side of [-1,1]) {
+          const edge=x+side*.94;
+          quad(edge-.10,edge+.10,d,d,1.37,ink);
+          quad(edge-.06,edge+.06,d+.1,d+.1,1.17,mint);
+        }
+      }
+      for (const dist of [-12,-9,-6,4]) {
+        const d=z+dist;
+        if (d<from || d>=to) continue;
+        for (const [left,right] of [[-.75,0],[0,.75]]) {
+          const a=d+(left ? 0 : 1), b=d+(right ? 0 : 1);
+          quad(x+left,x+right,a,b,1.15,ink);
+          quad(x+left,x+right,a+.19,b+.19,.77,dist>0 ? '#ffda56' : mint);
+        }
+      }
+    }
+  }
+
   buildStreet(mb, world) {
     const profile = this.asphaltProfile().map(([x, color]) => [x, C(color)]);
     const up = [0, 1, 0], offsets = [];
@@ -8260,6 +8311,12 @@ class Game {
         start = Math.max(start, c + 7.2);
       }
       walk(start, b);
+      if (this.cuts) this.shortcutPaint(a,b,(x,x2,d,e,len,color)=>{
+        const shadow=color==='#062b36', y=shadow ? .023 : .029;
+        const c=C(color,shadow ? 0 : 1);
+        mb.quadN([x,y,-d],[x2,y,-e],[x2,y,-e-len],[x,y,-d-len],
+          up,up,up,up,c,c,c,c);
+      });
     }
     offsets.push(mb.d.length / STRIDE.lit);
     return offsets;
@@ -10968,6 +11025,11 @@ class Game {
     this.drawLandmarks2d(w,h,rw,py+base*ppm,ppm);
     this.drawNight2d(w,h,rw,py+base*ppm,ppm);
     this.drawRain2d(w,h,rw,py+base*ppm,ppm);
+    if (this.cuts) this.shortcutPaint(base-(h-py)/ppm-3,base+py/ppm,(x,x2,d,e,len,color)=>{
+      g.fillStyle=color;
+      g.beginPath(); g.moveTo(X2(x),Y(d)); g.lineTo(X2(x2),Y(e));
+      g.lineTo(X2(x2),Y(e+len)); g.lineTo(X2(x),Y(d+len)); g.fill();
+    });
     this.drawSidewalk2d(w, h, rw, py + base * ppm, ppm);
     this.drawGulls2d(w,h,rw,py+base*ppm,ppm);
     this.drawDelivery2d(w,h,rw,Y(KY.LEN),ppm);
