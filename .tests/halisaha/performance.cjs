@@ -743,3 +743,60 @@ test("Antrenmanda yük azalınca görüntü toparlanır, ölçüm maç istatisti
   assert.equal(q.frames, 0);
   assert.equal(g.perf.count, 0);
 });
+
+test("760 pikselde ilk ölçüm sınırdaysa ikinci ölçümdeki yavaşlama son akıcı ara boyuta döner", () => {
+  const { q, width, feed, recover } = measuredPitch();
+  const play = groups => { for (const [n, ms] of groups) feed(n, ms); };
+  recover();
+  assert.equal(width(),675);
+  // Yağmurlu 5'e 5 kaydındaki 707–908. aralıkların dağılımı.
+  play([[45,16.7],[30,16.6],[2,16.8],[4,33.3],[3,33.4]]);
+  assert.equal(width(),760);
+  play([[19,16.7],[12,16.6],[2,16.8],[17,33.3],[9,33.4],[1,33.2],[1,50]]);
+  assert.equal(width(),760);
+  assert.equal(q.frames,0);
+  play([[14,16.7],[9,16.6],[1,33.2],[19,33.3],[14,33.4]]);
+  assert.equal(width(),675);
+  assert.equal(q.waitForStable,true);
+  feed(168,18);
+  assert.equal(width(),675);
+  feed(82,18); feed(1,33.3);
+  assert.equal(width(),760);
+});
+
+test("Ara boyutun geri dönüş hakkı kesintide ve iki ölçümden sonra sona erer", () => {
+  for (const reason of ["pause", "recovered", "expired", "floor"]) {
+    const { q, width, feed, recover } = measuredPitch();
+    recover();
+    feed(84,18);
+    assert.equal(width(),760);
+    const borderline = () => { feed(45,16.7); feed(23,33.4); };
+    borderline();
+    if (reason === "pause") q.step(16,false,true);
+    if (reason === "recovered") feed(64,23.5);
+    if (reason === "expired") borderline();
+    if (reason === "floor") q.fit(1.1,640,280);
+    feed(54,28);
+    assert.equal(width(),reason === "floor" ? 608 : 760);
+  }
+});
+
+test("675 piksele geri dönüşte yük sürerse 608'e iner, tek bir takılmada ayrıntıyı korur", () => {
+  for (const heavy of [false,true]) {
+    const { width, feed, recover } = measuredPitch();
+    recover();
+    feed(84,18);
+    assert.equal(width(),760);
+    feed(54,28);
+    assert.equal(width(),675);
+    if (heavy) {
+      // 71 aralığın 20'si iki yenileme sürüyor, 8'i bütçeyi aşıyor.
+      feed(51,16.7); feed(12,33.3); feed(8,33.4);
+    } else {
+      feed(1,50); feed(87,16.7);
+    }
+    assert.equal(width(),heavy ? 608 : 675);
+    feed(168,18);
+    assert.equal(width(),heavy ? 608 : 760);
+  }
+});

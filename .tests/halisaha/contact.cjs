@@ -250,3 +250,36 @@ test("Kısa kayıtta geç katılma, eksik vuruş veya ara boşluk varsa tekrar a
     assert.deepEqual(sounds,[]);
   }
 });
+
+test("Dar tamponda tekrar boyunca golcü, kaleci ve topa yaklaşan oyuncuyu koru", () => {
+  const goal = performance.now() - 1000;
+  const g = Object.assign(Object.create(Game.prototype), {
+    ents: Array.from({length:5}, (_,i) => ({ i, kp:i === 1, rx:0, av:new Ath(i+1) })),
+    cam:{side:1}, ball:{x:4,y:HS.BR,z:2,R:[1,0,0,0,1,0,0,0,1]}, netHits:[],
+    view:{phase:"play",sub:"live",cel:{i:0}}, el:{progress:{style:{}}},
+    snd:{fx(){}}, q:{lv:6}, pitchDensity:{level:2}
+  });
+  for (let j=0; j<8; j++) {
+    for (const e of g.ents) {
+      e.av.x = 4;
+      e.av.z = e.i === 2 && j === 6 ? 5 : 6;
+    }
+    g.recFrame();
+    g.rec.at(-1).t = goal + (j-5)*200;
+    // Görünmeyen eski bir poz, uzaktaki futbolcuyu mücadeleye dahil etmesin.
+    const E = g.rec.at(-1).E;
+    E[4*44+1] = 2;
+    E[4*44+43] = 0;
+  }
+  const frames = g.rec;
+  g.view.sub = "goal";
+  for (const [lv,level,compact] of [[6,2,true],[6,1,false],[5,2,false]]) {
+    g.rec = frames;
+    g.q.lv = lv;
+    g.pitchDensity.level = level;
+    g.rp = {g:goal,at:performance.now()-200,k:0};
+    assert.equal(g.stepReplay(),true);
+    assert.deepEqual(g.rp.poses.map(a=>a.replayBackground),[false,false,false,compact,compact]);
+    assert.ok(g.ents.every(e=>e.av.replayBackground === undefined));
+  }
+});

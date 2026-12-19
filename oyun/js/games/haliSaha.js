@@ -2719,7 +2719,7 @@ class AthR {
     // kalan yüzleri yakın çekim ağıyla çizme. İki yönde ayrı eşikler
     // kullanarak kamera sınırda gezinirken modelin titremesini önle.
     const low = actor.model.q < 1 && this.X.shdOff;
-    const field = low && this.fieldView;
+    const field = low && (this.fieldView || a.replayBackground === true);
     if (actor.field !== field) {
       actor.field = field;
       actor.small = actor.tiny = false;
@@ -3487,7 +3487,8 @@ class PitchDensity {
     this.level = 0;
     this.goalFrames = this.goalDrops = 0;
     this.goalSlow = false;
-    this.justRaised = this.waitForStable = this.wasBusy = false;
+    this.riseChecks = 0;
+    this.fromMid = this.waitForStable = this.wasBusy = false;
     this.midStep = this.canStep = false;
     this.elapsed = this.frames = this.nearLimit = this.overBudget = this.drops = this.slow = this.fast = 0;
     this.opening = true;
@@ -3561,13 +3562,13 @@ class PitchDensity {
     // için üç iyi ölçüm bekle, tek iyi ölçümle tekrar yükseltme.
     this.level = 2;
     this.midStep = false;
-    this.justRaised = false;
+    this.riseChecks = 0;
     this.waitForStable = true;
   }
   step(ms, active, lowest) {
     if (!lowest) { this.level = 0; this.midStep = this.waitForStable = false; }
     if (!lowest || !active || ms <= 0 || ms > 500) {
-      this.justRaised = false;
+      this.riseChecks = 0;
       this.elapsed = this.frames = this.nearLimit = this.overBudget = this.drops = this.slow = this.fast = 0;
       return;
     }
@@ -3595,27 +3596,32 @@ class PitchDensity {
     const headroom = !heavier && !uneven && this.overBudget * 20 <= this.frames;
     // Üç ekran yenilemesi süren tek kare bile varsa bir ölçüme güvenme.
     // Üç iyi pencereyle kademeli dönüş seçeneği açık kalır.
-    // Yükseltme sonrası ilk tam ölçümde sık takılma başladıysa önceki
-    // boyuta dön. Aynı iki boyut arasında gidip gelmeden üç iyi ölçüm bekle.
-    // Yüksek çözünürlük denemesinde aralıkların çoğu ve ortalama
-    // 25 ms'yi geçtiyse üç yenilemelik takılmaları beklemeden geri dön.
+    // Yükseltmenin ilk ölçümü sınırdaysa bir ölçüm daha izle. Tek bir
+    // uzun kareyle geri dönme, akıcı bir ölçümde denemeyi hemen bitir.
     const saturated = (this.level < 2 || this.midStep) && mean > 25 && this.nearLimit * 2 > this.frames;
-    const rollback = this.justRaised && (uneven || saturated);
-    this.justRaised = false;
+    // Geri döndüğümüz ara boyutta da dört kareden biri iki yenileme
+    // sürüyor ve zaman bütçesi aşılıyorsa ikinci kez aynı boyutu seçme.
+    const stillBusy = this.midStep && this.waitForStable && !headroom && this.nearLimit * 4 > this.frames;
+    const rollback = this.riseChecks > 0 && (uneven || saturated || stillBusy);
+    this.riseChecks = headroom ? 0 : Math.max(0, this.riseChecks - 1);
     const quickRise = !busy && mean <= 20 && this.drops === 0 && !this.waitForStable;
     this.fast = mean < 25 && headroom ? this.fast + 1 : 0;
     if (this.level < 3 && (rollback || mean > (this.level < 2 ? 42 : 50) || this.slow >= 2)) {
       this.waitForStable = rollback || this.midStep;
       if (!this.midStep) this.level++;
-      this.midStep = false;
+      // Son akıcı boyut ara kademeyse onu koru. Ağır takılmada veya
+      // kısa kenar artık izin vermiyorsa doğrudan alt kademeye in.
+      this.midStep = rollback && !this.midStep && this.fromMid && this.canStep && !uneven && mean <= 37.5;
+      this.riseChecks = this.midStep ? 2 : 0;
       this.slow = this.fast = 0;
     } else if (this.level > 0 && headroom && (quickRise || this.fast >= 3)) {
       // Ağır açılış veya geri dönüşte %56 daha fazla piksele tek adımda
       // geçme. Ara boyutta 2. kademenin doku ve model ayarları korunur.
       // Temiz ölçümde ya da ekran sınırı ara boyutu zaten eliyorsa bekleme.
-      this.midStep = this.level === 2 && this.canStep && this.waitForStable && this.nearLimit > 0;
+      this.fromMid = this.midStep;
+      this.midStep = !this.fromMid && this.level === 2 && this.canStep && this.waitForStable && this.nearLimit > 0;
       if (!this.midStep) this.level--;
-      this.justRaised = true;
+      this.riseChecks = 2;
       this.waitForStable = false;
       this.fast = 0;
     }
@@ -6774,7 +6780,16 @@ Object.assign(Game.prototype, {
       rp.gx = Math.sign(F[F.length - 1].b[0]) || 1;
       // Canlı animasyonun eklem açıları ve kamera takibi tekrar sırasında da sürer.
       // Yalnızca pozlar ayrıdır. Aynı forma dokuları ve ağlar çizimde kullanılır.
-      rp.poses = this.ents.map((e, i) => new Ath(i + 1));
+      // Kaleciler, golcü ve klibin herhangi bir anında topa üç metre
+      // yaklaşanlar yakın çekim eşiklerini korur. Ayrımı bir kere yap,
+      // kamera hareket ederken mücadeleye giren oyuncunun yüzü değişmesin.
+      const compact = this.q?.lv === 6 && this.pitchDensity?.level >= 2;
+      rp.poses = this.ents.map((e, i) => {
+        const pose = new Ath(i + 1), o = i * 44;
+        pose.replayBackground = compact && !e.kp && i !== v.cel?.i && !F.some(({ E, b }) =>
+          E[o + 43] && (E[o] - b[0]) ** 2 + (E[o + 1] - b[2]) ** 2 <= 9);
+        return pose;
+      });
       rp.ref = this.ref ? new Ath(991) : null;
       rp.ball = { R: new Float32Array(9) };
       rp.cam = { side: this.cam.side };

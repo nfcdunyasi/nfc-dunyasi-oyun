@@ -220,6 +220,12 @@ test("En düşük saha ayarında kamera yaklaşırken ağlar sabit kalır, tekra
   assert.equal(at(88), "far");
   r.fieldView = false;
   assert.equal(at(88), "near");
+  pose.replayBackground = true;
+  assert.equal(at(88), "far");
+  assert.equal(at(130), "near");
+  assert.equal(at(48), "distant");
+  pose.replayBackground = false;
+  assert.equal(at(88), "near");
   r.fieldView = true;
   assert.equal(at(50), "distant");
   r.X.shdOff = false;
