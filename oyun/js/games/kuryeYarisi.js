@@ -5388,7 +5388,7 @@ class Game {
     this.hand = handLoad();
     w.classList.add('ky-courier', 'hand-' + this.hand);
     // Sadece Kurye'nin stil önbelleğini bu sürümle eşleştir.
-    w.dataset.kyVersion = '32';
+    w.dataset.kyVersion = '33';
     const arrow = (angle) => `<svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32" fill="currentColor">
       <path transform="rotate(${angle} 16 16)" d="M14 3a3 3 0 0 1 4 0l11 11a3 3 0 0 1-4 4l-6-6v15a3 3 0 0 1-6 0V12l-6 6a3 3 0 0 1-4-4Z"/>
     </svg>`;
@@ -5780,7 +5780,7 @@ class Game {
     this.simT = 0;
     this.touches.clear();
     this.turboSpanMs = 0;
-    this.turboCount = this.streakCredit = 0;
+    this.turboCount = this.streakCredit = this.exhaustCredit = 0;
     this.inp.l = 0; this.inp.r = 0; this.inp.j = 0;
     this.ghosts.forEach((g) => g.lbl?.remove());
     this.ghosts.clear();
@@ -6796,11 +6796,113 @@ class Game {
     return o / 7;
   }
 
+  // Gövdeye göre tek bağlantı noktası. Yerel +Z egzoz çıkışını gösterir.
+  exhaustMount() {
+    return this.pipeMount || (this.pipeMount = M.set(M.make(), .222,.424,.986, .04,-.08));
+  }
+
+  exhaustPower(rider) {
+    if (this.view?.phase !== 'race' || this.motionPref?.matches) return 0;
+    if (rider === this.me) return this.turboLight();
+    // İzleyicinin kendi yarış saati yok. Rakip efekti son oda örneğini izler.
+    return rider.on && rider.fresh && rider.f == null && rider.tb ? .8 : 0;
+  }
+
+  exhaustLength(power) {
+    return power * (.76 + .075*Math.sin(this.time*19) + .045*Math.sin(this.time*31));
+  }
+
+  buildExhaust() {
+    const tip = new MB(), jet = new MB('un');
+    const steel = C('#d9e4ec',-.87), dark = C('#111721',-.18);
+    const blue = C('#4174af',-.75), bronze = C('#df9958',-.71);
+    // Isı renkli çelik bilezik, parlak dudak ve içte koyu boru.
+    tip.push().T(0,0,0,0,Math.PI/2);
+    const bands = [dark,steel,steel,blue,bronze,steel,steel,dark,dark];
+    tip.lathe(0,0,0,[[.057,-.164],[.068,-.142],[.068,-.124],[.059,-.11],
+      [.055,-.024],[.059,-.012],[.058,0],[.042,0],[.04,-.05]],14,i=>bands[i]);
+    tip.pop();
+
+    // İç çekirdek ve dış alev tek saydam tamponda. Uçta renk ve opaklık söner.
+    const layer = (rings) => {
+      const vertex = ([z,r,red,green,blue,alpha], i) => {
+        const a = i*Math.PI/4;
+        jet.d.push(r*Math.cos(a),r*Math.sin(a),z,red,green,blue,alpha);
+      };
+      for (let k=1; k<rings.length; ++k) {
+        const a = rings[k-1], b = rings[k];
+        for (let i=0; i<8; ++i) {
+          vertex(a,i); vertex(a,i+1); vertex(b,i);
+          if (b[1]) { vertex(b,i); vertex(a,i+1); vertex(b,i+1); }
+        }
+      }
+    };
+    layer([[0,.04,.15,.65,1,.35],[.19,.085,.04,.5,1,.42],
+      [.42,.058,.19,.22,1,.31],[1,0,.12,.16,1,0]]);
+    layer([[0,.034,1,.95,.68,.9],[.14,.052,.96,1,1,.71],
+      [.36,.025,.32,.92,1,.54],[.7,0,.1,.64,1,0]]);
+    return { tip:tip.build(this.X), jet:jet.build(this.X) };
+  }
+
+  drawExhaustJet(s) {
+    const power = s.jet;
+    if (!power) return;
+    const {a,b,c} = this.mats;
+    M.mul(a,s.m,this.exhaustMount());
+    const width = .74 + .26*power;
+    M.set(b,0,0,0,0,0,0,width,width,this.exhaustLength(power));
+    M.mul(c,a,b);
+    drawMesh(this.X,this.exhaustKit.jet,c,ONE3,power);
+    if (!s.me) return;
+    const cyan = this.jetColor || (this.jetColor = [.11,.64,1]);
+    M.set(b,0,0,.055,0,Math.PI/2,0,.26);
+    M.mul(c,a,b);
+    drawMesh(this.X,this.res.glow,c,cyan,power);
+  }
+
+  stepExhaust(dt) {
+    const r = this.me;
+    if (!this.X || !r || !this.started || this.view?.phase !== 'race' || r.done ||
+        r.turbo > 0 || this.motionPref?.matches) {
+      this.exhaustCredit = 0;
+      return;
+    }
+    this.exhaustCredit += Math.min(dt,.08) * (this.scale < .7 ? 6 : 12);
+    if (this.exhaustCredit < 1-1e-9) return;
+    this.exhaustCredit -= 1;
+    if (this.parts.length >= 660) return;
+    const {a,b} = this.mats, p = this.rideMotion(r);
+    M.set(a,r.x,r.y-p.dip,-r.d,p.yaw+p.deflect,p.pitch,p.roll);
+    M.mul(b,a,this.exhaustMount());
+    this.parts.push({x:b[12],y:b[13],z:b[14],vx:b[8]*2,vy:b[9]*2+.48,vz:b[10]*2,
+      life:.31,max:.31,s:.049,r:.66,g:.71,b:.77,add:false,grav:-.6,drag:1,puff:true,exhaust:true});
+  }
+
+  drawExhaust2d(g, rider) {
+    const power = this.exhaustPower(rider);
+    g.fillStyle = '#172231'; g.fillRect(6,9,5,10);
+    g.fillStyle = '#719ac7'; g.fillRect(7,11,3,6);
+    g.fillStyle = '#ffe5aa'; g.fillRect(6,17,5,1);
+    if (!power) return;
+    g.save();
+    g.translate(8.5,19);
+    g.scale(1,this.exhaustLength(power));
+    g.globalAlpha *= power;
+    g.fillStyle = '#377bff';
+    g.beginPath(); g.moveTo(-2,0); g.lineTo(-3.5,5); g.lineTo(0,20);
+    g.lineTo(3.5,5); g.lineTo(2,0); g.fill();
+    g.fillStyle = '#c1ffff';
+    g.beginPath(); g.moveTo(-2,0); g.lineTo(0,12); g.lineTo(2,0); g.fill();
+    g.restore();
+  }
+
   stepParts(dt) {
     const P = this.parts, light = this.turboLight();
+    const clearExhaust = this.motionPref?.matches || this.view?.phase !== 'race' || !this.me ||
+      this.me.done || this.me.turbo > 0;
     for (let i = P.length - 1; i >= 0; i--) {
       const p = P[i];
-      p.life = p.streak && !light ? 0 : p.life - dt;
+      p.life = (p.streak && !light) || (p.exhaust && clearExhaust) ? 0 : p.life - dt;
       if (p.life <= 0) { P[i] = P[P.length - 1]; P.pop(); continue; }
       const k = Math.exp(-p.drag * dt);
       p.vx *= k; p.vz *= k;
@@ -6809,12 +6911,7 @@ class Game {
       if (p.y < 0.03 && !p.streak) { p.y = 0.03; p.vy *= -0.3; p.vx *= 0.7; p.vz *= 0.7; }
     }
     this.turboStreaks(dt, light);
-    const r = this.me;
-    if (r && !r.done && this.started && r.turbo <= 0 && Math.random() < dt * 14 && P.length < 660) {
-      P.push({ x:r.x+.22, y:r.y+.35, z:-r.d+.95, vx:(Math.random()-.5)*.4,
-        vy:.6, vz:1.5, life:.55, max:.55, s:.07, r:.7, g:.7, b:.72,
-        add:false, grav:-.4, drag:1, puff:true });
-    }
+    this.stepExhaust(dt);
   }
   productHeight(it) {
     return this.motionPref?.matches ? it.y : it.y + Math.sin(this.time * 3 + it.id) * .1;
@@ -8868,11 +8965,11 @@ class Game {
       if (fwd && r && !r.done && c.mode === 'chase' && g.d < r.d + 1.6 && Math.abs(g.x - r.x) < 1.7) return;
       const pose = this.rideMotion(g);
       const yaw = pose.yaw + (g.spin > 0 && !this.motionPref?.matches ? (1 - g.spin) * Math.PI * 2 : 0);
-      scoots.push({ x:g.x, y:g.y, d:g.d, yaw, pose, ci:g.c, tb:g.tb, me:false, alpha:g.on ? 1 : .5 });
+      scoots.push({ x:g.x, y:g.y, d:g.d, yaw, pose, ci:g.c, jet:this.exhaustPower(g), me:false, alpha:g.on ? 1 : .5 });
     });
     if (r) {
       const pose = this.rideMotion(r);
-      scoots.push({ x:r.x, y:r.y, d:r.d, yaw:pose.yaw + pose.deflect, pose, ci:this.myServer?.c ?? 0, tb:r.turbo > 0, me:true, alpha:1 });
+      scoots.push({ x:r.x, y:r.y, d:r.d, yaw:pose.yaw + pose.deflect, pose, ci:this.myServer?.c ?? 0, jet:this.exhaustPower(r), me:true, alpha:1 });
     }
     const sm = this.smats || (this.smats = []);
     // başlangıçta beklerken sürücüler sol ayağını yere koyar, motor hafifçe sola yatar
@@ -8885,11 +8982,11 @@ class Game {
       put(mm, this.res.scooter(s.ci, far, stopped));
       if (!far) this.putBikeKit(put, mm, s.pose);
       this.putWheels(put, mm, s.pose, s.d, far);
-      if (s.tb && (!s.me || !r.done)) {
-        const flame = this.motionPref?.matches ? .92 : 1.1 + .15*Math.sin(this.time*23 + i);
-        M.set(mt.b, 0.218, 0.414, 0.93, 0, 0, 0, flame);
-        M.mul(mt.c, mm, mt.b);
-        put(mt.c, this.res.flame, ONE3, 1, 1.2, false);
+      if (far) s.jet = 0;
+      else {
+        const kit = this.exhaustKit || (this.exhaustKit = this.buildExhaust());
+        M.mul(mt.c,mm,this.exhaustMount());
+        put(mt.c,kit.tip,ONE3,1,1,false);
       }
     });
     // ---- gerçek gölgeler: oyuncunun önündeki bölge (binalar, ağaçlar, araçlar, motorlar) ----
@@ -9005,6 +9102,7 @@ class Game {
     if (night) this.drawNeon(Wd,dMin,dMax);
     // Kırmızı ışık motosikletin arkasında kalır. Islak asfaltta yansıma uzar.
     for (const s of scoots) {
+      if (s.jet) this.drawExhaustJet(s);
       if (!s.pose.braking || s.y > 0 || Math.abs(s.d-camD)>20) continue;
       const wet = Wd.rain && !this.underRoof(s.d);
       const color = this.brakeColor || (this.brakeColor = [1,.035,.014]);
@@ -9257,6 +9355,8 @@ class Game {
       g.translate(0, pose.travel * 1.35);
       g.scale(1, 1 - (pose.dip + pose.pitch*.18) / (1+height*.17));
     }
+    this.drawExhaust2d(g, rider);
+    g.fillStyle = ink;
     g.lineWidth = 4; g.stroke(v.bars);
     g.lineWidth = 3; g.stroke(v.shell);
     g.fillStyle = paint; g.fill(v.shell);
@@ -10241,7 +10341,7 @@ class Game {
     try {
       this.districts = this.districtTexture = null;
       this.walkKit = this.foliage = null;
-      this.wheelKit = this.bikeKit = this.bag = this.street = this.fronts = this.frontTexture = null;
+      this.exhaustKit = this.wheelKit = this.bikeKit = this.bag = this.street = this.fronts = this.frontTexture = null;
       this.X = makeGL(this.el.cv);
       this.res = new Res(this.X, this.brand).kurye();
       this.lost = false;
@@ -10282,6 +10382,7 @@ class Game {
           freeMesh(this.X, this.bag.mesh);
           this.X.gl.deleteTexture(this.bag.texture);
         }
+        if (this.exhaustKit) Object.values(this.exhaustKit).forEach(m => freeMesh(this.X, m));
         if (this.wheelKit) Object.values(this.wheelKit).forEach(m => freeMesh(this.X, m));
         if (this.bikeKit) Object.values(this.bikeKit).forEach((m) => freeMesh(this.X, m));
         this.world?.dispose?.();
