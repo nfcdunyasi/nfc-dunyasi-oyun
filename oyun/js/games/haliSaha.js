@@ -3765,7 +3765,7 @@ class PitchDensity {
     this.goalFrames = this.goalDrops = 0;
     this.goalSlow = false;
     this.riseChecks = 0;
-    this.fromMid = this.waitForStable = this.wasBusy = this.riseStall = false;
+    this.fromMid = this.waitForStable = this.wasBusy = this.riseStall = this.fieldStall = false;
     this.midStep = this.midRecovery = this.canStep = false;
     this.holdDetail = false;
     this.firstDropEnd = this.lastDropStart = 0;
@@ -3843,14 +3843,14 @@ class PitchDensity {
     this.midStep = this.midRecovery = false;
     this.holdDetail = false;
     this.riseChecks = 0;
-    this.riseStall = false;
+    this.riseStall = this.fieldStall = false;
     this.waitForStable = true;
   }
   step(ms, active, lowest) {
     if (!lowest) { this.level = 0; this.midStep = this.waitForStable = this.holdDetail = false; }
     if (!lowest || !active || ms <= 0 || ms > 500) {
       this.riseChecks = 0;
-      this.riseStall = this.midRecovery = false;
+      this.riseStall = this.fieldStall = this.midRecovery = false;
       this.elapsed = this.frames = this.nearLimit = this.overBudget = this.drops = this.slow = this.fast = 0;
       return;
     }
@@ -3868,8 +3868,8 @@ class PitchDensity {
     const saturated = (this.level < 2 || this.midStep) && mean > 25 && this.nearLimit * 2 > this.frames;
     // Yeni boyutta bir takılmaya sık bütçe aşımı da eşlik ediyorsa
     // tam ölçümü bekleme. Tek gecikme veya 33,4 ms yuvarlaması yetmez.
-    const early = this.holdDetail && this.riseChecks > 0 && saturated &&
-      this.elapsed + 1e-6 >= 500 && this.drops > 0 && this.overBudget * 10 > this.frames;
+    const stalling = saturated && this.drops > 0 && this.overBudget * 10 > this.frames;
+    const early = this.holdDetail && this.riseChecks > 0 && stalling && this.elapsed + 1e-6 >= 500;
     if (!early && this.elapsed + 1e-6 < 1500) return;
     // Ortalama iyi görünse de 60 Hz'de üç yenileme süren kareleri yakala.
     // 30 FPS sınırındaki 33,3 / 33,4 ms farkı kaliteyi düşürmesin.
@@ -3911,6 +3911,13 @@ class PitchDensity {
     // sürüyor ve zaman bütçesi aşılıyorsa ikinci kez aynı boyutu seçme.
     const stillBusy = this.waitForStable && midBusy;
     const rollback = this.riseChecks > 0 && (uneven || saturated || stillBusy || worsening);
+    // Yükselişten çok sonra da kale önü ağırlaşabilir. İki tam ölçümde
+    // de takılma ve sık bütçe aşımı varsa önce ara boyuta dön. Sabit 30
+    // FPS ile karıştırma, daha ağır yükte normal düşüşü geciktirme.
+    const fieldStall = this.level === 1 && this.canStep && !this.riseChecks && stalling &&
+      this.nearLimit * 10 <= this.frames * 9;
+    const returnToMid = this.fieldStall && fieldStall && this.slow < 2 && mean <= 37.5;
+    this.fieldStall = fieldStall;
     // 0,72'de ağır yük ölçümün tamamına yayılıyorsa 1,5 sn daha bekleme.
     // İlk ve son takılmanın kendi sürelerini aralığa katma. Sabit düşük
     // FPS ile karıştırmamak için en az %10 hızlı kare de arıyoruz.
@@ -3921,13 +3928,14 @@ class PitchDensity {
     this.riseChecks = headroom ? 0 : Math.max(0, this.riseChecks - 1);
     const quickRise = !busy && mean <= 20 && this.drops === 0 && !this.waitForStable && !this.midRecovery;
     this.fast = mean < 25 && headroom ? this.fast + 1 : 0;
-    if (this.level < 3 && (rollback || sustainedDrops || mean > (this.level < 2 ? 42 : 50) || this.slow >= 2)) {
-      this.waitForStable = rollback || this.midStep;
+    if (this.level < 3 && (returnToMid || rollback || sustainedDrops || mean > (this.level < 2 ? 42 : 50) || this.slow >= 2)) {
+      this.fieldStall = false;
+      this.waitForStable = returnToMid || rollback || this.midStep;
       this.holdDetail = false;
       if (!this.midStep) this.level++;
       // Son akıcı boyut ara kademeyse onu koru. Ağır takılmada veya
       // kısa kenar artık izin vermiyorsa doğrudan alt kademeye in.
-      this.midStep = rollback && !this.midStep && this.fromMid && this.canStep && !uneven && mean <= 37.5;
+      this.midStep = returnToMid || (rollback && !this.midStep && this.fromMid && this.canStep && !uneven && mean <= 37.5);
       this.riseChecks = this.midStep ? 2 : 0;
       this.slow = this.fast = 0;
     } else if (this.level > 0 && headroom && (quickRise || this.fast >= 3)) {
@@ -3969,7 +3977,7 @@ class PitchDensity {
   fit(dpr, w, h, goal = false) {
     const floor = 240 / Math.min(w, h);
     this.canStep = floor < 0.8 && dpr > 0.8;
-    if (!this.canStep) this.midStep = this.midRecovery = this.holdDetail = false;
+    if (!this.canStep) this.midStep = this.midRecovery = this.holdDetail = this.fieldStall = false;
     if (!this.level) return dpr;
     // Gol kamerası ölçümü canlı oyundaki denemeden bağımsızdır.
     const level = goal && this.goalSlow && this.level === 2 ? 3 : this.level;
@@ -6604,16 +6612,26 @@ function bindWeather(X) {
 class MatchSurface {
   constructor(X) {
     this.X = X;
+    // Örneklerin uzaklığı tüm ekranda sabit. İki konumu her pikselde
+    // yeniden hesaplamak yerine ekran üçgeninin köşelerinden aktar.
+    const gl = X.gl;
+    const precision = gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT)?.precision ? 'highp' : 'mediump';
+    const coords = `varying ${precision} vec4 uv;`;
     this.blit = X.mkProg(
-      'attribute vec2 aP;varying mediump vec2 v;void main(){gl_Position=vec4(aP,0.,1.);v=aP*.5+.5;}',
-      `precision mediump float;
-       varying mediump vec2 v;
+      `attribute vec2 aP;
        uniform vec2 pixel;
+       ${coords}
+       void main() {
+         gl_Position = vec4(aP, 0., 1.);
+         vec2 v = aP * .5 + .5;
+         vec2 d = .20 * pixel;
+         uv = vec4(v+d, v-d);
+       }`,
+      `precision mediump float;
+       ${coords}
        uniform sampler2D image;
        void main() {
-         // İki simetrik örnekle saha çizgilerini hafifçe yumuşat.
-         vec2 d = .20 * pixel;
-         gl_FragColor = vec4(.5 * (texture2D(image, v+d).rgb + texture2D(image, v-d).rgb), 1.);
+         gl_FragColor = vec4(.5 * (texture2D(image, uv.xy).rgb + texture2D(image, uv.zw).rgb), 1.);
        }`,
       ['aP']);
   }

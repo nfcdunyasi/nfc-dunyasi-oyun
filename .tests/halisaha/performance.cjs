@@ -1176,6 +1176,58 @@ test("760 pikselde ilk takılmadan sonra yük sürerse son akıcı boyuta döner
   }
 });
 
+function steadyPitch() {
+  const stage = riseFromMid();
+  stage.feed(60,25);
+  assert.equal(stage.width(),760);
+  assert.equal(stage.q.riseChecks,0);
+  return stage;
+}
+
+// Yağmurlu 5'e 5 maçın 1.357–1.414. aralıkları, aynı süreler gruplanmış.
+function busyField(feed) {
+  feed(17,16.7); feed(10,16.6); feed(2,33.2); feed(15,33.3); feed(13,33.4); feed(1,50);
+}
+
+test("Yükseliş bittikten sonra kale önünde süren takılmada önce ara boyutu dener", () => {
+  const {q,width,feed} = steadyPitch();
+  busyField(feed);
+  assert.equal(width(),760);
+  assert.equal(q.frames,0);
+  // Aynı kaydın 1.415–1.470. aralıkları.
+  feed(13,16.7); feed(10,16.6); feed(18,33.3); feed(11,33.4);
+  feed(1,50.1); feed(1,49.9); feed(1,50);
+  assert.equal(width(),760);
+  feed(1,33.3);
+  assert.equal(width(),675);
+  assert.equal(q.holdDetail,false);
+  assert.equal(q.waitForStable,true);
+  feed(168,18);
+  assert.equal(width(),675);
+  feed(84,18);
+  assert.equal(width(),760);
+});
+
+test("Tek ağır ölçüm, kesinti ve sabit 30 FPS kale önünde ayrıntıyı düşürmez", () => {
+  for (const mode of ["kesinti","boyut","akıcı","sınır","sabit"]) {
+    const {q,width,feed} = steadyPitch();
+    busyField(feed);
+    if (mode === "kesinti") q.step(40,false,true);
+    if (mode === "boyut") { q.fit(1.1,640,280); width(); }
+    if (mode === "akıcı") feed(60,25);
+    if (mode === "sınır") feed(45,33.4);
+    if (mode === "sabit") { feed(1,50); feed(44,33.4); }
+    busyField(feed);
+    assert.equal(width(),760,mode);
+  }
+});
+
+test("Kale önünde iki ağır takılma ölçümünde ara basamak gecikme yaratmaz", () => {
+  const {width,feed} = steadyPitch();
+  for (let i=0; i<2; i++) { feed(19,17); feed(29,34); feed(4,50); }
+  assert.equal(width(),608);
+});
+
 test("Giriş ve çizim süreleri her parmağın kendi zamanıyla ölçülür, betik olayları sayılmaz", () => {
   let now = 100;
   const Stats = makeStats({ now: () => now });
