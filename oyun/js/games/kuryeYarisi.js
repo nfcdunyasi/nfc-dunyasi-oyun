@@ -5388,7 +5388,7 @@ class Game {
     this.hand = handLoad();
     w.classList.add('ky-courier', 'hand-' + this.hand);
     // Sadece Kurye'nin stil önbelleğini bu sürümle eşleştir.
-    w.dataset.kyVersion = '44';
+    w.dataset.kyVersion = '45';
     const arrow = (angle) => `<svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32" fill="currentColor">
       <path transform="rotate(${angle} 16 16)" d="M14 3a3 3 0 0 1 4 0l11 11a3 3 0 0 1-4 4l-6-6v15a3 3 0 0 1-6 0V12l-6 6a3 3 0 0 1-4-4Z"/>
     </svg>`;
@@ -5914,7 +5914,7 @@ class Game {
     this.tod = v.tod || 0;
     this.makeWorld(v.seed, this.tod);
     this.cuts = this.course ? this.ctx.practiceRoutes.shortcuts(this.track) : null;
-    try { this.snd.amb(this.rainOn ? 'city+rain' : 'city', this.rainOn ? 0.85 : 0.7); } catch { /* yok say */ }
+    this.cityAmbience(false);
     const mine0 = v.racers?.find((x) => x.id === this.ctx.me);
     this.me = v.racing ? KY.runner(mine0?.l ?? 1, Math.min(0, mine0?.d ?? 0)) : null;
     this.simT = 0;
@@ -6052,6 +6052,151 @@ class Game {
     road.start();
   }
 
+  // Konumlar pist üretilirken belirlenir. Çarşı yolunda semtler yer
+  // değiştirdiğinde sesler de iskele, tezgâh ve kuşlarla birlikte taşınır.
+  districtCues(L) {
+    const ferry = L.coast.pier-9;
+    const cues = [
+      {kind:'ferry',d:ferry,side:-1},
+      {kind:'joint',d:L.bridge.a+7,side:0},
+      {kind:'joint',d:L.bridge.b-7,side:0},
+      {kind:'clock',d:L.center.clock-10,side:1},
+    ];
+    for (const {d,side} of L.flocks) {
+      if (Math.abs(d-ferry)>23) cues.push({kind:'gull',d,side});
+    }
+    // Yoğun çarşıda yan yana tezgâhları tek bir ses kaynağı gibi duyur.
+    let last = L.market.a-40;
+    for (const {d,s} of [...L.stalls].sort((a,b)=>a.d-b.d)) {
+      if (d-last<52) continue;
+      cues.push({kind:'stall',d,side:s ? 1 : -1});
+      last = d;
+    }
+    return cues.sort((a,b)=>a.d-b.d);
+  }
+
+  cityAmbience(covered) {
+    // Aynı şehir kanalının seviyesini değiştir. Yağmur tünel ağzında sönsün.
+    const volume = this.rainOn ? .85 : .7;
+    try { this.snd.amb(this.rainOn ? 'city+rain' : 'city',covered ? .12 : volume); }
+    catch { /* Ses desteği olmayan cihazlarda yarış devam eder. */ }
+  }
+
+  startDistrictAudio(a,L) {
+    const c = a.c, out = c.createGain();
+    out.gain.value = 1;
+    out.connect(a.out);
+    const pan = side=>{
+      if (!c.createStereoPanner) return out;
+      const p = c.createStereoPanner();
+      p.pan.value = side;
+      p.connect(out);
+      return p;
+    };
+    // Asfalt sesinden bağımsız bir okuma hızı. Aynı gürültü tamponundan
+    // dalga, kalabalık ve köprü rüzgârı için iki yumuşak frekans bandı.
+    const source = c.createBufferSource();
+    source.buffer = a.road.buffer;
+    source.loop = true;
+    source.playbackRate.value = .79;
+    const space = pan(0);
+    const band = q=>{
+      const filter = c.createBiquadFilter(), volume = c.createGain();
+      filter.type = 'bandpass';
+      filter.Q.value = q;
+      volume.gain.value = 0;
+      source.connect(filter).connect(volume).connect(space);
+      return {frequency:filter.frequency,level:volume.gain};
+    };
+    const scene = {out,source,space,low:band(1.15),high:band(1.6),
+      sides:[pan(-.64),out,pan(.64)],cues:this.districtCues(L),index:0,
+      last:this.me.d,voices:new Set(),covered:false,active:false,nextMix:0};
+    source.start();
+    return scene;
+  }
+
+  districtSound(scene,cue,t,level) {
+    const bus = scene.sides[cue.side+1];
+    const note = (hz,volume,length,to,delay=0,attack=.012,type='sine')=>{
+      const voice = this.snd.tone(hz,t+delay,length,type,volume*level,to,attack,0,bus);
+      scene.voices.add(voice);
+      voice.onended = ()=>scene.voices.delete(voice);
+      return voice;
+    };
+    switch (cue.kind) {
+      case 'ferry':
+        note(173,.115,1.32,165,0,.09,'triangle');
+        note(231,.085,1.1,220,.018,.086);
+        note(346,.044,.94,330,.028,.08);
+        break;
+      case 'gull': {
+        const call = note(940,.046,.48,null,0,.04,'triangle');
+        call.frequency.exponentialRampToValueAtTime(1450,t+.062);
+        call.frequency.exponentialRampToValueAtTime(720,t+.32);
+        note(1200,.031,.29,804,.21,.03);
+        break;
+      }
+      case 'stall':
+        note(1810,.051,.22,1750,0,.003);
+        note(2760,.032,.18,2720,0,.002);
+        note(2080,.042,.26,2030,.09,.003);
+        break;
+      case 'joint':
+        // Ön ve arka tekerin tabliye ekine teması.
+        if (!this.me.air && this.me.y<=0 && this.me.v>4) {
+          note(192,.084,.13,68,0,.004,'triangle');
+          note(174,.068,.12,59,1.45/this.me.v,.004,'triangle');
+        }
+        break;
+      case 'clock':
+        note(392,.104,1.7,390);
+        note(790,.06,1.25,785,0,.006);
+        note(1172,.035,.74,1167,0,.004);
+        break;
+    }
+  }
+
+  mixDistrictAudio(a,t,roof,pace) {
+    const L = this.world?.L;
+    if (!L?.coast || !L.market || !L.bridge || !L.center) return;
+    const s = a.scene ??= this.startDistrictAudio(a,L);
+    const r = this.me, d = r.d;
+    if (s.covered!==roof) {
+      s.covered = roof;
+      this.cityAmbience(roof);
+      s.nextMix = 0;
+    }
+    const level = r.stun>0 ? .28 : (r.turbo>0 || d>KY.LEN-30) ? .54 : 1;
+    // Tek yönlü sayaç. Geç katılımda, ses yeniden açıldığında ya da
+    // konum düzeltmesinde geçmiş bütün sesleri aynı anda çalma.
+    while (s.index<s.cues.length && s.cues[s.index].d<=d) {
+      const cue = s.cues[s.index++];
+      if (!roof && cue.d>s.last && d-s.last<=24) this.districtSound(s,cue,t,level);
+    }
+    s.last = d;
+    // Arka planı en çok 25 Hz'de güncelle. Geçişleri ses saati yumuşatır.
+    if (t<s.nextMix) return;
+    s.nextMix = t+.04;
+    const edge = z=>clamp(Math.min(d-z.a,z.b-d)/14,0,1);
+    const shore = edge(L.coast), stalls = edge(L.market), deck = edge(L.bridge);
+    const crowd = stalls+.55*edge(L.center);
+    const active = !roof && (shore>0 || crowd>0 || deck>0);
+    if (!active && !s.active) return;
+    s.active = active;
+    const wave = .74+.23*Math.sin(t*2.24)+.12*Math.sin(t*3.9);
+    const voices = .78+.17*Math.sin(t*5.2)+.14*Math.sin(t*8.6);
+    const gust = deck*(.5+.5*pace)*(.82+.18*Math.sin(t*3.3));
+    const gain = active ? level*(this.rainOn ? 1.15 : 1) : 0;
+    const set = (param,value)=>param.setTargetAtTime(value,t,.085);
+    set(s.low.level,gain*(.19*shore*wave+.22*crowd*voices+.23*gust));
+    set(s.high.level,gain*(.055*shore*wave+.065*crowd*voices+.037*gust));
+    if (active) {
+      set(s.low.frequency,shore ? 410 : deck ? 310 : 545+55*Math.sin(3*t));
+      set(s.high.frequency,shore ? 2700 : deck ? 920 : 1270+160*Math.sin(4*t));
+      if (s.space.pan) set(s.space.pan,-.52*shore+.17*deck+.16*stalls*Math.sin(d*.086));
+    }
+  }
+
   stopRideAudio() {
     const a = this.rideAudio;
     if (!a) return;
@@ -6061,6 +6206,11 @@ class Game {
     a.out.gain.cancelScheduledValues(t);
     a.out.gain.setValueAtTime(a.out.gain.value,t);
     a.out.gain.linearRampToValueAtTime(0,end);
+    if (a.scene) {
+      if (a.scene.covered) this.cityAmbience(false);
+      a.scene.source.stop(end);
+      for (const voice of a.scene.voices) voice.stop(end);
+    }
     a.road.onended = () => a.out.disconnect();
     a.motor.stop(end);
     a.road.stop(end);
@@ -6132,6 +6282,7 @@ class Game {
     set(a.tires.gain,air ? 0 : pace*(wet ? .057 : .038),.025);
     set(a.wind.gain,(roof ? .016 : .064)*pace*pace + (turbo ? .054 : 0));
     set(a.echo.gain,roof ? .34 : 0,.09);
+    if (moving) this.mixDistrictAudio(a,t,roof,pace);
     set(a.out.gain,1,.018);
   }
 
