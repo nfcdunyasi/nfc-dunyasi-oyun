@@ -568,8 +568,33 @@ function turfGrid(seed) {
   };
   // Şerit içinde komşu karelerin ışığı ve rengi aynı köşeyi paylaşır.
   // İki şerit arasındaki keskin renk geçişi için sınır köşelerini ayrı tut.
-  const mb = new MB(), ix = [], up = [0, 1, 0], SW = 4;
+  const mb = new MB(), ix = [], parts = [], up = [0, 1, 0], SW = 4;
+  // Aralıklar aynı indeks tamponuna bakar. Kavisli köşelerde de gerçek
+  // konumları kapsayacak sınırları yalnız saha kurulurken hesapla.
+  function split() {
+    const first = parts.length ? parts[parts.length - 1].end : 0;
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (let i = first; i < ix.length; i++) {
+      const k = ix[i] * 10, x = mb.d[k], z = mb.d[k + 2];
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x);
+      z0 = Math.min(z0, z); z1 = Math.max(z1, z);
+    }
+    parts.push({ first, end: ix.length, lo: [x0, 0, z0], hi: [x1, 0, z1] });
+  }
   const quad = (a, b, c, d) => ix.push(a, b, c, a, c, d);
+  // Kale tabanlarını komşu şeridin yanına koy. Çoklu çizim olmasa da
+  // solda ve sağda görünmeyen çim tek komutta atlanabilir.
+  function goal(s) {
+    const k = mb.d.length / 10, z = GW / 2 + 0.05;
+    for (const x of [s * HX, s * (HX + GD + 0.05)]) {
+      mb.vtx([x, 0, -z], up, rgba(D, -0.1));
+      mb.vtx([x, 0, z], up, rgba(D, -0.1));
+    }
+    if (s > 0) quad(k, k + 1, k + 3, k + 2);
+    else quad(k + 2, k + 3, k + 1, k);
+    split();
+  }
+  goal(-1);
   for (let s = 0; s < (2 * HX) / SW; s++) {
     const x0 = -HX + s * SW, base = s % 2 ? C1 : C0;
     for (let j = 0; j <= 2 * HZ; j++) {
@@ -579,18 +604,16 @@ function turfGrid(seed) {
         mb.vtx([x, 0, z], up, col(x, z, base));
         if (i && j) quad(k - SW - 2, k - 1, k, k - SW - 1);
       }
+      if (j && (j % 5 === 0 || j === 2 * HZ)) split();
     }
   }
-  for (const s of [-1, 1]) {
-    const k = mb.d.length / 10, z = GW / 2 + 0.05;
-    for (const x of [s * HX, s * (HX + GD + 0.05)]) {
-      mb.vtx([x, 0, -z], up, rgba(D, -0.1));
-      mb.vtx([x, 0, z], up, rgba(D, -0.1));
-    }
-    if (s > 0) quad(k, k + 1, k + 3, k + 2);
-    else quad(k + 2, k + 3, k + 1, k);
-  }
-  return { mb, ix: new Uint16Array(ix) };
+  goal(1);
+  return { mb, ix: new Uint16Array(ix), parts };
+}
+
+function turfMesh(X, seed) {
+  const grid = turfGrid(seed);
+  return staticRanges(X, buildIndexed(X, grid), grid.parts, X.surfaceDraw ? 42 : Infinity);
 }
 
 function buildIndexed(X, { mb, ix }) {
@@ -604,7 +627,7 @@ function buildIndexed(X, { mb, ix }) {
   return mesh;
 }
 
-function bindSurface(X, mesh, model, glow) {
+function bindSurface(X, mesh, model, glow, alpha = 1) {
   const gl = X.gl;
   gl.bindBuffer(gl.ARRAY_BUFFER, mesh.b);
   // Konum ve normalden sonra dokulu panoda iki UV, diğerlerinde dört renk bileşeni.
@@ -616,15 +639,15 @@ function bindSurface(X, mesh, model, glow) {
   X.lastBuf = mesh.b;
   const u = X.cur.u;
   gl.uniformMatrix4fv(u.uM, false, model);
-  if (u.uAlpha) gl.uniform1f(u.uAlpha, 1);
+  if (u.uAlpha) gl.uniform1f(u.uAlpha, alpha);
   if (u.uTint) gl.uniform3fv(u.uTint, ONE3);
   if (u.uGlow) gl.uniform1f(u.uGlow, glow);
   if (mesh.ib) gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ib);
 }
 
-function drawIndexed(X, mesh, model = ONE_M) {
+function drawIndexed(X, mesh, model = ONE_M, alpha = 1) {
   const gl = X.gl;
-  bindSurface(X, mesh, model, 1);
+  bindSurface(X, mesh, model, 1, alpha);
   gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
 }
@@ -762,26 +785,34 @@ const GOAL_NET_BOUNDS = [-1, 1].map(s => {
 function goalNetModel(mb, s) {
   const eye = 4 * 0.16, N = 12;
   const back = (z, y) => { const k = (1 - (z / (GW / 2)) ** 2) * (1 - ((y - GH * 0.45) / (GH * 0.6)) ** 2); return GD + Math.max(0, k) * 0.12; };
-  const P = (x, y, z) => [s * (HX + x), y, z];
-  // arka
-  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
-    const z0 = -GW / 2 + (i / N) * GW, z1 = -GW / 2 + ((i + 1) / N) * GW, y0 = (j / N) * GH * 0.82, y1 = ((j + 1) / N) * GH * 0.82;
-    mb.tquad(P(back(z0, y0), y0, z0), P(back(z1, y0), y0, z1), P(back(z1, y1), y1, z1), P(back(z0, y1), y1, z0), z0 / eye, y1 / eye, z1 / eye, y0 / eye);
+  // File programı konumu ve UV'yi okur. Dikişlerdeki farklı UV'leri ayrı,
+  // her yüzün içindeki ortak köşeleri tek tut. Saydam üçgen sırası değişmez.
+  const ix = [];
+  function vertex(x, y, z, u, v) {
+    mb.d.push(s * (HX + x), y, z, 0, 0, 0, u / eye, v / eye);
   }
-  // tavan (üst direkten arkaya hafif eğimli)
-  for (let i = 0; i < N; i++) {
-    const z0 = -GW / 2 + (i / N) * GW, z1 = -GW / 2 + ((i + 1) / N) * GW;
-    mb.tquad(P(0.02, GH, z0), P(0.02, GH, z1), P(back(z1, GH * 0.82), GH * 0.82, z1), P(back(z0, GH * 0.82), GH * 0.82, z0), z0 / eye, 0, z1 / eye, GD / eye);
-  }
-  // yanlar
-  for (const zs of [-1, 1]) {
-    const z = zs * GW / 2;
-    for (let j = 0; j < N; j++) {
-      const y0 = (j / N) * GH, y1 = ((j + 1) / N) * GH;
-      const xa = (y) => Math.min(GD, GD * (1 - Math.max(0, (y - GH * 0.82) / (GH * 0.18)) * 0.99));
-      mb.tquad(P(0.02, y0, z), P(xa(y0), y0, z), P(xa(y1), y1, z), P(0.02, y1, z), 0, y1 / eye, GD / eye, y0 / eye);
+  function panel(cols, rows, point) {
+    const stride = rows + 1;
+    for (let i = 0; i <= cols; i++) for (let j = 0; j <= rows; j++) {
+      const k = mb.d.length / 8;
+      point(i / cols, j / rows);
+      if (i && j) ix.push(k - stride - 1, k - 1, k, k - stride - 1, k, k - stride);
     }
   }
+  panel(N, N, (u, v) => {
+    const z = -GW / 2 + u * GW, y = v * GH * 0.82;
+    vertex(back(z, y), y, z, z, y);
+  });
+  panel(N, 1, (u, v) => {
+    const z = -GW / 2 + u * GW;
+    if (v) vertex(back(z, GH * 0.82), GH * 0.82, z, z, 0);
+    else vertex(0.02, GH, z, z, GD);
+  });
+  for (const side of [-1, 1]) panel(1, N, (u, v) => {
+    const y = v * GH, x = GD * (1 - Math.max(0, (y - GH * 0.82) / (GH * 0.18)) * 0.99);
+    vertex(u ? x : 0.02, y, side * GW / 2, u * GD, y);
+  });
+  return { mb, ix: new Uint16Array(ix) };
 }
 // projektör direği: köşelerde, sahaya dönük lamba bankı (parlayan lambalar)
 function lightMastModel(mb, x, z, glow, split) {
@@ -6530,7 +6561,7 @@ Object.assign(Game.prototype, {
     this.freeWorld();
     const glow = [];
     const W = { seed };
-    W.turf = buildIndexed(X, turfGrid(seed));
+    W.turf = turfMesh(X, seed);
     // Görünmeyen aralıklar zeminde 42, tribün ve çevre panolarında 48
     // üçgene kadar tek çağrıda kalır. Daha geniş boşlukları atla.
     W.lines = staticMesh(X, linesModel, true, 42);
@@ -6546,7 +6577,7 @@ Object.assign(Game.prototype, {
       return { L, N: quadMesh(X, net, 8), sd };
     });
     W.goalF = [-1, 1].map(s => staticMesh(X, mb => goalFrameModel(mb, s)));
-    W.goalN = [mk((mb) => goalNetModel(mb, -1), 'tex'), mk((mb) => goalNetModel(mb, 1), 'tex')];
+    W.goalN = [-1, 1].map(s => buildIndexed(X, goalNetModel(new MB('tex'), s)));
     W.masts = staticMesh(X, (mb, split) => {
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
         lightMastModel(mb, sx * (HX + 3.6), sz * (HZ + 3.4), glow, split);
@@ -6653,6 +6684,7 @@ Object.assign(Game.prototype, {
     if (!W || !this.X || this.X.gl.isContextLost()) { this.W = null; return; }
     const X = this.X;
     X.gl.deleteBuffer(W.turf.ib);
+    for (const net of W.goalN) X.gl.deleteBuffer(net.ib);
     if (W.lines?.ib) X.gl.deleteBuffer(W.lines.ib);
     if (W.env?.ib) X.gl.deleteBuffer(W.env.ib);
     for (const st of W.stand || []) if (st.m.ib) X.gl.deleteBuffer(st.m.ib);
@@ -7520,7 +7552,7 @@ Object.assign(Game.prototype, {
       gl.activeTexture(gl.TEXTURE0);
     }
     detailOn(X, 0.24, 3.2, 3.2);
-    drawPitchDetail(X, compact && tu.uDetK, drawIndexed, this.W.turf);
+    drawPitchDetail(X, compact && tu.uDetK, drawStatic, this.W.turf, F.VP);
   },
   draw() {
     const X = this.X;
@@ -7590,7 +7622,7 @@ Object.assign(Game.prototype, {
     if (X.lit.u.uFogR) gl.uniform2f(X.lit.u.uFogR, fogA, fogB);
     if (!turf) {
       detailOn(X, 0.2, 3.2, 3.2);
-      drawIndexed(X, W.turf);
+      drawStatic(X, W.turf, mt.VP);
       detailOn(X, 0);
     }
     if (!env) {
@@ -7795,7 +7827,7 @@ Object.assign(Game.prototype, {
       const hit = this.netHits[k], age = hit ? netTime - hit.at : -1;
       if (age >= 0 && age < 0.9) gl.uniform4f(uHit, hit.y, hit.z, age, hit.power);
       else gl.uniform4f(uHit, 0, 0, 0, 0);
-      drawMesh(X, W.goalN[k], ONE_M, ONE, 0.85);
+      drawIndexed(X, W.goalN[k], ONE_M, 0.85);
     }
     // katkılı: ışık konileri, projektör parıltıları, iz, parçacıklar
     drawBeams(X, this.beamProg, F, tod, fogA, fogB, distant ? W.wideCones : W.cones);

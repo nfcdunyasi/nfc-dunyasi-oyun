@@ -13,7 +13,7 @@ function part(a, b, text = src) {
 }
 
 // Gerçek tribün ve çit modellerini üret. Yalnız WebGL yükleme ve çizim çağrılarını taklit et.
-const { HS, MB, M, turfGrid, linesModel, boardsModel, envModel, environmentMesh, standModel, fenceModel, lightMastModel, staticMesh, surfaceDrawExtension, drawStatic, drawEnvironment, groundFillsView, crowdVerts, quadBlocks, quadMesh, visibleQuads, ContactShadows, goalNetModel, GOAL_NET_BOUNDS } =
+const { HS, MB, M, turfGrid, turfMesh, linesModel, boardsModel, envModel, environmentMesh, standModel, fenceModel, lightMastModel, staticMesh, surfaceDrawExtension, drawStatic, drawEnvironment, groundFillsView, crowdVerts, quadBlocks, quadMesh, visibleQuads, ContactShadows, goalNetModel, GOAL_NET_BOUNDS } =
   Function("clamp", "upload", "drawMesh", "detailOn", [
     part("const M = {", "/* ============================ WebGL", engine),
     part("const hexRGB =", "\n", engine), part("const C = (h,", "\n", engine),
@@ -23,7 +23,7 @@ const { HS, MB, M, turfGrid, linesModel, boardsModel, envModel, environmentMesh,
     part("function crowdVerts(", "// sabit tohumlu rastgele"), part("const KY_R =", "\n"),
     part("const { HX, HZ, GW, GH, GD,", "// tribün seyircileri:"),
     "const ONE = [], ONE_M = [];",
-    "return { HS, MB, M, turfGrid, linesModel, boardsModel, envModel, environmentMesh, standModel, fenceModel, lightMastModel, staticMesh, surfaceDrawExtension, drawStatic, drawEnvironment, groundFillsView, crowdVerts, quadBlocks, quadMesh, visibleQuads, ContactShadows, goalNetModel, GOAL_NET_BOUNDS };"
+    "return { HS, MB, M, turfGrid, turfMesh, linesModel, boardsModel, envModel, environmentMesh, standModel, fenceModel, lightMastModel, staticMesh, surfaceDrawExtension, drawStatic, drawEnvironment, groundFillsView, crowdVerts, quadBlocks, quadMesh, visibleQuads, ContactShadows, goalNetModel, GOAL_NET_BOUNDS };"
   ].join("\n"))((v, a, b) => Math.min(b, Math.max(a, v)),
     (_, d, kind) => ({ b: d, n: d.length / ({lit: 10, tex: 8, un: 7})[kind], kind }),
     (calls, r) => calls.push([r.o, r.n]),
@@ -133,10 +133,10 @@ test("16 bit sınırını aşan sabit model indeks taşması olmadan çizilir", 
   assert.equal(mesh.parts[0].end,mesh.n);
 });
 
-test("Saha kapanınca çim, çevre, tribün ve çit indeks tamponları yalnız bir kez silinir", () => {
+test("Saha kapanınca çim, file, çevre, tribün ve çit indeks tamponları yalnız bir kez silinir", () => {
   const free=Function("freeMesh","return ({"+part("  freeWorld() {","  // hakem: siyah forma")+"}).freeWorld;")(()=>{});
   const world=()=>({
-    turf:{ib:"çim"}, lines:{ib:"çizgi"}, env:{ib:"çevre"}, goalF:[], goalN:[],
+    turf:{ib:"çim"}, lines:{ib:"çizgi"}, env:{ib:"çevre"}, goalF:[], goalN:[{ib:"file-sol"},{ib:"file-sağ"}],
     stand:[{m:{ib:"sol"}},{m:{ib:"sağ"}}],
     fence:[{L:{ib:"uç"}},{L:{ib:"ön"}},{L:{ib:"arka"}}]
   });
@@ -145,12 +145,12 @@ test("Saha kapanınca çim, çevre, tribün ve çit indeks tamponları yalnız b
   free.call(game);
   free.call(game);
   assert.equal(game.W,null);
-  assert.deepEqual(removed,["çim","çizgi","çevre","sol","sağ","uç","ön","arka"]);
+  assert.deepEqual(removed,["çim","file-sol","file-sağ","çizgi","çevre","sol","sağ","uç","ön","arka"]);
   game.W=world();
   game.X.gl.isContextLost=()=>true;
   free.call(game);
   assert.equal(game.W,null);
-  assert.equal(removed.length,8);
+  assert.equal(removed.length,10);
 });
 
 test("Kale ve tribün açılarında yalnızca tümüyle kadraj dışındaki üçgenler atlanır", () => {
@@ -203,16 +203,16 @@ test("Çim karelerinde üçgen yönü ve şerit sınırı korunur, kale içleri 
       const dx = k => at(i + k, 0) - at(i, 0);
       const dz = k => at(i + k, 2) - at(i, 2);
       assert.ok(dz(1) * dx(2) - dx(1) * dz(2) > 0);
-      if (i < 6000) {
-        const stripe = Math.floor(i / 600);
-        for (let j = i; j < i + 3; j++) assert.equal(Math.floor(ix[j] / 130), stripe);
+      if (i >= 6 && i < ix.length - 6) {
+        const stripe = Math.floor((i - 6) / 600);
+        for (let j = i; j < i + 3; j++) assert.equal(Math.floor((ix[j] - 4) / 130), stripe);
       } else {
         assert.ok(Math.abs(at(i, 0)) >= HS.HX);
         assert.equal(Math.abs(at(i, 2)), HS.GW / 2 + 0.05);
       }
     }
     // Aynı konumdaki iki şeridin farklı çim rengi ortak bir köşede erimemeli.
-    const r = 10 * (12 * 5 + 4), l = 10 * (12 * 5 + 130);
+    const r = 10 * (4 + 12 * 5 + 4), l = 10 * (4 + 12 * 5 + 130);
     assert.deepEqual(d.slice(r, r + 6), d.slice(l, l + 6));
     assert.notDeepEqual(d.slice(r + 6, r + 9), d.slice(l + 6, l + 9));
   }
@@ -274,7 +274,23 @@ test("Çit ve seyirci çizim aralığı kadrajı, üçgen sırasını ve kademe 
 test("İki kalenin ağı en sert darbenin salınımında bile çizim sınırında", () => {
   for (const side of [-1,1]) {
     const net=new MB("tex");
-    goalNetModel(net,side);
+    const { ix } = goalNetModel(net,side);
+    assert.equal(net.d.length / 8, 13 * 13 + 3 * 2 * 13);
+    assert.ok(net.d.every(Number.isFinite));
+    assert.equal(ix.length, (12 * 12 + 3 * 12) * 6);
+    assert.equal(new Set(ix).size, net.d.length / 8);
+    // Dört yüz birbirine UV ile yapışmamalı. Köşe sırası ve doku yönü sabit.
+    let offset = 0, base = 0;
+    for (const [cols, rows] of [[12,12],[12,1],[1,12],[1,12]]) {
+      for (let i=0; i<cols; i++) for (let j=0; j<rows; j++) {
+        const a = base + i * (rows + 1) + j, b = a + rows + 1;
+        assert.deepEqual([...ix.subarray(offset,offset+6)], [a,b,b+1,a,b+1,a+1]);
+        assert.ok(net.d[b*8+6] > net.d[a*8+6]);
+        assert.equal(net.d[(a+1)*8+7] > net.d[a*8+7], rows !== 1);
+        offset += 6;
+      }
+      base += (rows + 1) * (cols + 1);
+    }
     const {lo,hi}=GOAL_NET_BOUNDS[side>0?1:0];
     for (let i=0;i<net.d.length;i+=8) for (let k=0;k<3;k++) {
       const motion=k===0?0.84:0;
@@ -441,7 +457,7 @@ test("Uzak çim filtresi diğer yüzeylere, yakın kameraya ve yedek çizime ta�
     q: {lv:6}, vw:844, el:{cv:{width:675}},
     ...Function('return ({'+part('  compactPitch(', '  initGL() {')+'})')() };
   let during;
-  const draw = Function("useProg", "detailOn", "drawIndexed",
+  const draw = Function("useProg", "detailOn", "drawStatic",
     part("function drawPitchDetail(", "function drawEnvironment(") + "return ({" + part("  drawGrass(turf, F", "  draw() {") + "}).drawGrass"
   )(() => {}, () => {}, () => { during = [filters[2], filters[3]]; });
   function check(program, expected) {
@@ -509,7 +525,7 @@ function grassCamera() {
   const g = { X: { gl, aniso: {} }, tex: { grass: {} }, grassMax: 8, W: {}, fastTurf: fast, pitchDensity: { level: 2 },
     view: { sub: "live" }, cam: { ce: 0 }, q: { lv: 6 }, vw: 844, el: { cv: { width: 608 } },
     ...Function("return ({" + part("  compactPitch(", "  initGL() {") + "})")() };
-  const draw = Function("useProg", "detailOn", "drawIndexed",
+  const draw = Function("useProg", "detailOn", "drawStatic",
     part("function drawPitchDetail(", "function drawEnvironment(") + "return ({" + part("  drawGrass(turf, F", "  draw() {") + "}).drawGrass"
   )(() => {}, () => {}, () => {});
   g.athR = { compactReplay: true };
@@ -815,5 +831,58 @@ test("Yüksek iç kamerada yalnız iki binanın arka duvarı atlanır", () => {
   }
   for (const [i, actual] of chosen.entries()) {
     assert.equal(actual, i === 0 || i === 4 ? mesh.field : mesh);
+  }
+});
+
+test("Çim tek komutta çizilir ve yalnız kadraj dışı üçgenler elenir", () => {
+  const calls = [];
+  const gl = {
+    createBuffer: () => ({}), bindBuffer(_,buffer) { this.ib = buffer; },
+    bufferData(_,data) { this.ib.data = data; },
+    uniformMatrix4fv(){}, vertexAttribPointer(){}, enableVertexAttribArray(){},
+    drawElements(_,count,type,offset) { calls.push([[offset / 2, count]]); }
+  };
+  const multi = {
+    multiDrawElementsWEBGL(_,counts,a,type,offsets,b,n) {
+      calls.push(Array.from({length:n}, (_,i) => [offsets[b+i] / 2, counts[a+i]]));
+    }
+  };
+  const P = M.make(), V = M.make(), vp = M.make();
+  for (const ext of [null, multi]) {
+    const X = { gl, cur:{u:{}}, surfaceDraw:ext };
+    const mesh = turfMesh(X, 71), ix = mesh.ib.data, d = mesh.b;
+    let separated = false;
+    for (const aspect of [390/844,844/390]) for (const side of [-1,1]) {
+      for (const x of [-19,0,19]) for (const z of [-10,0,10]) {
+        M.persp(P, 0.56, aspect, 0.4, 420);
+        M.look(V, x, 9, z + side*10, x, 0, z);
+        M.mul(vp,P,V);
+        calls.length = 0;
+        drawStatic(X,mesh,vp);
+        assert.equal(calls.length,1);
+        assert.equal(gl.ib,null);
+        const ranges = calls[0], sent = new Uint8Array(ix.length);
+        if (ranges.length > 1) separated = true;
+        let end = 0, kept = 0;
+        for (const [first,n] of ranges) {
+          assert.ok(first >= end && n > 0 && first+n <= ix.length);
+          assert.equal(first%3+n%3,0);
+          sent.fill(1,first,first+n);
+          kept += n;
+          end = first+n;
+        }
+        if (x) assert.ok(kept < ix.length);
+        for (let i=0; i<ix.length; i+=3) if (!sent[i]) {
+          // Her elenen üçgenin üç köşesi aynı ekran kenarının dışında olmalı.
+          const outside = (axis,sign) => [i,i+1,i+2].every(j => {
+            const k = ix[j]*10;
+            const dot = h => vp[h]*d[k] + vp[h+8]*d[k+2] + vp[h+12];
+            return dot(3)+sign*dot(axis) < 0;
+          });
+          assert.ok([0,1].some(axis => outside(axis,1) || outside(axis,-1)));
+        }
+      }
+    }
+    assert.equal(separated,!!ext);
   }
 });
