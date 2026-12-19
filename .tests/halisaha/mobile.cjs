@@ -32,6 +32,80 @@ function field() {
   });
 }
 
+function timedControls(t) {
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  const kicks = [];
+  const g = Object.assign(field(), {
+    pKey: "shot", sKey: "pass", uKey: "thru", keys: new Set(),
+    perf: { touch() {} }, takeControl() {}, pickMate: () => 2,
+    windUp: (...args) => kicks.push(args),
+  });
+  const page = { addEventListener() {} };
+  for (const k of ["pb","sbt","ubt","tbt","wrap","take"]) {
+    g.el[k] = {
+      addEventListener(name, fn) { this[name] = fn; },
+      classList: { add() {}, remove() {} }, setPointerCapture() {}
+    };
+  }
+  const bind = Function("window", "document", "return ({" +
+    part("  bindInput() {", "  inputVec() {") + "}).bindInput")(page, page);
+  bind.call(g);
+  function send(button, type, at, timeStamp, extra) {
+    now = at;
+    g.el[button][type]({ type, timeStamp, pointerId: 4, pointerType: "touch", isTrusted: true,
+      preventDefault() {}, stopPropagation() {}, ...extra });
+  }
+  return { g, send, kicks, advance(at) { now = at; g.releaseLongShot(); } };
+}
+
+test("Geciken bırakma kısa pası kaldırmaz ve plaseyi sert şuta çevirmez", t => {
+  const { send, kicks } = timedControls(t);
+  for (const key of ["sbt", "ubt", "pb"]) {
+    send(key, "pointerdown", 1005, 1000);
+    send(key, "pointerup", 1440, key === "pb" ? 1199 : 1258);
+  }
+  assert.deepEqual(kicks, [
+    ["pass", 258 / 320, false, undefined, 2],
+    ["thru", .5, false, ""],
+    ["shot", 199 / 900, true, undefined],
+  ]);
+});
+
+test("Geç ulaşan ilk dokunuşta güç, havadan pas ve ara pas eşikleri korunur", t => {
+  const { g, send, kicks } = timedControls(t);
+  for (const key of ["sbt", "ubt", "pb"]) {
+    send(key, "pointerdown", 1300, 1000);
+    if (key === "pb") assert.equal(g.wantFirst(), 300 / 900);
+    send(key, "pointerup", 1335, key === "pb" ? 1200 : 1320);
+  }
+  assert.deepEqual(kicks, [
+    ["lob", 1, false, undefined, 2],
+    ["thru", .8, false, "high"],
+    ["shot", 200 / 900, false, undefined],
+  ]);
+});
+
+test("İptal, başka parmak ve geçersiz saatler fazladan vuruş üretmez", t => {
+  const { send, kicks } = timedControls(t);
+  for (const key of ["sbt", "ubt", "pb"]) {
+    send(key, "pointerdown", 1010, 1000);
+    send(key, "pointerup", 1350, 1340, { pointerId: 5 });
+    send(key, "pointercancel", 1370, 1360);
+    send(key, "pointerup", 1420, 1410);
+  }
+  assert.equal(kicks.length, 0);
+  for (const extra of [{ timeStamp: 0 }, { timeStamp: NaN }, { timeStamp: Date.now() },
+      { isTrusted: false }, { pointerType: "mouse" }]) {
+    send("sbt", "pointerdown", 2000, 1500, extra);
+    send("sbt", "pointerup", 2100, 1900, extra);
+    assert.equal(kicks.pop()[1], 100 / 320);
+  }
+  send("sbt", "pointerdown", 3000, 2990);
+  send("sbt", "pointerup", 3080, 2980);
+  assert.equal(kicks.pop()[1], 90 / 320);
+});
+
 function runField(x, z, ix, iz) {
   const g = field();
   g.me = { x, z, vx: 0, vz: 0, f: 0, ctl: 1, stam: 1, trip: 0, noTouch: Infinity };
@@ -1012,4 +1086,17 @@ test("Yan adım oyuncunun verdiği çapraz yönü korur ve çizgiye sıkıştır
       assert.ok(g.me.x>1);
     }
   }
+});
+
+test("Geç ulaşan şut parmak bırakılmadan otomatik vuruşa dönmez", t => {
+  const { send, kicks, advance } = timedControls(t);
+  send("pb","pointerdown",1703,1000);
+  advance(2380);
+  assert.equal(kicks.length, 0);
+  send("pb","pointerup",2575,1552);
+  assert.equal(kicks[0][1],552 / 900);
+  send("pb","pointerdown",3000,2700);
+  advance(4151);
+  assert.equal(kicks.length, 2);
+  assert.equal(kicks[1][1],1);
 });

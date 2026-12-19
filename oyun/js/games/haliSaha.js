@@ -3678,6 +3678,9 @@ class FrameStats {
   reset() {
     this.bins.fill(0);
     this.count = this.total = this.onTime = 0;
+    this.firstPeriod = this.lastPeriod = null;
+    this.periodTime = this.periodCount = 0;
+    this.nextPeriod = 30000;
     this.touchCount = this.touchTotal = this.deliveryTotal = 0;
     this.pause();
   }
@@ -3709,6 +3712,17 @@ class FrameStats {
     const ms = now - last;
     this.count++;
     this.total += ms;
+    // Yalnız etkin oyun süresini karşılaştır. Sınırı aşan karenin
+    // tamamını bir kez say, sonraki sınırı toplam süreden hesapla.
+    if (this.total >= this.nextPeriod) {
+      const end = Math.floor(this.total / 30000) * 30;
+      const fps = (this.count - this.periodCount) * 1000 / (this.total - this.periodTime);
+      this.lastPeriod = { start: this.lastPeriod?.end || 0, end, fps };
+      if (!this.firstPeriod) this.firstPeriod = this.lastPeriod;
+      this.periodCount = this.count;
+      this.periodTime = this.total;
+      this.nextPeriod = (end + 30) * 1000;
+    }
     if (ms <= 33.3 + 1e-6) this.onTime++;
     this.bins[Math.min(this.bins.length - 1, Math.round(ms * 10))]++;
   }
@@ -4190,9 +4204,12 @@ class Game {
             '\nGiriş → oyun ' + average(this.perf.deliveryTotal) +
             ' · Oyun → çizim ' + average(this.perf.touchTotal - this.perf.deliveryTotal)
           : '—';
+        const { firstPeriod: first, lastPeriod: last } = this.perf;
+        const period = p => matchTime(p.start) + '–' + matchTime(p.end) + ' ' + num(p.fps) + ' FPS';
+        const trend = first && first !== last ? '\n' + period(first) + ' · ' + period(last) : '';
         line.textContent = matchTime(r.seconds) + ' · ' + this.perf.count + ' kare · ' + num(r.fps) +
           ' FPS · P95 ' + p95 + ' ms\n33,3 ms içinde %' + num(r.pct) + ' · Hedef %95' +
-          '\nDokunma → çizim komutu ort. ' + latency;
+          trend + '\nDokunma → çizim komutu ort. ' + latency;
       } else line.textContent = 'Ölçüm maçta top oyuna girince başlar.';
       perf.querySelector('button').disabled = !r;
     };
@@ -4266,7 +4283,7 @@ class Game {
         if (e.type === 'pointerup') move?.(e);
         active.delete(btn);
         btn.classList.remove('on');
-        if (e.type === 'pointerup') release?.();
+        if (e.type === 'pointerup') release?.(e);
         else cancel?.();
       };
       for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) btn.addEventListener(type, finish);
@@ -4280,15 +4297,15 @@ class Game {
       h.mode = choose(dx, dy);
       vibrate(8);
     };
-    bind(pb, e => this.primaryDown(e), () => this.primaryUp(), () => this.cancelShot(),
+    bind(pb, e => this.primaryDown(e), e => this.primaryUp(e), () => this.cancelShot(),
       e => swipe(pb, e, () => this.charge, (x,y) =>
       Math.abs(x) > Math.abs(y) ? (x > 0 ? 'curlR' : 'curlL') : y < 0 ? 'chip' : 'low'));
-    bind(sb, e => this.secondaryDown(e), () => this.secondaryUp(), () => { this.quickPass = null; this.cancelPass(); },
+    bind(sb, e => this.secondaryDown(e), e => this.secondaryUp(e), () => { this.quickPass = null; this.cancelPass(); },
       e => swipe(sb, e, () => this.passHold, (x,y) =>
       Math.abs(x) > Math.abs(y) ? 'driven' : y < 0 ? 'wall' : 'heel'));
     bind(this.el.tbt, () => this.thirdDown());
     const unmark = () => { this.mark = null; this.thruAt = null; };
-    bind(this.el.ubt, () => this.fourthDown(), () => this.fourthUp(), unmark);
+    bind(this.el.ubt, e => this.fourthDown(e), e => this.fourthUp(e), unmark);
     this.onDown = (e) => {
       if (e.target.closest('.panel.on, button, a, .em-pal, dialog')) return;
       if (this.rpOn) { this.skipReplay(); return; }
@@ -4499,17 +4516,34 @@ class Game {
     if (I[3] >= 0.45 - (this.pKey === 'vo' ? band : 0)) return 'vo';
     return 'shot';
   }
+  // Basma ve bırakma farklı sürelerle kuyrukta kalabilir. Güç halkası ve
+  // vuruş kararı aynı saatten başlasın. Eski veya uyumsuz saatleri kullanma.
+  pressTime(e, start = 0) {
+    const now = performance.now(), t = e?.timeStamp;
+    return e?.isTrusted && e.pointerType === 'touch' && t > 0 && t >= start && t <= now && (start > 0 || now - t <= 1000)
+      ? t : now;
+  }
   primaryDown(e) {
     if (!this.canAct() || this.me.wind) return;
-    if (this.iOwn() || !(this.seg && this.seg.own >= 0)) { this.charge = { t0: performance.now(), x: e?.clientX, y: e?.clientY }; this.airQ = this.quickPass = null; this.el.zn.style.display = ''; return; }
+    if (this.iOwn() || !(this.seg && this.seg.own >= 0)) {
+      // Gücü dokunuş saatinden hesapla. Otomatik vuruşun bekleme süresi
+      // ise geç gelen basma olayı işlenmeden başlamasın.
+      this.charge = { t0: this.pressTime(e), received: performance.now(), x: e?.clientX, y: e?.clientY };
+      this.airQ = this.quickPass = null;
+      this.el.zn.style.display = '';
+      return;
+    }
     this.doTackle();
   }
-  primaryUp() {
+  releaseLongShot() {
+    if (this.charge && performance.now() - this.charge.received > 1150 && this.iOwn()) this.primaryUp();
+  }
+  primaryUp(e) {
     const c = this.charge;
     if (!c) return;
     this.cancelShot();
     if (!this.canAct()) return;
-    const held = performance.now() - c.t0, p = clamp(held / 900, 0.12, 1);
+    const held = this.pressTime(e, c.t0) - c.t0, p = clamp(held / 900, 0.12, 1);
     // dokunup bırakmak: plase (köşeye kavisli, isabetli); basılı tutmak: sert şut (halka)
     if (this.iOwn()) { this.windUp('shot', p, held < 200 && !c.mode, c.mode); return; }
     // top serbestse (gelen pas, orta, sekme): bırakınca da bekler; top ayağına / kafana gelince ilk dokunuşta vurur
@@ -4532,7 +4566,7 @@ class Game {
   }
   secondaryDown(e) {
     if (!this.canAct() || this.me.wind) return;
-    if (this.iOwn()) { this.passHold = { t0: performance.now(), x: e?.clientX, y: e?.clientY }; return; }
+    if (this.iOwn()) { this.passHold = { t0: this.pressTime(e), x: e?.clientX, y: e?.clientY }; return; }
     if (this.incomingPass()) {
       this.cancelShot();
       this.quickPass = { until: this.srvNow() + 850, id: this.seg.id, target: this.pickMate() };
@@ -4542,11 +4576,11 @@ class Game {
     if (this.mateOwns()) { this.doCall(); return; }
     this.press = true;   // BASKI: basılı tuttukça topa / topçuya kendiliğinden koşar
   }
-  secondaryUp() {
+  secondaryUp(e) {
     const h = this.passHold;
     this.cancelPass();
     if (!h || !this.canAct() || !this.iOwn()) return;
-    const power = clamp((performance.now() - h.t0) / 320, 0, 1);
+    const power = clamp((this.pressTime(e, h.t0) - h.t0) / 320, 0, 1);
     const lob = !h.mode && power === 1;
     const target = this.pickMate(h.mode || (lob ? 'lob' : ''));
     this.windUp(lob ? 'lob' : 'pass', power, false, h.mode, target);
@@ -4562,9 +4596,9 @@ class Game {
     this.doSlide(Math.atan2(pz - m.z, px - m.x));
   }
   // Aynı tuş hücumda ara pas, savunmada basılı tutulduğu sürece markaj.
-  fourthDown() {
+  fourthDown(e) {
     if (!this.canAct() || this.me.wind) return;
-    if (this.iOwn()) { this.thruAt = performance.now(); return; }
+    if (this.iOwn()) { this.thruAt = this.pressTime(e); return; }
     if (this.mateOwns()) return;
     let best = Infinity;
     this.mark = null;
@@ -4574,11 +4608,11 @@ class Game {
       if (d < best) { this.mark = e; best = d; }
     }
   }
-  fourthUp() {
+  fourthUp(e) {
     const t = this.thruAt;
     this.mark = this.thruAt = null;
     if (t == null || !this.canAct() || !this.iOwn()) return;
-    const high = performance.now() - t >= 320;
+    const high = this.pressTime(e, t) - t >= 320;
     this.windUp('thru', high ? 0.8 : 0.5, false, high ? 'high' : '');
   }
   mateOwns() { const s = this.seg; return !!(s && s.own >= 0 && s.own !== this.meI && this.ents[s.own] && this.ents[s.own].team === this.myTeam); }
@@ -8226,7 +8260,7 @@ Object.assign(Game.prototype, {
       el.pw.setAttribute('stroke-dasharray', `${(p * this.CIRC).toFixed(1)} ${this.CIRC}`);
       el.pw.classList.toggle('ok', p >= 0.55 && p <= 0.88);
       el.pw.classList.toggle('hot', p > 0.88);
-      if (performance.now() - this.charge.t0 > 1150 && this.iOwn()) this.primaryUp();
+      this.releaseLongShot();
     }
     // pas hedefi göstergesi
     this.passTgt = own && (this.passHold || this.joy || this.keys.size) ?

@@ -1211,3 +1211,34 @@ test("Kesintiden önceki dokunma yeni giriş ölçümüne karışmaz", () => {
   assert.equal(stats.deliveryTotal, 6);
   assert.equal(stats.touchTotal, 14);
 });
+
+test("İlk ve son tamamlanan 30 saniye karşılaştırılır, ara ve yarım bölüm dışarıda kalır", () => {
+  const stats = new FrameStats();
+  let now = 0;
+  stats.sample(now, true);
+  const advance = (n, ms) => { for (let i = 0; i < n; i++) stats.sample(now += ms, true); };
+  advance(1500, 20);
+  assert.deepEqual(stats.firstPeriod, { start: 0, end: 30, fps: 50 });
+  assert.equal(stats.lastPeriod, stats.firstPeriod);
+  advance(300, 25);
+  stats.sample(now += 200, false);
+  stats.sample(now += 90000, true);
+  advance(900, 25);
+  advance(500, 50);
+  assert.deepEqual(stats.lastPeriod, { start: 30, end: 60, fps: 40 });
+  advance(100, 50);
+  assert.deepEqual(stats.lastPeriod, { start: 60, end: 90, fps: 20 });
+  assert.equal(stats.firstPeriod.fps, 50);
+  stats.reset();
+  assert.equal(stats.firstPeriod, null);
+  assert.equal(stats.lastPeriod, null);
+});
+
+test("On dakikada dönem sınırını aşan kareler süre kaydırmaz", () => {
+  const stats = new FrameStats();
+  stats.sample(0, true);
+  for (let t = 29; t < 600030; t += 29) stats.sample(t, true);
+  assert.equal(stats.lastPeriod.start, 570);
+  assert.equal(stats.lastPeriod.end, 600);
+  assert.ok(Math.abs(stats.lastPeriod.fps - 1000 / 29) < 1e-6);
+});
