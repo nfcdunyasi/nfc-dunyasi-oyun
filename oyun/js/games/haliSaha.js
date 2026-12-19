@@ -5769,6 +5769,41 @@ function rotMul(R, ax, ay, az, a) {
 }
 
 /* ============================ çizim ============================ */
+// floodBeams tek renkte, katkılı çizilir. Sis mesafesinin doğrusal kısmını
+// köşelerde hesapla. Sınırdan geçen üçgenlerde kırpmayı pikselde tut.
+const BEAM_VS = `attribute vec3 aP;attribute vec4 aC;
+uniform mat4 uVP,uM;
+uniform vec3 uCam;
+uniform vec2 uFogR;
+uniform float uAlpha;
+varying vec2 vBeam;
+void main(){
+  vec4 w=uM*vec4(aP,1.0);
+  vBeam=vec2(aC.a*uAlpha,(length(w.xyz-uCam)-uFogR.x)/(uFogR.y-uFogR.x));
+  gl_Position=uVP*w;
+}`;
+const BEAM_FS = `precision mediump float;
+varying vec2 vBeam;
+void main(){
+  float light=vBeam.x*(1.0-clamp(vBeam.y,0.0,1.0));
+  gl_FragColor=vec4(vec3(1.0,0.97,0.85)*light,1.0);
+}`;
+
+function drawBeams(X, beamProg, F, tod, fogA, fogB, mesh) {
+  const gl = X.gl;
+  gl.blendFunc(gl.ONE, gl.ONE);
+  if (beamProg) {
+    useProg(X, beamProg, F, tod);
+    gl.uniform2f(beamProg.u.uFogR, fogA, fogB);
+    drawMesh(X, mesh, ONE_M, ONE3, tod.stars ? 1 : 0.6);
+  }
+  // Ok, parıltılar ve izler her iki yolda da ortak programı bekler.
+  useProg(X, X.un, F, tod);
+  if (X.un.u.uFogR) gl.uniform2f(X.un.u.uFogR, fogA, fogB);
+  gl.uniform1f(X.un.u.uAdd, 1);
+  if (!beamProg) drawMesh(X, mesh, ONE_M, ONE3, tod.stars ? 1 : 0.6);
+}
+
 const NET_VS = `attribute vec3 aP;attribute vec3 aN;attribute vec2 aT;uniform mat4 uVP;uniform mat4 uM;uniform vec3 uCam;varying vec2 vT;varying float vD;
 uniform vec4 uHit;
 void main(){vec4 w=uM*vec4(aP,1.0);
@@ -6263,6 +6298,8 @@ Object.assign(Game.prototype, {
     this.mk = mk;
     this.athR = new AthR(X);
     this.netProg = X.mkProg(NET_VS, NET_FS, ['aP', 'aN', 'aT']);
+    try { this.beamProg = X.mkProg(BEAM_VS, BEAM_FS, ['aP', 'aC']); }
+    catch (err) { this.beamProg = null; console.warn('[hs] projektör', err && err.message); }
     this.crowdProg = X.mkProg(CROWD_VS, CROWD_FS, ['aP', 'aQ', 'aR']);
     this.rainProg = X.mkProg(RAIN_VS, RAIN_FS, ['aS']);
     this.splProg = X.mkProg(SPL_VS, SPL_FS, ['aS']);
@@ -7576,11 +7613,7 @@ Object.assign(Game.prototype, {
       drawMesh(X, W.goalN[k], ONE_M, ONE, 0.85);
     }
     // katkılı: ışık konileri, projektör parıltıları, iz, parçacıklar
-    useProg(X, X.un, F, tod);
-    if (X.un.u.uFogR) gl.uniform2f(X.un.u.uFogR, fogA, fogB);
-    gl.blendFunc(gl.ONE, gl.ONE);
-    gl.uniform1f(X.un.u.uAdd, 1);
-    drawMesh(X, distant ? W.wideCones : W.cones, ONE_M, ONE3, tod.stars ? 1 : 0.6);
+    drawBeams(X, this.beamProg, F, tod, fogA, fogB, distant ? W.wideCones : W.cones);
     // sen oku
     if (this.ref && this.ref.show && v.phase === 'play' && !this.rpOn) {
       {

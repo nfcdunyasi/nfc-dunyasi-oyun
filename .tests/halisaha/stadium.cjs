@@ -262,6 +262,9 @@ test("Geniş kamerada aynı direkteki ışık huzmeleri toplam parlaklığı kor
     for (let i=0; i<n; i++) {
       const j = i*21;
       sum += mb.d[j+6];
+      for (const offset of [3,10,17]) {
+        assert.deepEqual(mb.d.slice(j+offset,j+offset+3),[1,0.97,0.85]);
+      }
       assert.equal(mb.d[j+13]+mb.d[j+20],0);
       const group = Math.floor(i/(wide ? 12 : 24));
       const offset = wide ? 2.5 : i%24 < 12 ? 0 : 5;
@@ -269,6 +272,30 @@ test("Geniş kamerada aynı direkteki ışık huzmeleri toplam parlaklığı kor
     }
     assert.ok(Math.abs(sum-96*.045)<1e-6);
     assert.ok(mb.d.every(Number.isFinite));
+  }
+});
+
+test("Projektör sisi ve parlaklığı iki çizim yolunda korunur, ok ve izler ortak programa döner", () => {
+  const general = {u:{uFogR:"ortak",uAdd:"katkı"}}, beam = {u:{uFogR:"ışık"}};
+  const mesh = {}, frame = {}, draws = [], fog = {};
+  const X = {un:general, gl:{
+    ONE:1,
+    blendFunc(a,b){ this.blend = [a,b]; },
+    uniform2f(key,a,b){ assert.equal(key,X.cur.u.uFogR); fog[key] = [a,b]; },
+    uniform1f(key,val){ assert.equal(key,"katkı"); this.add = val; }
+  }};
+  const draw = Function("useProg","drawMesh","ONE_M","ONE3",
+    part("function drawBeams(", "const NET_VS =") + "return drawBeams;")(
+    (x,p,f)=>{ assert.equal(f,frame); x.cur=p; x.gl.add=0; },
+    (x,m,model,tint,alpha)=>{ assert.equal(m,mesh); draws.push([x.cur,alpha,fog[x.cur.u.uFogR],x.gl.blend]); },
+    [],[1,1,1]);
+  for (const prog of [beam,null]) for (const stars of [true,false]) {
+    X.gl.blend = fog.ortak = fog.ışık = null;
+    draw(X,prog,frame,{stars},29,64,mesh);
+    assert.deepEqual(draws.splice(0),[[prog || general,stars ? 1 : 0.6,[29,64],[1,1]]]);
+    assert.equal(X.cur,general);
+    assert.equal(X.gl.add,1);
+    assert.deepEqual(fog.ortak,[29,64]);
   }
 });
 
