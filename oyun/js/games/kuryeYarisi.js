@@ -5388,7 +5388,7 @@ class Game {
     this.hand = handLoad();
     w.classList.add('ky-courier', 'hand-' + this.hand);
     // Sadece Kurye'nin stil önbelleğini bu sürümle eşleştir.
-    w.dataset.kyVersion = '35';
+    w.dataset.kyVersion = '36';
     const arrow = (angle) => `<svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32" fill="currentColor">
       <path transform="rotate(${angle} 16 16)" d="M14 3a3 3 0 0 1 4 0l11 11a3 3 0 0 1-4 4l-6-6v15a3 3 0 0 1-6 0V12l-6 6a3 3 0 0 1-4-4Z"/>
     </svg>`;
@@ -5428,7 +5428,16 @@ class Game {
       </div>
       <div class="ctl off" role="group" aria-label="Sürüş kontrolleri" inert>
         <button type="button" class="cb l" aria-label="Sola">${arrow(-90)}</button>
-        <button type="button" class="cb j" aria-label="Zıpla">${arrow(0)} ZIPLA</button>
+        <button type="button" class="cb j" aria-label="Zıpla">
+          ${arrow(0)}
+          <svg class="ky-wait" display="none" aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+            <circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>
+          </svg>
+          <svg class="ky-queued" display="none" aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m4 12 5 5L20 6"/>
+          </svg>
+          <b class="ky-jump-label">ZIPLA</b>
+        </button>
         <button type="button" class="cb r" aria-label="Sağa">${arrow(90)}</button>
       </div>
       <div class="msg"></div>
@@ -5462,6 +5471,7 @@ class Game {
       deliveryTitle: q('.ky-delivery strong'), deliveryInfo: q('.ky-delivery span'),
       combo: q('.ky-combo'), chain: q('.ky-combo strong'), countdown: q('.ky-combo i'),
       items: q('.ky-items'), total: q('.ky-items b'), remaining: q('.ky-left b'), charge: q('.ky-charge b'),
+      jumpLabel: q('.ky-jump-label'),
       ctl: q('.ctl'), bl: q('.cb.l'), bj: q('.cb.j'), br: q('.cb.r'), msg: q('.msg'), panel: q('.panel'), hud: q('.hud'), toastk: q('.toastk'), tip: q('.tip'),
     };
     // Kısa yön uyarısı motosikletin ve dokunma alanlarının üstünde kalmasın.
@@ -5493,7 +5503,6 @@ class Game {
     const press = (k) => {
       if (!this.canCtl()) return;
       this.inp[k] = 1;
-      if (k === 'j') vibrate(8);
       buttons[k].classList.add('on');
       clearTimeout(flashes[k]);
       flashes[k] = setTimeout(() => buttons[k].classList.remove('on'), 120);
@@ -5582,6 +5591,52 @@ class Game {
     const r = this.me;
     if (!v || !r || r.done || (v.phase !== 'ready' && v.phase !== 'race')) return false;
     return this.ctx.serverNow() >= v.startAt;
+  }
+
+  // KY.step önce zıplamayı dener, sonra cezayı azaltır. Eşitlikte de
+  // bir fizik adımı daha beklenir. Düğme hiçbir komutu engellemez.
+  jumpWait(r) {
+    const left = r.stun - .6*r.stunMax;
+    return left >= 0 ? (Math.floor(left*120)+1)/120 : 0;
+  }
+
+  showControls(r) {
+    const {bl,br,bj,jumpLabel} = this.el;
+    const lane = r ? r.lane : 1;
+    if (this.controlLane !== lane) {
+      this.controlLane = lane;
+      bl.classList.toggle('ky-edge',lane===0);
+      br.classList.toggle('ky-edge',lane===2);
+      bl.setAttribute('aria-label',lane===0 ? 'Sola, en sol şerittesin' : 'Sola');
+      br.setAttribute('aria-label',lane===2 ? 'Sağa, en sağ şerittesin' : 'Sağa');
+    }
+    const wait = r ? this.jumpWait(r) : 0;
+    // Erken bir dokunuş, mevcut 160 ms'lik kuyrukta kilit açılana
+    // kadar kalabiliyorsa onay göster. Havada iniş zamanı kesin değil.
+    const queued = r && r.jumpQ >= 0 && r.t-r.jumpQ+wait <= .16;
+    const state = r?.air ? 'air' : queued ? 'queued' : wait ? 'wait' : r?.stun ? 'ready' : '';
+    if (state !== this.jumpState) {
+      this.jumpState = state;
+      bj.dataset.jump = state;
+      bj.setAttribute('aria-label',state==='air' ? 'Zıpla, havadasın' :
+        state==='queued' ? 'Zıplama sırada' : state==='wait' ? 'Zıpla, toparlanıyorsun' : 'Zıpla');
+      if (state !== 'wait') {
+        jumpLabel.textContent = state==='air' ? 'HAVADA' : state==='queued' ? 'SIRADA' : 'ZIPLA';
+        bj.style.removeProperty('--ky-recovery');
+        this.jumpTicks = this.jumpFill = null;
+      }
+    }
+    if (state !== 'wait') return;
+    const ticks = Math.ceil(wait*10);
+    if (ticks !== this.jumpTicks) {
+      this.jumpTicks = ticks;
+      jumpLabel.textContent = fmtSec(ticks*100);
+    }
+    const fill = Math.round(clamp((r.stunMax-r.stun)/(.4*r.stunMax),0,1)*32);
+    if (fill !== this.jumpFill) {
+      this.jumpFill = fill;
+      bj.style.setProperty('--ky-recovery',fill/32);
+    }
   }
 
   /* ---------- sunucudan gelen durum ---------- */
@@ -5782,6 +5837,7 @@ class Game {
     this.turboSpanMs = 0;
     this.turboCount = this.streakCredit = this.exhaustCredit = 0;
     this.inp.l = 0; this.inp.r = 0; this.inp.j = 0;
+    this.showControls(null);
     this.ghosts.forEach((g) => g.lbl?.remove());
     this.ghosts.clear();
     this.dots.forEach((d) => d.remove());
@@ -6438,11 +6494,18 @@ class Game {
     const pose = this.bikePose(rider);
     pose.pitch = pose.dip = pose.deflect = pose.lean = pose.look = 0;
     pose.tilt = pose.roll;
-    pose.skid = pose.lift = pose.slide = 0;
+    pose.skid = pose.lift = pose.slide = pose.recover = 0;
     if (this.motionPref?.matches || rider.done || this.view?.phase !== 'race') return pose;
-    const active = rider === this.me ? !rider.stun && !this.spin :
-      rider.on && rider.fresh && rider.f == null && !rider.spin;
-    if (active) {
+    // Sürücü önce gidona yüklenir, sonra bakış ve omuzlar yönü yeniden
+    // izler. Tekerlerin yönü ve şerit komutları bu geçişten etkilenmez.
+    if (rider === this.me) {
+      const t = rider.stun > 0 ? clamp(1-rider.stun/rider.stunMax,0,1) : 1;
+      const u = this.spin ? 0 : clamp((t-.28)/.3,0,1);
+      const follow = u*u*(3-2*u);
+      pose.lean = pose.shift*follow;
+      pose.look = pose.turn*follow;
+      if (!rider.air) pose.recover = 16*t*t*(1-t)*(1-t);
+    } else if (rider.on && rider.fresh && rider.f == null && !rider.spin) {
       pose.lean = pose.shift;
       pose.look = pose.turn;
     }
@@ -6464,6 +6527,7 @@ class Game {
       }
     }
     this.fallPose(pose,rider);
+    pose.recover *= 1-Math.abs(pose.skid);
     return pose;
   }
 
@@ -6513,6 +6577,7 @@ class Game {
         this.burst(px, 0.15, pz + 0.6, 4, [0.75, 0.72, 0.68], 1.2, 0.12, false, 0.5, 6, -r.v * 0.7);
         break;
       case 'jump': case 'ramp': {
+        if (name === 'jump') vibrate(8);
         this.snd.fx(name);
         this.contact(name, name === 'jump' ? .38 : .62);
         if (name === 'ramp') {
@@ -7476,7 +7541,7 @@ class Game {
     const arms = this.sleeves || (this.sleeves = this.buildSleeves());
     const {a,b,c} = this.mats;
     const lean = pose.lean, skid = pose.skid || 0;
-    const tuck = -.09*Math.abs(lean) - .16*Math.abs(skid);
+    const tuck = -.09*Math.abs(lean) - .16*Math.abs(skid) - .14*(pose.recover || 0);
     this.riderPivot(a,.92,.235,.075*lean,tuck,.205*lean);
     M.mul(b,mm,a);
     put(b,kit.body);
@@ -9588,7 +9653,8 @@ class Game {
     g.fillRect(-8, 5, 16, 8);
     g.drawImage(bag.canvas, ...bag.rear, -5, 5, 10, 8);
     // Eller gidonda kalırken omuzlar dönüşün içine kayar.
-    const shift = -pose.lean*4.2-12*pose.skid, tuck = Math.abs(pose.lean)*1.6+2*Math.abs(pose.skid);
+    const shift = -pose.lean*4.2-12*pose.skid;
+    const tuck = Math.abs(pose.lean)*1.6+2*Math.abs(pose.skid)+2.6*pose.recover;
     g.beginPath();
     g.moveTo(-12,-9); g.lineTo(-10+shift*.48,1-tuck);
     g.lineTo(shift,3-tuck); g.lineTo(10+shift*.48,1-tuck); g.lineTo(12,-9);
@@ -10332,6 +10398,7 @@ class Game {
     if (v.phase === 'ready' && (v.startAt - sNow <= 3300) !== (this.panelKey === 'count')) this.panel();
     // kontroller
     const hideControls = !r || r.done || !racing || el <= -3.2;
+    this.showControls(!hideControls && v.phase==='race' && el>=0 ? r : null);
     this.el.ctl.classList.toggle('off', hideControls);
     if (this.el.ctl.inert !== hideControls) this.el.ctl.inert = hideControls;
     this.el.meter.style.display = r && racing && !r.done && !this.panelLow ? '' : 'none';

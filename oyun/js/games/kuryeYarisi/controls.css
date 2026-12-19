@@ -12,6 +12,7 @@
 }
 #ky.ky-courier .ctl.off .cb { pointer-events: none; }
 #ky.ky-courier .ctl .cb {
+  position: relative;
   width: var(--ky-key);
   height: var(--ky-key);
   border-radius: 30%;
@@ -58,6 +59,72 @@
   box-shadow: 0 1px 0 #100d20;
 }
 
+/* Şerit sınırında ok görünür kalır. Sınır çizgisi, renk olmadan da okunur. */
+#ky.ky-courier .ctl .cb.ky-edge {
+  color: #bdbacd;
+  border-color: #a6a2bd;
+  background: #211f35dc;
+}
+#ky.ky-courier .ctl .ky-edge::before {
+  content: "";
+  position: absolute;
+  top: 31%;
+  height: 38%;
+  width: 3px;
+  border-radius: 2px;
+  background: currentColor;
+}
+#ky.ky-courier .ky-edge.l::before { left: calc(50% - 19px); }
+#ky.ky-courier .ky-edge.r::before { right: calc(50% - 19px); }
+#ky.ky-courier .ctl .ky-edge:is(.on, :active) {
+  color: #ffce78;
+  border-color: currentColor;
+}
+#ky.ky-courier .ky-jump-label {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+#ky.ky-courier .cb.j :is(.ky-wait, .ky-queued),
+#ky.ky-courier .cb.j:is([data-jump="wait"], [data-jump="queued"]) svg:first-child {
+  display: none;
+}
+#ky.ky-courier .cb.j[data-jump="wait"] .ky-wait,
+#ky.ky-courier .cb.j[data-jump="queued"] .ky-queued { display: block; }
+#ky.ky-courier .ctl .cb.j[data-jump="wait"] {
+  color: #ffdb90;
+  background: linear-gradient(#482f2e, #271a29);
+  border-color: #ffb965;
+  padding-bottom: 5px;
+}
+#ky.ky-courier .cb.j[data-jump="wait"]::after {
+  content: "";
+  position: absolute;
+  left: 19%;
+  bottom: 5px;
+  width: 62%;
+  height: 4px;
+  background: currentColor;
+  border-radius: 3px;
+  transform: scaleX(var(--ky-recovery, 0));
+  transform-origin: left;
+}
+#ky.ky-courier .ctl .cb.j[data-jump="queued"] {
+  background: #8eefff;
+  color: #10213b;
+}
+#ky.ky-courier .ctl .cb.j[data-jump="ready"] {
+  color: #0c302d;
+  background: linear-gradient(#a7ffdb, #4be2a9);
+}
+#ky.ky-courier .ctl .cb.j[data-jump="air"] {
+  background: #162b43ed;
+  border-color: #9beaff;
+  color: #b5f4ff;
+}
+#ky.ky-courier.hand-2 .cb.j[data-jump="wait"] { gap: 1px; }
+#ky.ky-courier.hand-2 .cb.j[data-jump="wait"] svg { height: 20px; }
+
 /* Tek elde sayaç ile düğmeler ekranın karşı köşelerini paylaşır. */
 #ky.ky-courier:is(.hand-r, .hand-l) .meter {
   max-width: calc(100% - var(--ky-left) - var(--ky-right) - 2 * var(--ky-key) - 2 * var(--ky-gap));
@@ -80,6 +147,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  #ky.ky-courier .cb.j[data-jump="wait"]::after { display: none; }
   #ky.ky-courier .ctl, #ky.ky-courier .ctl .cb { transition: none; }
   #ky.ky-courier .ctl .cb.glow { animation: none; }
   #ky.ky-courier .ctl .cb:is(.on, :active) { transform: none; }
