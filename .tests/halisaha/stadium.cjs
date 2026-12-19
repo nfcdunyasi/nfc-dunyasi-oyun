@@ -73,6 +73,86 @@ test("Kale arkasındaki çevre tek geçişte çizilir, doku ayarı sonraki nesne
   }
 });
 
+test("Tribün ve çit köşeleri paylaşılırken renk, normal, üçgen sırası ve görünür bölümler korunur", () => {
+  const gl = {
+    ARRAY_BUFFER:1, ELEMENT_ARRAY_BUFFER:2, UNSIGNED_SHORT:3, TRIANGLES:4,
+    createBuffer:()=>({}),
+    bindBuffer(target,buffer) {
+      if (target===this.ELEMENT_ARRAY_BUFFER) { this.ib=buffer; if (buffer) this.binds++; }
+    },
+    bufferData(target,indices) { this.ib.data=indices; },
+    enableVertexAttribArray(){}, vertexAttribPointer(){}, uniformMatrix4fv(){},
+    uniform1f(_,v){ this.glow=v; },
+    drawElements(mode,n,type,offset) {
+      assert.equal(mode,this.TRIANGLES);
+      assert.equal(type,this.UNSIGNED_SHORT);
+      assert.equal(this.ib,this.expected);
+      this.calls.push([offset/2,n]);
+    }
+  };
+  const X={gl,cur:{u:{uGlow:1}}};
+  const models = [
+    ...[-1,1].map(s=>(mb,split)=>standModel(mb,s,48,split)),
+    ...[-1,0,1].map(s=>(mb,split)=>fenceModel(mb,new MB("tex"),s,split))
+  ];
+  let multiple=false;
+  for (const fill of models) {
+    const raw=staticMesh(null,fill), mesh=staticMesh(X,fill,true);
+    const ix=mesh.ib.data;
+    assert.ok(ix instanceof Uint16Array);
+    assert.equal(mesh.count,raw.n);
+    assert.equal(ix.length,raw.n);
+    assert.ok(mesh.b.byteLength+ix.byteLength < raw.n*40);
+    assert.deepEqual(mesh.parts,raw.parts);
+    for (let i=0;i<ix.length;i++) for (let k=0;k<10;k++) {
+      assert.ok(mesh.b[ix[i]*10+k]===Math.fround(raw.b[i*10+k]));
+    }
+    for (const side of [-1,1]) for (const x of [-18,0,18]) {
+      const vp=new Float32Array(16), P=new Float32Array(16), V=new Float32Array(16);
+      M.persp(P,0.56,2.16,0.4,420);
+      M.look(V,x,11.62,side*17,x,1,0);
+      M.mul(vp,P,V);
+      const calls=[];
+      drawStatic(calls,raw,vp);
+      gl.calls=[]; gl.expected=mesh.ib; gl.binds=0;
+      drawStatic(X,mesh,vp,1.4);
+      assert.deepEqual(gl.calls,calls);
+      assert.equal(gl.binds,calls.length ? 1 : 0);
+      assert.equal(gl.ib,null);
+      if (calls.length) assert.equal(gl.glow,1.4);
+      multiple ||= calls.length>1;
+    }
+  }
+  assert.ok(multiple);
+});
+
+test("16 bit sınırını aşan sabit model indeks taşması olmadan çizilir", () => {
+  const mesh=staticMesh(null,mb=>{ mb.d=new Float32Array(65538*10); },true);
+  assert.equal(mesh.ib,undefined);
+  assert.equal(mesh.n,65538);
+  assert.equal(mesh.parts[0].end,mesh.n);
+});
+
+test("Saha kapanınca çim, tribün ve çit indeks tamponları yalnız bir kez silinir", () => {
+  const free=Function("freeMesh","return ({"+part("  freeWorld() {","  // hakem: siyah forma")+"}).freeWorld;")(()=>{});
+  const world=()=>({
+    turf:{ib:"çim"}, goalF:[], goalN:[],
+    stand:[{m:{ib:"sol"}},{m:{ib:"sağ"}}],
+    fence:[{L:{ib:"uç"}},{L:{ib:"ön"}},{L:{ib:"arka"}}]
+  });
+  const removed=[];
+  const game={W:world(),X:{gl:{isContextLost:()=>false,deleteBuffer:b=>removed.push(b)}}};
+  free.call(game);
+  free.call(game);
+  assert.equal(game.W,null);
+  assert.deepEqual(removed,["çim","sol","sağ","uç","ön","arka"]);
+  game.W=world();
+  game.X.gl.isContextLost=()=>true;
+  free.call(game);
+  assert.equal(game.W,null);
+  assert.equal(removed.length,6);
+});
+
 test("Kale ve tribün açılarında yalnızca tümüyle kadraj dışındaki üçgenler atlanır", () => {
   const meshes = [staticMesh(null, (mb, split) => envModel(mb, new MB("tex"), 29, split))];
   for (const side of [-1, 1]) {

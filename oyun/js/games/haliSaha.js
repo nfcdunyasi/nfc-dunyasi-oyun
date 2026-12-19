@@ -604,10 +604,9 @@ function buildIndexed(X, { mb, ix }) {
   return mesh;
 }
 
-function drawIndexed(X, mesh, model = ONE_M) {
+function bindIndexed(X, mesh, model, glow) {
   const gl = X.gl;
   gl.bindBuffer(gl.ARRAY_BUFFER, mesh.b);
-  // Çim ve top aynı konum, normal ve renk düzenini kullanır.
   for (let i = 0; i < 3; i++) {
     gl.enableVertexAttribArray(i);
     gl.vertexAttribPointer(i, i === 2 ? 4 : 3, gl.FLOAT, false, 40, i * 12);
@@ -617,8 +616,13 @@ function drawIndexed(X, mesh, model = ONE_M) {
   gl.uniformMatrix4fv(u.uM, false, model);
   if (u.uAlpha) gl.uniform1f(u.uAlpha, 1);
   if (u.uTint) gl.uniform3fv(u.uTint, ONE3);
-  if (u.uGlow) gl.uniform1f(u.uGlow, 1);
+  if (u.uGlow) gl.uniform1f(u.uGlow, glow);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ib);
+}
+
+function drawIndexed(X, mesh, model = ONE_M) {
+  const gl = X.gl;
+  bindIndexed(X, mesh, model, 1);
   gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
 }
@@ -689,6 +693,8 @@ function fenceModel(mb, mbN, side, split) {
   // side: 0 = uzun kenarlar hariç her şey (uçlar ve köşeler), ±1 = o uzun kenar (z işaretine göre)
   const P = rimPath(-0.08, 0.5);
   const post = C('#22382c', -0.35), rail = C('#2a4535', -0.35);
+  // Direk zemine oturur. Yalnız üst kapak ve yan yüzler görünür.
+  const addPost = (x, z) => mb.cyl(x, 0, z, 0.06, FENCE_H, 0.05, 8, post, post, 't');
   let acc = 0, last = -99, nextBlock = 0;
   for (let i = 0; i < P.length - 1; i++) {
     const [x0, z0] = P[i], [x1, z1, nx1, nz1] = P[i + 1];
@@ -703,7 +709,7 @@ function fenceModel(mb, mbN, side, split) {
     const nearMouth = Math.abs(Math.abs(x0) - HX) < 0.4 && Math.abs(z0) < GW / 2 + 0.5;
     if ((acc - last >= 3.4 || i === 0) && !nearMouth) {
       last = acc;
-      mb.cyl(x0, 0, z0, 0.06, FENCE_H, 0.05, 8, post);
+      addPost(x0, z0);
     }
     // korkuluklar (üstte ve ortada)
     const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
@@ -716,7 +722,7 @@ function fenceModel(mb, mbN, side, split) {
   }
   if (side === 0) for (const s of [-1, 1]) {
     split();
-    for (const zs of [-1, 1]) mb.cyl(s * (HX + 0.08), 0, zs * (GW / 2 + 0.55), 0.06, FENCE_H, 0.05, 8, post);
+    for (const zs of [-1, 1]) addPost(s * (HX + 0.08), zs * (GW / 2 + 0.55));
   }
 }
 // kale: direkler + üst direk (beyaz, parlak), arka çerçeve; file ayrı (saydam doku)
@@ -814,9 +820,35 @@ function floodBeams(mb, lamps, wide) {
 }
 
 // çevre: asfalt, kaldırım, kulüp binası, ağaçlar, uzak apartmanlar, banklar
+// Yan yana üçgenler ortak köşenin ışığını bir kez hesaplayabilsin.
+// Konum, normal ve rengin on bileşeni de eşleşmeli. Keskin kenarları ayır.
+function indexStatic(mb) {
+  const n = mb.d.length / 10;
+  if (n > 65535) return null;
+  const data = new Float32Array(mb.d), ix = new Uint16Array(n);
+  let end = 0;
+  for (let i = 0; i < n; i++) {
+    const src = i * 10;
+    let dst = end;
+    // Dörtgenlerin ortak iki köşesi ve komşu yüzler için kısa bir pencere yeterli.
+    for (let j = end - 10; j >= 0 && j >= end - 120; j -= 10) {
+      let k = 0;
+      while (k < 10 && data[j + k] === data[src + k]) k++;
+      if (k === 10) { dst = j; break; }
+    }
+    if (dst === end) {
+      if (dst !== src) data.copyWithin(dst, src, src + 10);
+      end += 10;
+    }
+    ix[i] = dst / 10;
+  }
+  mb.d = data.subarray(0, end);
+  return { mb, ix };
+}
+
 // Sabit, aydınlatılan nesneler aynı WebGL tamponunda kalır. Dünya konumundaki
 // köşelerden her grubun sınırlarını sadece saha oluşturulurken hesapla.
-function staticMesh(X, fill) {
+function staticMesh(X, fill, indexed = false) {
   const mb = new MB(), parts = [];
   let start = 0;
   function split() {
@@ -835,7 +867,8 @@ function staticMesh(X, fill) {
   }
   fill(mb, split);
   split();
-  const mesh = mb.build(X);
+  const packed = indexed && indexStatic(mb);
+  const mesh = packed ? buildIndexed(X, packed) : mb.build(X);
   mesh.parts = parts;
   mesh.range = { b: mesh.b, kind: mesh.kind, o: 0, n: 0 };
   return mesh;
@@ -929,18 +962,24 @@ class ContactShadows {
 
 function drawStatic(X, mesh, vp, glow = 1) {
   // Ardışık görünür grupları tek çağrıda gönder. Gölge çizimi tam ağı kullanır.
-  const range = mesh.range;
+  const { parts, range } = mesh;
+  let gl = null;
   range.n = 0;
-  for (const part of mesh.parts) {
-    if (boxInFrame(part, vp)) {
+  for (let i = 0; i <= parts.length; i++) {
+    const part = parts[i];
+    if (part && boxInFrame(part, vp)) {
       if (!range.n) range.o = part.first;
       range.n = part.end - range.o;
     } else if (range.n) {
-      drawMesh(X, range, ONE_M, ONE, 1, glow);
+      if (mesh.ib) {
+        // Aynı tribünün ayrı görünür bölümleri için tamponu bir kez bağla.
+        if (!gl) { bindIndexed(X, mesh, ONE_M, glow); gl = X.gl; }
+        gl.drawElements(gl.TRIANGLES, range.n, gl.UNSIGNED_SHORT, range.o * Uint16Array.BYTES_PER_ELEMENT);
+      } else drawMesh(X, range, ONE_M, ONE, 1, glow);
       range.n = 0;
     }
   }
-  if (range.n) drawMesh(X, range, ONE_M, ONE, 1, glow);
+  if (gl) gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
 }
 
 function drawPitchLines(X, mesh) {
@@ -6367,7 +6406,7 @@ Object.assign(Game.prototype, {
     }
     W.fence = [-1, 0, 1].map(sd => {
       const net = new MB('tex');
-      const L = staticMesh(X, (mb, split) => fenceModel(mb, net, sd, split));
+      const L = staticMesh(X, (mb, split) => fenceModel(mb, net, sd, split), true);
       return { L, N: quadMesh(X, net, 8), sd };
     });
     W.goalF = [-1, 1].map(s => staticMesh(X, mb => goalFrameModel(mb, s)));
@@ -6382,7 +6421,7 @@ Object.assign(Game.prototype, {
     W.env = staticMesh(X, (mb, split) => envModel(mb, sign, seed, split));
     W.sign = quadMesh(X, sign, 8, 1);
     // tribünler (iki uzun kenar; yalnız kameranın karşısındaki çizilir) + seyirciler
-    W.stand = [-1, 1].map((sd) => ({ sd, m: staticMesh(X, (mb, split) => standModel(mb, sd, seed, split)) }));
+    W.stand = [-1, 1].map((sd) => ({ sd, m: staticMesh(X, (mb, split) => standModel(mb, sd, seed, split), true) }));
     {
       const gl = X.gl;
       W.crowd = [-1, 1].map((sd) => {
@@ -6478,6 +6517,8 @@ Object.assign(Game.prototype, {
     if (!W || !this.X || this.X.gl.isContextLost()) { this.W = null; return; }
     const X = this.X;
     X.gl.deleteBuffer(W.turf.ib);
+    for (const st of W.stand || []) if (st.m.ib) X.gl.deleteBuffer(st.m.ib);
+    for (const f of W.fence) if (f.L.ib) X.gl.deleteBuffer(f.L.ib);
     [W.turf, W.lines, W.boardsL, W.boardsT, ...W.fence.map((f) => f.L), ...W.fence.map((f) => f.N), ...W.goalF, ...W.goalN, W.masts, W.env, W.sign, W.cones, W.wideCones, W.ring, W.disk, W.ballHint, W.chev, W.arrow, W.card, ...(W.stand || []).map((st) => st.m)].forEach((m) => freeMesh(X, m));
     (W.crowd || []).forEach((cw) => X.gl.deleteBuffer(cw.b));
     this.W = null;
