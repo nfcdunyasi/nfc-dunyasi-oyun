@@ -195,3 +195,104 @@
   #ky.ky-courier .ky-ready:has(.ky-courses) .sub { font-size: 11px; }
 }
 #ky.ky-courier .ky-ready:has(.ky-courses) { animation: none; }
+
+/* Garaj, sadece yarışa katılan oyuncunun başlangıç kartında. */
+#ky.ky-courier .ky-open {
+  order: 2;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  flex: none;
+  padding: 2px 9px 2px 5px;
+  border-radius: 12px;
+  border: 2px solid var(--ink);
+  background: var(--lim);
+  color: var(--ink);
+  font: 850 13px/1 system-ui,sans-serif;
+  cursor: pointer;
+}
+#ky.ky-courier .ky-open svg { width: 40px; height: 27px; }
+#ky.ky-courier .ky-ready .tt:has(.ky-open) { gap: 6px; line-height: 1.38; }
+#ky.ky-courier .ky-ready .tt:has(.ky-open):has(.ky-target) { font-size: 21px; }
+#ky.ky-courier .ky-garage {
+  margin: auto;
+  padding: 18px;
+  width: min(94vw, 456px);
+  max-width: 96vw;
+  max-height: 94dvh;
+  overscroll-behavior: contain;
+  border-radius: 24px;
+  border: 3px solid var(--ink);
+  color: var(--ink);
+  background: #faf6ec;
+  box-shadow: 5px 6px 0 var(--ink);
+  font-family: system-ui,sans-serif;
+}
+#ky.ky-courier .ky-garage::backdrop { background: #100c28bb; }
+#ky.ky-courier .ky-garage header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 25px;
+  font-weight: 900;
+  letter-spacing: -.03em;
+}
+#ky.ky-courier .ky-garage header small {
+  padding: 4px 9px;
+  font-size: 13px;
+  background: var(--lim);
+  border-radius: 12px;
+  letter-spacing: 0;
+}
+#ky.ky-courier .ky-garage p { margin: 6px 0 14px; font-size: 13px; font-weight: 600; }
+#ky.ky-courier .ky-models { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 7px; }
+#ky.ky-courier .ky-garage button {
+  border-radius: 14px;
+  border: 2px solid var(--ink);
+  color: var(--ink);
+  background: white;
+  font: 800 16px/1.25 system-ui,sans-serif;
+  cursor: pointer;
+}
+#ky.ky-courier .ky-models button {
+  display: grid;
+  justify-items: center;
+  padding: 12px 3px 6px;
+  gap: 5px;
+}
+#ky.ky-courier .ky-models svg { width: 93%; max-width: 106px; }
+#ky.ky-courier .ky-models small { font-size: 12px; min-height: 2.5em; }
+#ky.ky-courier .ky-models button:disabled {
+  background: #e9e6e1;
+  border: 2px dashed #807d8a;
+  color: #484258;
+  opacity: 1;
+  cursor: default;
+}
+#ky.ky-courier .ky-models button[aria-pressed="true"] { background: #8bf1cf; }
+#ky.ky-courier .ky-garage .ky-back {
+  display: block;
+  width: 100%;
+  margin-top: 14px;
+  min-height: 44px;
+  color: white;
+  background: var(--ink);
+}
+#ky.ky-courier .ky-open:focus-visible,
+#ky.ky-courier .ky-garage button:focus-visible { outline: 3px solid #1471cd; outline-offset: 1px; }
+@media (max-width: 390px), (max-height: 430px) {
+  #ky.ky-courier .ky-ready .tt:has(.ky-open):has(.ky-target) { font-size: 17px; gap: 3px; }
+  #ky.ky-courier .ky-ready .tt:has(.ky-open) .ky-target { font-size: 10px; padding-inline: 4px; }
+  #ky.ky-courier .ky-open { font-size: 12px; padding: 1px 5px; gap: 2px; }
+  #ky.ky-courier .ky-open svg { width: 29px; }
+  #ky.ky-courier .ky-garage { padding: 12px; }
+  #ky.ky-courier .ky-models small { font-size: 11px; }
+}
+@media (max-width: 350px) {
+  #ky.ky-courier .ky-ready .tt:has(.ky-target) .ky-open svg { display: none; }
+  #ky.ky-courier .ky-open { min-height: 32px; }
+}
+@media (orientation: landscape) and (max-height: 349px) {
+  #ky.ky-courier .ky-ready:has(.ky-courses) .ky-open svg { height: 21px; }
+  #ky.ky-courier .ky-ready:has(.ky-courses) .ky-courses button { min-height: 38px; padding-block: 1px; }
+}

@@ -308,3 +308,8 @@
   #ky.ky-courier .ky-badge { font-size: 11px; gap: 3px; }
   #ky.ky-courier .ky-badge svg { width: 13px; height: 13px; }
 }
+#ky.ky-courier .ky-unlock {
+  text-align: center;
+  color: #84fbd1;
+  font-weight: 800;
+}

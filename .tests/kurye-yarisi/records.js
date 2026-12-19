@@ -13,6 +13,7 @@
       panelKey:'',personal:{},combo:{best:7},snd:{music(){},fx(){}},stopRideAudio(){},msg(){}
     });
     g.readPersonal();
+    g.initGarage();
     return g;
   };
   const one = s=>G.el.panel.querySelector(s);
@@ -48,6 +49,7 @@
     result(g);
     fits();
     check(one('.ky-pb b').textContent==='45,001 sn' && one('.ky-pb strong').textContent==='İlk derecen', 'initial time');
+    check(one('.ky-unlock').textContent.includes('Akın'),'first bike notice');
     check(!one('.ky-badge.earned'),'other rider earned our badge');
     const first=one('.ky-personal');
     g.panel();
@@ -55,6 +57,7 @@
     result(g,{t:45000,it:40});
     check(one('.ky-pb strong').textContent==='Yeni rekor!' && one('.ky-badge.fresh').textContent.trim()==='40+ ürün','millisecond improvement and threshold');
     result(g,{t:45000,it:40});
+    check(!one('.ky-unlock'),'duplicate bike notice');
     check(!one('.ky-badge.fresh') && one('.ky-pb strong').textContent==='Kişisel rekor','equal time rewarded twice');
     result(g,{t:50120,h:0});
     check(g.personal.ms===45000 && g.personal.clean,'slower clean delivery');

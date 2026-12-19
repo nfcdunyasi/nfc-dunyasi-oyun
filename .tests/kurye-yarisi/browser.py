@@ -229,7 +229,7 @@ def run(browser):
                     && hands.length === 3 && hands.every(e => e.offsetTop === hands[0].offsetTop);
             }'''), (width, height)
         page.evaluate("openGame('kurye-yarisi', {phase:'ready', racing:false}, false)")
-        assert not page.locator('#ky [data-hand], #ky [data-game-action="go"]').count()
+        assert not page.locator('#ky [data-hand], #ky [data-game-action="go"], #ky .ky-open').count()
         page.evaluate("openGame('kurye-yarisi', {phase:'ready', racing:true, round:2})")
         assert page.locator('#ky .ky-recap').count() == 1
         assert not page.locator('#ky [data-game-action="go"]').count()
@@ -240,8 +240,17 @@ def run(browser):
         page.tap(f'#ky [data-hand="{hand}"]')
         assert page.locator(f'#ky.hand-{hand} [aria-pressed="true"][data-hand="{hand}"]').count() == 1
     assert page.locator('#ky [data-cd]').inner_text() == '10'
+    page.tap('.ky-open')
+    assert page.locator('.ky-garage[open] [data-bike]:disabled').count() == 2
+    page.keyboard.press('Escape')
+    page.wait_for_selector('.ky-garage', state='detached')
+    page.focus('.ky-open')
+    page.keyboard.press('Enter')
+    page.evaluate('now=11000')
+    page.wait_for_function("document.querySelector('.ky-back span')?.textContent.includes('9 sn')")
     page.evaluate('now=17000')
     page.wait_for_selector('#ky .ky-ready', state='detached')
+    assert not page.locator('dialog[open]').count()
     page.tap('#ky .cb.r')
     page.mouse.move(300, 340)
     page.mouse.down()
@@ -262,6 +271,8 @@ def run(browser):
     camera_test = Path(__file__).with_name('camera.js').read_text()
     lean_test = Path(__file__).with_name('lean.js').read_text()
     motorcycle_test = Path(__file__).with_name('motorcycle.js').read_text()
+    assert page.evaluate(Path(__file__).with_name("garage.js").read_text())
+    print("OK garage unlocks, persistence, local models and unchanged rider")
     pedestrians_test = Path(__file__).with_name('pedestrians.js').read_text()
     for reduced in [False, True]:
         page.emulate_media(reduced_motion='reduce' if reduced else 'no-preference')
