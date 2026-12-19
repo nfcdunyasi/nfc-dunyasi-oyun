@@ -13,7 +13,7 @@ function part(start, end, s = src) {
 
 // Oyundaki gerçek ağ üreticisini, çizim seçimini ve tampon ömrünü WebGL olmadan sına.
 const calls = [];
-const { M, Ath, skinInFrame, skinBounds, KY_R, clothGrain, athGeo, AthR, TEAM, KEEPER, BN, boxInFrame, drawStatic, staticMesh } =
+const { M, Ath, SkinMB, skinInFrame, skinBounds, KY_R, clothGrain, athGeo, AthR, TEAM, KEEPER, BN, boxInFrame, drawStatic, staticMesh } =
   Function("clamp", "lerp", "makeTexture", "drawMesh", "MB", [
     part("const M = {", "/* ============================ WebGL", read("kuryeYarisi.js")),
     part("const hexRGB =", "\n", read("kuryeYarisi.js")),
@@ -26,7 +26,7 @@ const { M, Ath, skinInFrame, skinBounds, KY_R, clothGrain, athGeo, AthR, TEAM, K
     part("const ATH_VS =", "// ---------- iskelet pozu"),
     "const ONE = [], ONE_M = [], ONE3 = [1,1,1];",
     part("function staticMesh(", "function envModel("),
-    "return { M, Ath, skinInFrame, skinBounds, KY_R, clothGrain, athGeo, AthR, TEAM, KEEPER, BN, boxInFrame, drawStatic, staticMesh }"
+    "return { M, Ath, SkinMB, skinInFrame, skinBounds, KY_R, clothGrain, athGeo, AthR, TEAM, KEEPER, BN, boxInFrame, drawStatic, staticMesh }"
   ].join("\n"))((x, lo, hi) => Math.min(hi, Math.max(lo, x)), (a, b, k) => a + (b-a)*k,
     () => ({}), (_, r) => calls.push([r.o, r.n]),
     class { d = []; build() { return { b: {}, n: this.d.length / 10, kind: "lit" }; } });
@@ -620,4 +620,56 @@ test("Yeni WebGL bağlamında ilk formanın ışık ayarı tekrar gönderilir", 
     }
   }
   assert.deepEqual(levels, [[0, 0], [1, 0]]);
+});
+
+test("Aynı halkadaki dikiş kopyası ve kutup tek köşeyi paylaşır", () => {
+  const g = new SkinMB();
+  const point = p => ({ p, uv:[0.2,0.3], c:[1,0,0,-0.2], b:[0,1,0.25] });
+  const ring = [[1,0,0],[0,0,1],[-1,0,0],[0,0,-1],[1+1e-9,0,0]].map(point);
+  const pole = ring.map(() => point([0,1,0]));
+  const normals = [ring.map(q => q.p), pole.map(() => [0,1,0])];
+  g.grid([ring,pole], [], null, normals);
+  assert.equal(g.n,5);
+  assert.equal(g.ix.length,12);
+  assert.equal(new Set(g.ix).size,5);
+  for (let i=0; i<g.ix.length; i+=3) assert.equal(new Set(g.ix.slice(i,i+3)).size,3);
+});
+
+test("Üste gelen konumda normal, doku, renk veya iskelet farkı korunur", () => {
+  for (const key of ["p","normal","c","uv","b","uvOf"]) {
+    const g = new SkinMB();
+    const rows = [0,1].map(y => [0,1,0].map(x => ({
+      p:[x,y,0], c:[0.3,0.5,1,-0.2], uv:[0,0], b:[1,2,0.3]
+    })));
+    const normals = rows.map(row => row.map(() => [0,0,1]));
+    const uvOf = key === "uvOf" ? (i,k) => [i ? 0 : k/2,0] : null;
+    if (key === "normal") normals[0][2][0] = 0.25;
+    else if (!uvOf) rows[0][2][key][key === "b" ? 2 : 0] += 0.2;
+    g.grid(rows, [], null, normals, uvOf);
+    assert.equal(g.n,5,key);
+    assert.notEqual(g.ix[0],g.ix[7],key);
+  }
+});
+
+test("Hareketle ayrılabilen köşelerin iki üçgeni de çizilir", () => {
+  const g = new SkinMB();
+  const point = (x,y,w) => ({ p:[x,y,0], uv:[0,0], c:[1,0,0,0], b:[1,2,w] });
+  const rows = [[point(0,0,0),point(1,0,0)], [point(0,1,0),point(0,1,1)]];
+  g.grid(rows, [], null, rows.map(row => row.map(() => [0,0,1])));
+  assert.equal(g.n,4);
+  assert.equal(g.ix.length,6);
+  assert.deepEqual(g.ix.map(j => g.v[15*j+14]),[0,0,1,0,1,0]);
+});
+
+test("İlk dilim maskelenince kutupta kalan üçgenin yönü ve rengi korunur", () => {
+  for (const upper of [true,false]) {
+    const g = new SkinMB();
+    const point = (x,y,r) => ({ p:[x,y,0], uv:[0,0], c:[r,0,0,0], b:[0,0,0] });
+    const edge = [0,1,0].map(x => point(x,0,0));
+    const pole = [1,0.5,1].map(r => point(0,1,r));
+    const rows = upper ? [pole,edge] : [edge,pole];
+    g.grid(rows, [], (_,k) => k === 1, rows.map(row => row.map(() => [0,0,1])));
+    const points = g.ix.map(j => [g.v[15*j],g.v[15*j+1],g.v[15*j+6]]);
+    assert.deepEqual(points, upper ? [[0,1,0.5],[0,0,0],[1,0,0]] : [[1,0,0],[0,0,0],[0,1,1]]);
+  }
 });

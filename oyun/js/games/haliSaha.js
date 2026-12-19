@@ -2170,6 +2170,16 @@ const b1 = (b) => [b, b, 0];
 const hexOf = (rgb) => '#' + rgb.map((v) => Math.round(clamp(v, 0, 1) * 255).toString(16).padStart(2, '0')).join('');
 
 // ---------- iskeletli ağ üretici (indisli) ----------
+// Halka kapanırken aynı noktaya dönen iki köşe GPU'ya aynı Float32
+// değerleriyle gidiyorsa ortak indis kullanabilir.
+function sameSkinValues(a, b) {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let j = 0; j < a.length; j++) {
+    if (Math.fround(a[j]) !== Math.fround(b[j])) return false;
+  }
+  return true;
+}
 class SkinMB {
   constructor() { this.v = []; this.ix = []; this.n = 0; }
   add(p, nn, c, uv, b) { this.v.push(p[0], p[1], p[2], nn[0], nn[1], nn[2], c[0], c[1], c[2], c[3] || 0, uv[0], uv[1], b[0], b[1], b[2]); return this.n++; }
@@ -2178,15 +2188,31 @@ class SkinMB {
     const R = G.length, S = G[0].length - 1;
     N = N || gridN(G, cen);
     const id = G.map((r) => r.map(() => -1));
+    // Yalnızca konum ve kemik ağırlıkları bütün halkada aynıysa bu
+    // nokta animasyonun her karesinde tek bir kutup olarak kalır.
+    const pole = G.map(row => row.every(q =>
+      sameSkinValues(q.p, row[0].p) && sameSkinValues(q.b, row[0].b)));
     const vi = (i, k) => {
-      if (id[i][k] < 0) { const q = G[i][k]; id[i][k] = this.add(q.p, N[i][k], q.c, uvOf ? uvOf(i, k, q) : q.uv, q.b); }
-      return id[i][k];
+      if (id[i][k] >= 0) return id[i][k];
+      const q = G[i][k], n = N[i][k], uv = uvOf ? uvOf(i, k, q) : q.uv;
+      // Kapanışta ilk örnekle, kutupta ise komşuyla karşılaştır.
+      // Forma ve yüzde doku dikişini, kramponda renk sınırını koru.
+      const j = k === S ? 0 : pole[i] ? k - 1 : -1;
+      if (j >= 0 && id[i][j] >= 0) {
+        const other = G[i][j];
+        if ((pole[i] || (sameSkinValues(q.p, other.p) && sameSkinValues(q.b, other.b))) &&
+            sameSkinValues(n, N[i][j]) && sameSkinValues(q.c, other.c) &&
+            sameSkinValues(uv, uvOf ? uvOf(i, j, other) : other.uv)) return (id[i][k] = id[i][j]);
+      }
+      return (id[i][k] = this.add(q.p, n, q.c, uv, q.b));
     };
     for (let i = 0; i < R - 1; i++) {
       for (let k = 0; k < S; k++) {
         if (keep && !keep(i, k)) continue;
-        const a = vi(i, k), b = vi(i, k + 1), c = vi(i + 1, k + 1), d = vi(i + 1, k);
-        this.ix.push(a, b, c, a, c, d);
+        const a = vi(i, k), b = vi(i, k + 1), d = vi(i + 1, k), c = vi(i + 1, k + 1);
+        // Kapanan kutupta dörtgenin yalnız bir üçgeninin alanı var.
+        if (!pole[i]) this.ix.push(a, b, c);
+        if (!pole[i + 1]) this.ix.push(a, c, d);
       }
     }
     return N;
