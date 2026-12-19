@@ -844,6 +844,45 @@ test("Ara boyutta takılma ve iki ölçümlük bütçe aşımı 608 piksele dön
   }
 });
 
+test("Kale önünde ikinci ölçüm ağırlaşınca üçüncüyü beklemeden son akıcı boyuta döner", () => {
+  const {q, width, feed, recover} = measuredPitch();
+  recover();
+  // Yağmurlu 5'e 5 maçta 1.573–1.649 ve 1.650–1.714 arasındaki kare süreleri.
+  feed(40,16.7); feed(22,16.6); feed(1,16.8); feed(8,33.3); feed(5,33.4); feed(1,33.2);
+  assert.equal(q.frames,0);
+  assert.equal(width(),675);
+  feed(22,16.7); feed(16,16.6); feed(2,16.8); feed(15,33.3); feed(8,33.4); feed(1,33.2);
+  assert.equal(width(),675);
+  feed(1,50);
+  assert.equal(q.frames,0);
+  assert.equal(width(),608);
+  assert.equal(q.waitForStable,true);
+  feed(168,18);
+  assert.equal(width(),608);
+  feed(84,18);
+  assert.equal(width(),760);
+});
+
+test("Ara boyut iki bitişik ölçümde gerçek yük artışı olmadan erken düşmez", () => {
+  for (const reason of ["yuvarlama","ara","toparlandı","hafif","eşik"]) {
+    const {q, width, feed, recover} = measuredPitch();
+    recover();
+    const near = reason==="hafif" ? 8 : 14;
+    const late = reason==="toparlandı" ? 4 : 5;
+    feed(near-late,33.3); feed(late,33.4);
+    feed(80-near,(1500-(near-late)*33.3-late*33.4)/(80-near));
+    assert.equal(q.frames,0);
+    assert.equal(width(),675);
+    if (reason==="ara") q.step(50,false,true);
+    const slow = reason==="eşik" ? 20 : 23;
+    const peak = reason==="yuvarlama" ? 33.4 : 50;
+    feed(1,peak); feed(8,33.4); feed(slow-9,33.3);
+    feed(80-slow,(1500-peak-8*33.4-(slow-9)*33.3)/(80-slow));
+    assert.equal(q.frames,0);
+    assert.equal(width(),675,reason);
+  }
+});
+
 test("Ara boyutta tek takılma, bütçeye dönüş veya mola çözünürlüğü düşürmez", () => {
   for (const reason of ["single","met","pause"]) {
     const { q, width, feed, recover } = measuredPitch();

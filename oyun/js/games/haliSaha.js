@@ -3653,6 +3653,9 @@ class PitchDensity {
     // Yük bu düzeyde sabitlenirse üç iyi ölçümle yine yükselebilir.
     const busy = this.level !== 3 && this.nearLimit * 10 > this.frames;
     const heavier = this.fast > 0 && busy && !this.wasBusy;
+    // Ara boyuttaki ilk ölçüm bütçeyi kaçırdıysa ikinci ölçümde
+    // hem sık uzun kareler hem de gerçek bir takılma ara.
+    const worsening = this.riseChecks === 1 && this.wasBusy && midBusy && this.drops > 0;
     this.wasBusy = busy;
     // Ağır açılış ya da alt boyuta geri dönüş sonrası üç ölçüm de takılmasız
     // olmalı. Bir kez takılmak mevcut çözünürlüğü tek başına düşürmez.
@@ -3666,7 +3669,7 @@ class PitchDensity {
     // Geri döndüğümüz ara boyutta da dört kareden biri iki yenileme
     // sürüyor ve zaman bütçesi aşılıyorsa ikinci kez aynı boyutu seçme.
     const stillBusy = this.waitForStable && midBusy;
-    const rollback = this.riseChecks > 0 && (uneven || saturated || stillBusy);
+    const rollback = this.riseChecks > 0 && (uneven || saturated || stillBusy || worsening);
     this.riseChecks = headroom ? 0 : Math.max(0, this.riseChecks - 1);
     const quickRise = !busy && mean <= 20 && this.drops === 0 && !this.waitForStable;
     this.fast = mean < 25 && headroom ? this.fast + 1 : 0;
