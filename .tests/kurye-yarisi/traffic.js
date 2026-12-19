@@ -69,5 +69,75 @@
   const steady=g.hazardLight(van);
   g.time+=.5;
   check(steady===g.hazardLight(van),'Reduced motion lights');
+
+  // The red cross is informational, independent of first-race coaching.
+  const r=rider(), far=obstacle('bus',1,24), ramp=obstacle('ramp',1,6);
+  g.track.obs=[left,van,right,far];
+  check(g.trafficWarning(r)===van,'First heavy in target lane');
+  check(g.trafficWarning({...r,lane:2})===right,'Warning lagged a lane change');
+  check(g.trafficWarning({...r,hit:new Set([van.id])})===far,'Spent obstacle');
+  for(const state of [{air:true},{stun:.1},{done:true}])
+    check(!g.trafficWarning({...r,...state}),'Warning during jump, stun or finish');
+  g.track.obs=[ramp,van];
+  check(!g.trafficWarning(r) && !g.trafficWarning(null),'Ramp or spectator warning');
+  g.track.obs=[far];
+  check(!g.trafficWarning(rider(1,12)) && g.trafficWarning(rider(1,24))===far,'Speed range');
+  g.track.obs=[obstacle('van',1,-2),far];
+  check(!g.trafficWarning(r),'Pointing beyond current obstacle');
+
+  // A long roof used to cover the entire rider in portrait. Do not cull
+  // a vehicle that could still be hit, even at the very end of its box.
+  g.cam={mode:'chase',x:0,z:-93.2};
+  for (const k of ['car','van','bus']) {
+    const o=obstacle(k);
+    o.z=r.d-o.l-.84;
+    check(!g.blocksChase(o,r),'Hidden active '+k);
+    o.z-=.02;
+    check(g.blocksChase(o,r),'Obstructed chase camera '+k);
+    check(!g.blocksChase(o,null) && !g.blocksChase(o,{...r,done:true}),'Spectator or finish');
+    check(!g.blocksChase(o,{...r,y:o.h+.1}),'Above vehicle');
+    g.cam.x=-1.24;
+    check(!g.blocksChase(o,rider(0)),'Hidden adjacent lane');
+    g.cam.x=0;
+    o.z=r.d;
+    check(!g.blocksChase(o,r) && g.blocksChase(o,{...r,hit:new Set([o.id])}),'Contact state');
+  }
+  g.cam.mode='intro';
+  check(!g.blocksChase(obstacle('bus',1,-13),r),'Intro camera');
+
+  const variants=[['car',1,'sport'],['van',3,'service'],['van',6,'shuttle'],
+    ['bus',0,'16'],['bus',1,'34']];
+  const render=(o,warning)=>{
+    ctx.clearRect(0,0,160,160);
+    g.drawObstacle2d(o,80,80,45,9,null,warning);
+    check(ctx.getTransform().isIdentity && ctx.globalAlpha===1 && ctx.textAlign==='start','2D leak');
+    return cv.toDataURL();
+  };
+  for (const [k,v,type] of variants) {
+    const a=obstacle(k,1,15,v), b=obstacle(k,1,15,v+(k==='bus'?2:9));
+    const before=JSON.stringify(a);
+    check(g.vehicleTrim(a)===type && g.vehicleTrim(b)===type,'Unstable model '+type);
+    const normal=render(a,false);
+    check(normal!==render(a,true),'No 2D warning '+type);
+    g.vehicleTrim=()=>k==='bus' ? (type==='34'?'16':'34') : '';
+    check(normal!==render(a,false),'No visible trim '+type);
+    delete g.vehicleTrim;
+    check(before===JSON.stringify(a),'Changed collision data');
+  }
+  check(!g.vehicleTrim(obstacle('car',1,15,6)) && !g.vehicleTrim(ramp),'Taxi or ramp changed');
+  if (g.X) {
+    const {freeMesh}=games['kurye-yarisi']._eng();
+    g.trafficKit=null;
+    try {
+      for (const type of [...variants.map(v=>v[2]),'warning']) {
+        const mesh=g.trafficMesh(type);
+        check(mesh===g.trafficMesh(type) && g.X.gl.isBuffer(mesh.b),'Not cached '+type);
+        check(mesh.n>0 && mesh.n%3===0 && mesh.n<1000,'Detail budget '+type);
+      }
+      check(Object.keys(g.trafficKit).length===6,'Unbounded vehicle cache');
+    } finally {
+      for (const m of Object.values(g.trafficKit)) freeMesh(g.X,m);
+    }
+  }
   return true;
 }

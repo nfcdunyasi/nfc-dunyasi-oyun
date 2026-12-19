@@ -5388,7 +5388,7 @@ class Game {
     this.hand = handLoad();
     w.classList.add('ky-courier', 'hand-' + this.hand);
     // Sadece Kurye'nin stil önbelleğini bu sürümle eşleştir.
-    w.dataset.kyVersion = '38';
+    w.dataset.kyVersion = '39';
     const arrow = (angle) => `<svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32" fill="currentColor">
       <path transform="rotate(${angle} 16 16)" d="M14 3a3 3 0 0 1 4 0l11 11a3 3 0 0 1-4 4l-6-6v15a3 3 0 0 1-6 0V12l-6 6a3 3 0 0 1-4-4Z"/>
     </svg>`;
@@ -7160,6 +7160,122 @@ class Game {
       }
     }
     return pos/7;
+  }
+
+  // Sadece Kurye'ye ait kaporta parçaları. Pistteki v değeri sabit,
+  // böylece aynı araç her oyuncuda ve iki çizim yolunda aynı görünür.
+  vehicleTrim(o) {
+    if (o.k==='car') return o.v%3===1 ? 'sport' : '';
+    if (o.k==='van') {
+      const type=Math.floor(o.v/3)%3;
+      return type===1 ? 'service' : type===2 ? 'shuttle' : '';
+    }
+    if (o.k==='bus') return o.v%2 ? '34' : '16';
+    return '';
+  }
+
+  // Geçilen bir otobüsün tavanı kamera ile kurye arasına girebilir.
+  // Çarpışma alanından çıkmadan, hâlâ tehlike olan aracı asla gizleme.
+  blocksChase(o,r) {
+    if (!r || r.done || this.cam.mode!=='chase' || KY.SPEC[o.k].kind!=='heavy') return false;
+    if (r.d<o.z-o.l || (r.d<=o.z+o.l+.85 && !r.hit.has(o.id))) return false;
+    // Kameradan arka tekere uzanan görüş alanı, motosiklete doğru
+    // genişler. Virajda yan şeritte kalan aracı gereksiz yere kesme.
+    const depth=r.d-.85+this.cam.z;
+    if (depth<=0 || r.y>=o.h) return false;
+    const a=clamp((o.z-o.l+this.cam.z)/depth,0,1);
+    const b=clamp((o.z+o.l+this.cam.z)/depth,0,1);
+    const dx=r.x-this.cam.x, x=this.cam.x-o.x;
+    return Math.min(x+a*(dx-.38),x+b*(dx-.38))<=o.w &&
+           Math.max(x+a*(dx+.38),x+b*(dx+.38))>=-o.w;
+  }
+
+  // Tek uyarı hedef şeritteki ilk ağır araç içindir. Yön tavsiyesi
+  // vermez, zıplama ve rampalarda iniş noktasını tahmin etmez.
+  trafficWarning(r) {
+    if (!r || r.done || r.air || r.stun>0) return null;
+    const obs=this.track.obs, look=clamp(r.v*1.55,16,42);
+    for (let i=r.oi;i<obs.length;i++) {
+      const o=obs[i], gap=o.z-o.l-r.d-.85;
+      if (gap>look) break;
+      if (o.lane!==r.lane || r.hit.has(o.id) || o.z+o.l<r.d-.85) continue;
+      if (o.k==='ramp') break;
+      if (KY.SPEC[o.k].kind==='heavy') return gap>=0 ? o : null;
+    }
+    return null;
+  }
+
+  trafficMesh(type) {
+    const kit=this.trafficKit || (this.trafficKit=Object.create(null));
+    if (kit[type]) return kit[type];
+    const mb=new MB(), ink=C('#152036'), white=C('#fffbea',1), gold=C('#ffbc24',1);
+    const steel=C('#b4c7dc',-.68), glass=C('#163450',-.52);
+    if (type==='warning') {
+      // Baklava içinde beyaz çarpı. Kırmızı ve yeşili ayıramayan
+      // sürücüler için de yön oku ve ürün halkasından farklı bir biçim.
+      const diamond=(s,z,c)=>mb.quad([0,-s,z],[s,0,z],[0,s,z],[-s,0,z],c);
+      diamond(.58,0,ink);
+      diamond(.515,.012,C('#e22032',1));
+      for (const side of [-1,1]) {
+        mb.push().T(0,0,.024,0,0,side*Math.PI/4)
+          .quad([-.29,-.069,0],[.29,-.069,0],[.29,.069,0],[-.29,.069,0],white).pop();
+      }
+    } else if (type==='sport') {
+      // Çift yarış şeridi ve iki ayaklı arka kanat.
+      for (const s of [-1,1]) {
+        const x=.155*s;
+        for (const [y,z,end] of [[.928,-1.91,-1.04],[1.508,-.68,.68],[.928,1.17,1.91]]) {
+          mb.quad([x-.105,y,z],[x-.105,y,end],[x+.105,y,end],[x+.105,y,z],white);
+        }
+        mb.box(.56*s-.035,.91,1.56,.56*s+.035,1.13,1.74,ink);
+      }
+      mb.box(-.87,1.12,1.48,.87,1.2,1.85,ink);
+      mb.box(-.82,1.14,1.85,.82,1.18,1.86,gold);
+    } else if (type==='service') {
+      // Bakım aracı. Portbagaj, merdiven ve iki kehribar lamba.
+      for (const z of [-.87,1.72]) mb.box(-.86,2.255,z,.86,2.34,z+.1,ink);
+      for (const s of [-1,1]) {
+        mb.box(s*.31-.04,2.34,-1.18,s*.31+.04,2.44,2.26,steel);
+        mb.box(s*.65-.13,2.26,1.92,s*.65+.13,2.34,2.14,ink);
+        mb.box(s*.65-.11,2.34,1.94,s*.65+.11,2.48,2.12,gold);
+      }
+      for (let i=0;i<9;i++) mb.box(-.29,2.36,-1+i*.38,.29,2.42,-.92+i*.38,steel);
+      mb.box(-.76,.8,2.52,.76,1.05,2.54,gold);
+      for (let i=0;i<5;i++) {
+        const x=-.75+i*.30;
+        mb.quad([x,.8,2.55],[x+.15,.8,2.55],[x+.3,1.05,2.55],[x+.15,1.05,2.55],C('#ea291b',1));
+      }
+    } else if (type==='shuttle') {
+      const teal=C('#00c6bd',1);
+      for (const s of [-1,1]) {
+        for (let i=0;i<3;i++) {
+          const z=-1.23+i*1.16;
+          mb.quad([s,1.35,z],[s,1.35,z+1.06],[s,2.03,z+1.06],[s,2.03,z],glass,[0,1.7,z]);
+        }
+        mb.box(s-.009,1.09,-1.32,s+.009,1.26,2.33,teal);
+      }
+      mb.box(-.87,1.39,2.52,.87,1.47,2.55,teal);
+      mb.box(-.04,1.46,2.53,.04,2.01,2.55,ink);
+      mb.rbox(-.64,2.25,-.68,.64,2.36,.42,.05,teal,1);
+    } else {
+      // Belediye otobüsü. Tavan havalandırması ve iki haneli hat panosu.
+      mb.box(-.61,2.94,-1.45,.61,3.06,.45,steel);
+      for (let j=0;j<6;j++) mb.box(-.5,3.06,-1.3+j*.29,.5,3.08,-1.17+j*.29,ink);
+      mb.box(-.57,2.52,5.19,.57,2.91,5.27,ink);
+      const segments={'1':'bc','3':'abcdg','4':'bcfg','6':'acdefg'};
+      for (let i=0;i<2;i++) {
+        const x=-.16+i*.32;
+        for (const [j,key] of [...'abcdefg'].entries()) {
+          if (!segments[type[i]].includes(key)) continue;
+          const h=j===0 || j===3 || j===6;
+          const u=x+(h ? 0 : j<=2 ? .09 : -.09);
+          const v=2.71+[.14,.07,-.07,-.14,-.07,.07,0][j];
+          const w=h ? .1 : .022, t=h ? .022 : .067;
+          mb.quad([u-w,v-t,5.28],[u+w,v-t,5.28],[u+w,v+t,5.28],[u-w,v+t,5.28],gold);
+        }
+      }
+    }
+    return kit[type]=mb.build(this.X);
   }
 
   hazardLight(o) {
@@ -9533,8 +9649,10 @@ class Game {
     };
     // engeller
     const obsVis = [];
+    const warning = c.mode==='chase' ? this.trafficWarning(r) : null;
     for (const o of T.obs) {
       if (o.z + o.l < dMin || o.z - o.l > dMax) continue;
+      if (this.blocksChase(o,r)) continue;
       const kn = this.knock.get(o.id);
       if (kn) {
         if (kn.t >= 1.8 || this.motionPref?.matches) continue;
@@ -9544,6 +9662,15 @@ class Game {
         obsVis.push(o);
       }
       put(m, this.res.obstacleMesh(o), ONE3, 1, o.k === 'pad' && !this.motionPref?.matches ? 0.85 + 0.3 * Math.sin(this.time * 6) : 1, o.k !== 'puddle' && o.k !== 'pad');
+      if (!kn && Math.abs(o.z-camD)<65) {
+        const type=this.vehicleTrim(o);
+        if (type) put(m,this.trafficMesh(type),ONE3,1,1,false);
+        if (o===warning) {
+          const y=o.k==='car' ? 1.26 : o.k==='van' ? 1.88 : 2.18;
+          M.set(m,o.x,y,-o.z+o.l+.16);
+          put(m,this.trafficMesh('warning'),ONE3,1,1,false);
+        }
+      }
     }
     // başlangıç ışıkları
     if (Math.abs(camD) < 120) {
@@ -9808,7 +9935,7 @@ class Game {
   }
 
   // Üstten görünümde yana doğru şerit ölçeğini, ileri doğru pist ölçeğini kullan.
-  drawObstacle2d(o, x, y, laneScale, ppm, knock) {
+  drawObstacle2d(o, x, y, laneScale, ppm, knock, warning=false) {
     const g = this.g2, w = o.w*laneScale, h = o.l*ppm, ink = '#131b2e';
     g.save();
     g.translate(x,y);
@@ -9828,6 +9955,7 @@ class Game {
     g.lineJoin = g.lineCap = 'round';
     if (KY.SPEC[o.k].kind==='heavy') {
       const car = o.k==='car', bus = o.k==='bus', taxi = car && o.v%6===0;
+      const type=this.vehicleTrim(o);
       const paint = taxi ? '#ffcb27' : car ? CAR_COLORS[o.v%CAR_COLORS.length] :
         bus ? (o.v%2 ? '#1d7bd8' : '#e8562a') : ['#f2f2f2','#2f6fd6','#d94a2b'][o.v%3];
       box(-w,-h+4,2*w,2*h,'#07132585',8);
@@ -9848,10 +9976,33 @@ class Game {
           box(-w+5,top+i*11,5,2,paint);
           box(w-10,top+i*11,5,2,paint);
         }
-        box(-13,h-22,26,5,'#ffab32',2);
+        const badgeX=-w*.55;
+        box(badgeX-12,h-24,24,13,ink,2);
+        g.fillStyle='#ffca32'; g.textAlign='center'; g.textBaseline='middle';
+        g.font='bold 12px monospace'; g.fillText(type,badgeX,h-17);
       } else if (taxi) {
         box(-12,top,24,8,ink,2);
         for (let j=0;j<5;j++) box(-10+4*j,top+1+j%2*3,4,3,'#ffe866');
+      } else if (type==='sport') {
+        for (const s of [-1,1]) {
+          box(s*6-2.5,-h+2,5,5,'#fffbea');
+          box(s*6-2.5,top,5,roof,'#fffbea');
+          box(s*6-2.5,h-10,5,5,'#fffbea');
+        }
+        box(-w*.67,h-13,1.34*w,4,ink,1);
+        box(-w*.62,h-12,1.24*w,1,'#ffbc24');
+      } else if (type==='service') {
+        box(-13,top-2,26,roof+4,ink,2);
+        for (const s of [-1,1]) {
+          box(s*10-1,top-1,2,roof+2,'#dae9ff');
+          box(s*21-4,top+roof-5,8,6,'#ffbc24',2);
+        }
+        for (let i=0;i<5;i++) box(-10,top+i*(roof-2)/4,20,2,'#b4c7dc');
+      } else if (type==='shuttle') {
+        box(-w+8,top,2*w-16,roof,'#00c6bd',3);
+        box(-w+14,top+1,2*w-28,roof-2,paint,2);
+        box(-12,top+2,24,roof-4,'#00c6bd',2);
+        box(-2,top+roof,4,6,ink);
       } else if (!car) {
         for (let j=-2;j<=2;j++) box(j*9,top+3,2,roof-4,'#17263f44');
       }
@@ -9866,6 +10017,14 @@ class Game {
         oval(light,h-7,11,8,'#ff471833');
         g.save(); g.globalAlpha *= pulse;
         box(light+side*4-3,h-11,6,6,'#ffcd45',2); g.restore();
+      }
+      if (warning) {
+        g.translate(0,h-9);
+        g.rotate(Math.PI/4);
+        box(-10,-10,20,20,ink,3);
+        box(-8,-8,16,16,'#e22032',2);
+        box(-5,-1.5,10,3,'#fffbea');
+        box(-1.5,-5,3,10,'#fffbea');
       }
     } else if (o.k==='cone') {
       box(-w,3,w*2,8,ink,3);
@@ -10761,13 +10920,14 @@ class Game {
     this.drawDelivery2d(w,h,rw,Y(KY.LEN),ppm);
     this.drawTurbo2d(w,h,rw,py,ppm);
     g.textAlign = 'center'; g.textBaseline = 'middle';
+    const warning=this.trafficWarning(r);
     for (const o of this.track.obs) {
       const k = this.knock.get(o.id);
       if (k && (k.t >= 1.8 || this.motionPref?.matches)) continue;
       const y = k ? Y(-k.z) - k.y*12 : Y(o.z);
       const margin = Math.max(28,o.l*ppm+6);
       if (y < -margin || y > h+margin) continue;
-      this.drawObstacle2d(o, X2(k ? k.x : o.x), y, lw/KY.LANE_W, ppm, k);
+      this.drawObstacle2d(o, X2(k ? k.x : o.x), y, lw/KY.LANE_W, ppm, k, o===warning);
     }
     this.drawContact2d(X2, Y);
     g.font = '20px system-ui';
@@ -11062,6 +11222,7 @@ class Game {
 
   restore() {
     try {
+      this.trafficKit = null;
       this.districts = this.districtTexture = null;
       this.walkKit = this.foliage = null;
       this.riderCache = this.sleeves = null;
@@ -11099,6 +11260,7 @@ class Game {
         if (this.districtTexture) this.X.gl.deleteTexture(this.districtTexture);
         if (this.foliage) freeMesh(this.X, this.foliage);
         if (this.walkKit) Object.values(this.walkKit).forEach(m => freeMesh(this.X, m));
+        if (this.trafficKit) Object.values(this.trafficKit).forEach(m => freeMesh(this.X,m));
         if (this.street) freeMesh(this.X, this.street.mesh);
         if (this.fronts) freeMesh(this.X, this.fronts.mesh);
         if (this.frontTexture) this.X.gl.deleteTexture(this.frontTexture);
