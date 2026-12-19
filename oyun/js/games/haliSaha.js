@@ -3583,6 +3583,7 @@ class PitchDensity {
     this.riseChecks = 0;
     this.fromMid = this.waitForStable = this.wasBusy = false;
     this.midStep = this.midRecovery = this.canStep = false;
+    this.holdDetail = false;
     this.elapsed = this.frames = this.nearLimit = this.overBudget = this.drops = this.slow = this.fast = 0;
     this.opening = true;
     this.introLate = this.probes = this.late = this.probeTime = 0;
@@ -3655,11 +3656,12 @@ class PitchDensity {
     // için üç iyi ölçüm bekle, tek iyi ölçümle tekrar yükseltme.
     this.level = 2;
     this.midStep = this.midRecovery = false;
+    this.holdDetail = false;
     this.riseChecks = 0;
     this.waitForStable = true;
   }
   step(ms, active, lowest) {
-    if (!lowest) { this.level = 0; this.midStep = this.waitForStable = false; }
+    if (!lowest) { this.level = 0; this.midStep = this.waitForStable = this.holdDetail = false; }
     if (!lowest || !active || ms <= 0 || ms > 500) {
       this.riseChecks = 0;
       this.midRecovery = false;
@@ -3671,9 +3673,14 @@ class PitchDensity {
     if (ms > 25) this.nearLimit++;
     if (ms > 33.3 + 1e-6) this.overBudget++;
     if (ms > 42) this.drops++;
-    // Ondalık aralıkların toplamı tam 1500 ms iken fazladan kare bekleme.
-    if (this.elapsed + 1e-6 < 1500 || this.frames < 10) return;
+    if (this.frames < 10) return;
     const mean = this.elapsed / this.frames;
+    const saturated = (this.level < 2 || this.midStep) && mean > 25 && this.nearLimit * 2 > this.frames;
+    // Yeni boyutta bir takılmaya sık bütçe aşımı da eşlik ediyorsa
+    // tam ölçümü bekleme. Tek gecikme veya 33,4 ms yuvarlaması yetmez.
+    const early = this.holdDetail && this.riseChecks > 0 && saturated &&
+      this.elapsed + 1e-6 >= 500 && this.drops > 0 && this.overBudget * 10 > this.frames;
+    if (!early && this.elapsed + 1e-6 < 1500) return;
     // Ortalama iyi görünse de 60 Hz'de üç yenileme süren kareleri yakala.
     // 30 FPS sınırındaki 33,3 / 33,4 ms farkı kaliteyi düşürmesin.
     const uneven = this.drops >= 3 && this.drops * 20 >= this.frames;
@@ -3709,7 +3716,6 @@ class PitchDensity {
     // Üç iyi pencereyle kademeli dönüş seçeneği açık kalır.
     // Yükseltmenin ilk ölçümü sınırdaysa bir ölçüm daha izle. Tek bir
     // uzun kareyle geri dönme, akıcı bir ölçümde denemeyi hemen bitir.
-    const saturated = (this.level < 2 || this.midStep) && mean > 25 && this.nearLimit * 2 > this.frames;
     // Geri döndüğümüz ara boyutta da dört kareden biri iki yenileme
     // sürüyor ve zaman bütçesi aşılıyorsa ikinci kez aynı boyutu seçme.
     const stillBusy = this.waitForStable && midBusy;
@@ -3719,6 +3725,7 @@ class PitchDensity {
     this.fast = mean < 25 && headroom ? this.fast + 1 : 0;
     if (this.level < 3 && (rollback || mean > (this.level < 2 ? 42 : 50) || this.slow >= 2)) {
       this.waitForStable = rollback || this.midStep;
+      this.holdDetail = false;
       if (!this.midStep) this.level++;
       // Son akıcı boyut ara kademeyse onu koru. Ağır takılmada veya
       // kısa kenar artık izin vermiyorsa doğrudan alt kademeye in.
@@ -3729,9 +3736,16 @@ class PitchDensity {
       // Ağır açılış veya geri dönüşte %56 daha fazla piksele tek adımda
       // geçme. Ara boyutta 2. kademenin doku ve model ayarları korunur.
       // Temiz ölçümde ya da ekran sınırı ara boyutu zaten eliyorsa bekleme.
-      this.fromMid = this.midStep;
-      this.midStep = !this.fromMid && this.level === 2 && this.canStep && this.waitForStable && this.nearLimit > 0;
-      if (!this.midStep) this.level--;
+      if (this.holdDetail) {
+        // Yeni boyut akıcıysa önce saha dokularının süzmesini geri aç.
+        // Bir sonraki boyuta aynı karede geçme.
+        this.holdDetail = false;
+      } else {
+        this.fromMid = this.midStep;
+        this.holdDetail = this.fromMid && this.nearLimit > 0;
+        this.midStep = !this.fromMid && this.level === 2 && this.canStep && this.waitForStable && this.nearLimit > 0;
+        if (!this.midStep) this.level--;
+      }
       this.riseChecks = 2;
       this.waitForStable = false;
       this.fast = 0;
@@ -3757,7 +3771,7 @@ class PitchDensity {
   fit(dpr, w, h, goal = false) {
     const floor = 240 / Math.min(w, h);
     this.canStep = floor < 0.8 && dpr > 0.8;
-    if (!this.canStep) this.midStep = this.midRecovery = false;
+    if (!this.canStep) this.midStep = this.midRecovery = this.holdDetail = false;
     if (!this.level) return dpr;
     // Gol kamerası ölçümü canlı oyundaki denemeden bağımsızdır.
     const level = goal && this.goalSlow && this.level === 2 ? 3 : this.level;
@@ -6379,6 +6393,12 @@ Object.assign(Game.prototype, {
     return this.q?.lv === 6 && (this.pitchDensity?.level >= 2 ||
       (this.vw > 0 && width > 0 && width <= Math.round(this.vw * 0.72)));
   },
+  // Ara boyuttan çıkarken yalnız geniş saha kamerasındaki çim ve çevre
+  // dokularının filtresini koru. Tekrar ve yakın çekim kendi ayarında kalır.
+  compactField() {
+    return this.compactPitch() || (this.q?.lv === 6 && this.pitchDensity?.holdDetail === true &&
+      !this.rpOn && this.view?.sub === 'live');
+  },
   initGL() {
     const X = this.X;
     const mk = (fn, kind = 'lit') => { const mb = new MB(kind); fn(mb); return mb.build(X); };
@@ -7403,7 +7423,7 @@ Object.assign(Game.prototype, {
     const tu = turf.u;
     // Sadece en uzak, düşük çözünürlüklü sahada tek mip düzeyi seç.
     // İki doku da kendi düzeyinde doğrusal süzülür.
-    const compact = turf === this.wideTurf && this.compactPitch();
+    const compact = turf === this.wideTurf && this.compactField();
     if (tu.uFogR) gl.uniform2f(tu.uFogR, fogA, fogB);
     if (tu.uTurf) gl.uniform4f(tu.uTurf, 0.08, tod.stars ? 0.085 : 0.055, side || 1, 0.55);
     if (tu.uSnow) gl.uniform1f(tu.uSnow, snow ? 1 : 0);
@@ -7601,7 +7621,7 @@ Object.assign(Game.prototype, {
       useProg(X, env, F, tod);
       gl.uniform2f(env.u.uFogR, fogA, fogB);
       drawPitchLines(X, W.lines);
-      drawEnvironment(X, W.env, mt.VP, (replay || lateGrass) && this.compactPitch());
+      drawEnvironment(X, W.env, mt.VP, (replay || lateGrass) && this.compactField());
     }
     gl.depthMask(false);
     if (lateSky) drawDistantSky(X, F, tod);

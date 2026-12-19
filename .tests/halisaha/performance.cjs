@@ -1022,3 +1022,58 @@ test("Düşük piksel yoğunluğunda kademe değişse bile küçük saha tek ör
     }
   }
 });
+
+function riseFromMid() {
+  const stage = measuredPitch();
+  stage.recover();
+  assert.equal(stage.width(),675);
+  // 5'e 5 yağmur, 1.564–1.647. aralıklar. Yedi kare iki yenileme sürdü.
+  for (const [n,ms] of [[28,16.6],[47,16.7],[2,16.8],[6,33.3],[1,33.4]]) stage.feed(n,ms);
+  assert.equal(stage.width(),760);
+  return stage;
+}
+
+test("Ara boyuttan yükselirken önce çözünürlük, sonra saha ayrıntısı artar", () => {
+  const {q,width,feed} = riseFromMid();
+  assert.equal(q.holdDetail,true);
+  feed(84,18);
+  assert.equal(width(),760);
+  assert.equal(q.holdDetail,false);
+  feed(84,18);
+  assert.equal(width(),928);
+});
+
+test("Yeni genişlikte yavaşlama belirginse ilk yarım saniyede son akıcı boyuta dönülür", () => {
+  const {q,width,feed} = riseFromMid();
+  // Kaydın 760 pikseldeki ilk 18 aralığı.
+  const ms=[16.7,50,33.3,16.7,33.3,33.4,16.7,33.3,16.6,33.3,33.4,16.6,33.4,33.3,16.7,33.4,16.6,33.3];
+  for (const dt of ms.slice(0,-1)) feed(1,dt);
+  assert.equal(width(),760);
+  feed(1,ms.at(-1));
+  assert.equal(width(),675);
+  assert.equal(q.holdDetail,false);
+  assert.equal(q.waitForStable,true);
+  assert.equal(q.frames,0);
+});
+
+test("Tek takılma, sınır yuvarlaması ve kesinti yarım saniyelik geri dönüşü tetiklemez", () => {
+  for (const reason of ["tek","sınır","kesinti"]) {
+    const {q,width,feed} = riseFromMid();
+    if (reason === "tek") { feed(1,50); feed(26,18); }
+    if (reason === "sınır") feed(16,33.4);
+    if (reason === "kesinti") { feed(8,50); q.step(40,false,true); feed(4,50); }
+    assert.equal(width(),760,reason);
+    assert.equal(q.holdDetail,true,reason);
+    assert.equal(q.frames>0,true);
+  }
+});
+
+test("Kalite kilidi, yeni açılış ve kısa kenar değişimi bekleyen ayrıntı geçişini sıfırlar", () => {
+  for (const reason of ["kilit","açılış","ekran"]) {
+    const {q} = riseFromMid();
+    if (reason === "kilit") q.step(15,true,false);
+    if (reason === "açılış") q.startLow();
+    if (reason === "ekran") q.fit(1.1,640,280);
+    assert.equal(q.holdDetail,false,reason);
+  }
+});
