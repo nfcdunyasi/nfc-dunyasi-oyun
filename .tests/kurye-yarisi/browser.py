@@ -284,6 +284,8 @@ def run(browser):
     print('OK product rings, combo, timeout, collision, best and turbo parity')
     assert page.evaluate(Path(__file__).with_name('traffic.js').read_text())
     print('OK traffic, blocked lanes, jump timing, reflectors and 2D obstacles')
+    assert page.evaluate(Path(__file__).with_name('fall.js').read_text())
+    print('OK directional falls, 30/60/120 Hz, contact height, penalties and reconnect')
     assert page.evaluate(Path(__file__).with_name('impact.js').read_text())
     print('OK jumping, suspension, impacts, physics parity, turbo smash and motion preference')
     race_hud(page)

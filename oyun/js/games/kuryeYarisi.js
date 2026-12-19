@@ -5388,7 +5388,7 @@ class Game {
     this.hand = handLoad();
     w.classList.add('ky-courier', 'hand-' + this.hand);
     // Sadece Kurye'nin stil önbelleğini bu sürümle eşleştir.
-    w.dataset.kyVersion = '34';
+    w.dataset.kyVersion = '35';
     const arrow = (angle) => `<svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32" fill="currentColor">
       <path transform="rotate(${angle} 16 16)" d="M14 3a3 3 0 0 1 4 0l11 11a3 3 0 0 1-4 4l-6-6v15a3 3 0 0 1-6 0V12l-6 6a3 3 0 0 1-4-4Z"/>
     </svg>`;
@@ -5799,7 +5799,7 @@ class Game {
     this.myServer = null;
     this.flying = 0;
     this.spin = 0;
-    this.impact = null;
+    this.impact = this.fall = null;
     this.passToastT = -Infinity;
     clearTimeout(this.toastT);
     this.el.toastk.classList.remove('on');
@@ -5838,6 +5838,10 @@ class Game {
         g.st = now;
         g.vEst = 0;
         g.duel = null;
+        g.spin = 0;
+      } else if (x.h > g.h && x.on && x.f == null && !this.motionPref?.matches) {
+        g.hitSide = Math.sign(g.l-x.l) || Math.sign(x.l-1) || (x.h%2 ? 1 : -1);
+        g.spin = 1;
       }
       g.seen = now;
       if (g.sd === x.d && now-g.st > 300) g.vEst = 0;
@@ -5848,7 +5852,6 @@ class Game {
         g.st = now;
       }
       if (x.a && !g.a && g.y <= 0.01) g.vy = KY.JUMP_V;
-      if (x.h > g.h) g.spin = 1;
       Object.assign(g, { l: x.l, a: x.a, h: x.h, tb: x.tb, f: x.f, n: x.n, c: x.c, on: x.on, it: x.it });
     });
     this.ghosts.forEach((g, id) => { if (!seen.has(id)) { g.lbl?.remove(); this.ghosts.delete(id); } });
@@ -6257,6 +6260,7 @@ class Game {
     while (this.simT + H <= el && n < 150) {
       const prevTurbo = r.turbo, prevX = r.x, prevVy = r.vy, prevV = r.v;
       KY.step(r, this.track, H, this.inp);
+      this.spin = Math.max(0,(this.spin || 0) - H*1.1);
       this.stepBikePose(r, prevX, H, prevV);
       if (r.turbo > 0 || this.turboCount) this.sampleTurbo(r);
       // Mevcut turboyu uzatmayan hız pedi, sayacı yeniden doldurmasın.
@@ -6349,7 +6353,8 @@ class Game {
   // normal zıplama ve rampanın süspansiyona farklı yük bindirmesini sağlar.
   contact(kind, power, side = 0) {
     const r = this.me;
-    if (this.motionPref?.matches) { this.impact = null; return; }
+    if (this.motionPref?.matches) { this.impact = this.fall = null; return; }
+    this.startFall(kind,side);
     const wet = this.world.rain && !this.underRoof(r.d);
     this.impact = { kind, power, side, wet, at:this.simT, x:r.x, d:r.d };
     if (kind !== 'jump' && kind !== 'ramp' && kind !== 'land') return;
@@ -6367,10 +6372,73 @@ class Game {
     }
   }
 
-  // Eğimi yere yakınken sınırla. Çarpışma yönü boş şeridi izler.
+  // Pozitif dönüş, ileri (-Z) bakan motoru sola yatırır. Kenar teması
+  // engelin tersine, tam karşıdan gelen darbe fizik motorunun seçtiği şeride yönelir.
+  impactSide(obstacle) {
+    const r = this.me, dx = obstacle.x - r.x;
+    if (Math.abs(dx) > .06) return Math.sign(dx);
+    return Math.sign(r.x - KY.laneX(r.lane)) || Math.sign(r.x) || (obstacle.id % 2 ? -1 : 1);
+  }
+
+  // Darbe ile yere temas aynı anda olmayabilir. Havada başlayan düşüş,
+  // iniş efektinden bağımsızdır ve bir sonraki zıplamayı geciktirmez.
+  startFall(kind, side) {
+    const r = this.me;
+    if (kind === 'jump' || kind === 'ramp') this.fall = null;
+    if (side && (kind === 'crash' || kind === 'bonk' || kind === 'cone')) {
+      const heavy = kind === 'crash';
+      this.fall = {side, at:r.air ? null : this.simT,
+        span:heavy ? .62 : kind === 'bonk' ? .39 : .24,
+        peak:heavy ? 1 : kind === 'bonk' ? .36 : .13};
+    } else if (kind === 'land' && this.fall?.at === null) {
+      const f = this.fall;
+      f.at = this.simT;
+      f.span = Math.min(f.span,r.stun*.6);
+      if (f.span < .18) this.fall = null;
+    }
+  }
+
+  fallPose(p, rider) {
+    if (rider.air || rider.y > 0) return;
+    let side, peak, t;
+    if (rider === this.me) {
+      const f = this.fall;
+      if (!f || f.at === null || !rider.stun) return;
+      t = (this.simT-f.at)/f.span;
+      side = f.side;
+      peak = f.peak;
+    } else {
+      // Oda sadece çarpma sayısını bildirir. Türü bilinmeyen darbede
+      // rakibi tam devirmek yerine kısa bir yana kayma göster.
+      if (!rider.on || !rider.fresh || rider.f != null || !rider.spin || !rider.hitSide) return;
+      t = 1-rider.spin;
+      side = rider.hitSide;
+      peak = .4;
+    }
+    if (t<=0 || t>=1) return;
+    // Yana kapanma, kısa temas ve doğrulma. Süre yarış saatine bağlı.
+    const u = Math.min(1,t/.36,(1-t)/.52);
+    const weight = peak*u*u*(3-2*u);
+    p.skid = side*weight;
+    p.tilt = lerp(p.roll,side*1.23,weight);
+    p.slide = .66*p.skid;
+    p.dip *= 1-weight;
+    p.pitch *= 1-weight;
+    p.lean = lerp(p.lean,-side*.56,weight);
+    p.look = lerp(p.look,-side*.35,weight);
+    // Lastiğin omzu, soldaki aktarma kapağı ve sağdaki egzoz korumasının
+    // en alt noktaları farklı. Yalnız yüzeye değen parça şasiyi kaldırır.
+    const sn = Math.abs(Math.sin(p.tilt)), cs = Math.cos(p.tilt);
+    const support = p.tilt > 0 ? .225*sn-.25*cs : .29*sn-.31*cs;
+    p.lift = Math.max(.014*sn,.052*sn-.017*cs,support+p.dip+.56*Math.sin(p.pitch));
+  }
+
+  // Her çizimde temel sürüş pozundan başla, önceki karenin açısını biriktirme.
   rideMotion(rider) {
     const pose = this.bikePose(rider);
     pose.pitch = pose.dip = pose.deflect = pose.lean = pose.look = 0;
+    pose.tilt = pose.roll;
+    pose.skid = pose.lift = pose.slide = 0;
     if (this.motionPref?.matches || rider.done || this.view?.phase !== 'race') return pose;
     const active = rider === this.me ? !rider.stun && !this.spin :
       rider.on && rider.fresh && rider.f == null && !rider.spin;
@@ -6385,17 +6453,17 @@ class Game {
       pose.pitch = pose.travel * (pose.travel < 0 ? .078 : .062);
       pose.dip = Math.abs(pose.travel) * .023;
     }
-    const hit = this.impact;
-    if (!hit || rider !== this.me) return pose;
-    const t = this.simT - hit.at;
-    if (t < 0 || t >= .48) return pose;
-    const k = hit.power * (1-t/.48)**2;
-    if (hit.side) pose.deflect = hit.side * .41 * k * Math.sin(17*t);
-    if (!rider.air && (hit.side || hit.kind === 'land')) {
-      const compression = .14 * k * Math.sin(21*t);
-      pose.dip += compression;
-      pose.pitch -= compression * (hit.side ? .76 : .32);
+    const hit = rider === this.me && this.impact;
+    if (hit && this.simT >= hit.at && this.simT-hit.at < .48) {
+      const t = this.simT-hit.at, k = hit.power * (1-t/.48)**2;
+      if (hit.side) pose.deflect = hit.side * .41 * k * Math.sin(17*t);
+      if (!rider.air && (hit.side || hit.kind === 'land')) {
+        const compression = .14 * k * Math.sin(21*t);
+        pose.dip += compression;
+        pose.pitch -= compression * (hit.side ? .76 : .32);
+      }
     }
+    this.fallPose(pose,rider);
     return pose;
   }
 
@@ -6486,7 +6554,7 @@ class Game {
         this.knockOut(o, name === 'smash' ? 1.6 : 1);
         const smash = name === 'smash', cone = name === 'cone';
         this.snd.fx(name);
-        this.contact(name, smash ? .8 : cone ? .42 : .72, smash ? 0 : Math.sign(o.x-px) || 1);
+        this.contact(name, smash ? .8 : cone ? .42 : .72, smash ? 0 : this.impactSide(o));
         if (!smash) {
           vibrate(cone ? 35 : 55);
           if (!this.motionPref?.matches) {
@@ -6503,7 +6571,7 @@ class Game {
       case 'crash': {
         const o = this.track.obs[+arg];
         this.snd.fx('crash'); vibrate([70, 40, 70]);
-        this.contact(name, 1, Math.sign(px - KY.laneX(r.lane)) || 1);
+        this.contact(name, 1, this.impactSide(o));
         this.spin = .4;
         this.msg('ÇARPTIN! 💥', 'red');
         if (!this.motionPref?.matches) {
@@ -6878,7 +6946,7 @@ class Game {
     this.exhaustCredit -= 1;
     if (this.parts.length >= 660) return;
     const {a,b} = this.mats, p = this.rideMotion(r);
-    M.set(a,r.x,r.y-p.dip,-r.d,p.yaw+p.deflect,p.pitch,p.roll);
+    M.set(a,r.x+p.slide,r.y+p.lift-p.dip,-r.d,p.yaw+p.deflect,p.pitch,p.tilt);
     M.mul(b,a,this.exhaustMount());
     this.parts.push({x:b[12],y:b[13],z:b[14],vx:b[8]*2,vy:b[9]*2+.48,vz:b[10]*2,
       life:.31,max:.31,s:.049,r:.66,g:.71,b:.77,add:false,grav:-.6,drag:1,puff:true,exhaust:true});
@@ -7015,6 +7083,24 @@ class Game {
     return pos/7;
   }
 
+  // Temas noktasından arkaya doğru kısa kıvılcımlar. Hesap yarış saatine
+  // bağlı, parçacık listesine yeni nesne ve çizime ek tampon eklemez.
+  fillScrape(n) {
+    const r = this.me;
+    if (!r || !this.fall || r.done || this.view?.phase !== 'race' || this.motionPref?.matches) return n;
+    const p = this.bikePose(r), power = (Math.abs(p.skid)-.9)*10;
+    if (!(power>0)) return n;
+    const b = this.pB, count = this.scale < .7 ? 5 : 10;
+    for (let i=0; i<count && (n+18)*7<=b.length; i++) {
+      const u = (this.simT*6.5+i*.618)%1, dx = ((i*7)%11-5)*.117;
+      const x = r.x+p.slide-.36*p.skid+u*dx;
+      const y = .045+u*(1-u)*(.28+.16*(i%4));
+      const z = -r.d+.56+u*(.68+.23*(i%3));
+      n = emitSoft(b,n*7,x,y,z,.038,1,.64,.14,power*(1-u*u),1,0,0,dx*3,0,3.2)/7;
+    }
+    return n;
+  }
+
   fillParts(V) {
     const rx = V[0], ry = V[4], rz = V[8], ux = V[1], uy = V[5], uz = V[9];
     const light = this.turboLight();
@@ -7058,7 +7144,7 @@ class Game {
           .15, .77, 1, .84*light, rx, ry, rz, ux, uy, uz) / 7;
       }
     }
-    return [na, this.fillTurboTrail(nb, light)];
+    return [na, this.fillTurboTrail(this.fillScrape(nb), light)];
   }
 
   // Çantanın dört yüzü aynı dokuya ve motorun yatış matrisine bağlı.
@@ -7302,7 +7388,7 @@ class Game {
     const angle = -((distance/.27) % (2*Math.PI));
     for (let i=0; i<2; ++i) {
       const front = i===0, z = front ? -.7 : .6, steer = front ? pose.steer : 0;
-      const y = this.wheelHeight(mm, pose.dip, z);
+      const y = pose.skid ? .27 + (pose.dip-z*mm[9])/mm[5] : this.wheelHeight(mm,pose.dip,z);
       M.set(mt.b,0,y,z,steer,angle);
       M.mul(mt.c,mm,mt.b);
       put(mt.c,far ? this.res.wheel(front,true) : front ? kit.front : kit.rear);
@@ -7389,12 +7475,13 @@ class Game {
     if (!kit.body) return;
     const arms = this.sleeves || (this.sleeves = this.buildSleeves());
     const {a,b,c} = this.mats;
-    const lean = pose.lean, tuck = -.09*Math.abs(lean);
+    const lean = pose.lean, skid = pose.skid || 0;
+    const tuck = -.09*Math.abs(lean) - .16*Math.abs(skid);
     this.riderPivot(a,.92,.235,.075*lean,tuck,.205*lean);
     M.mul(b,mm,a);
     put(b,kit.body);
     // Kask dönüşe önce bakar, ufka göre gövde eğiminin bir kısmını dengeler.
-    this.riderPivot(c,1.49,.04,.21*pose.look,-tuck*.8,-.24*lean);
+    this.riderPivot(c,1.49,.04,.21*pose.look,-tuck*.8,-.24*lean-.28*skid);
     M.mul(c,b,c);
     put(c,kit.head);
     for (const side of [-1,1]) {
@@ -7599,7 +7686,7 @@ class Game {
       g.x = damp(g.x, KY.laneX(g.l) + g.off, 11, dt);
       this.stepBikePose(g, prevX, dt);
       if (g.vy || g.y > 0) { g.vy -= KY.GRAV * dt; g.y += g.vy * dt; if (g.y <= 0) { g.y = 0; g.vy = 0; } }
-      g.spin = Math.max(0, g.spin - dt * 1.1);
+      g.spin = Math.max(0, g.spin - dt/.42);
       g.fresh = now-g.seen <= 450;
       const passed = this.crossing(g);
       if (passed) {
@@ -9075,7 +9162,7 @@ class Game {
       // kameramla benim aramda, aynı hizadaki hayalet görüşümü kapatmasın
       if (fwd && r && !r.done && c.mode === 'chase' && g.d < r.d + 1.6 && Math.abs(g.x - r.x) < 1.7) return;
       const pose = this.rideMotion(g);
-      const yaw = pose.yaw + (g.spin > 0 && !this.motionPref?.matches ? (1 - g.spin) * Math.PI * 2 : 0);
+      const yaw = pose.yaw + pose.deflect;
       scoots.push({ x:g.x, y:g.y, d:g.d, yaw, pose, ci:g.c, jet:this.exhaustPower(g), me:false, alpha:g.on ? 1 : .5 });
     });
     if (r) {
@@ -9087,7 +9174,8 @@ class Game {
     const stopped = this.view?.phase === 'ready';
     scoots.forEach((s, i) => {
       const mm = sm[i] || (sm[i] = new Float32Array(16));
-      M.set(mm, s.x, s.y - s.pose.dip, -s.d, s.yaw, s.pose.pitch, stopped ? 0.09 : s.pose.roll);
+      s.x += s.pose.slide;
+      M.set(mm, s.x, s.y+s.pose.lift-s.pose.dip, -s.d, s.yaw, s.pose.pitch, stopped ? .09 : s.pose.tilt);
       s.m = mm;
       const far = !s.me && Math.abs(s.d - camD) > 20;
       if (far) put(mm,this.res.scooter(s.ci,true,stopped));
@@ -9199,7 +9287,11 @@ class Game {
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.enable(gl.POLYGON_OFFSET_FILL);
     gl.polygonOffset(-1, -4);
-    scoots.forEach((s) => { M.set(m, s.x, 0.02, -s.d, s.yaw, 0, 0, 0.5, 1, 1.05 - Math.min(0.45, s.y * 0.15)); drawMesh(X, this.res.shadow, m, ONE3, clamp(0.75 - s.y * 0.25, 0.2, 0.75)); });
+    for (const s of scoots) {
+      const side = s.pose.skid;
+      M.set(m,s.x-.68*side,.02,-s.d,s.yaw,0,0,.5+.52*Math.abs(side),1,1.05-Math.min(.45,s.y*.15));
+      drawMesh(X,this.res.shadow,m,ONE3,clamp(.75-s.y*.25,.2,.75));
+    }
     obsVis.forEach((o) => { if (o.k === 'car' || o.k === 'van' || o.k === 'bus') { M.set(m, o.x, 0.02, -o.z, 0, 0, 0, 1.2, 1, o.l * 1.12); drawMesh(X, this.res.shadow, m, ONE3, 0.6); } });
     foodsVis.forEach((it) => { M.set(m, it.x, 0.02, -it.z, 0, 0, 0, 0.36, 1, 0.36); drawMesh(X, this.res.shadow, m, ONE3, 0.45); });
     gl.disable(gl.POLYGON_OFFSET_FILL);
@@ -9402,7 +9494,7 @@ class Game {
     const road = hit.kind === 'land' || hit.kind === 'jump' || hit.kind === 'ramp';
     const radius = 12 + hit.power * (1-(1-t)**2)*36;
     g.save();
-    g.translate(X(hit.x), Y(hit.d) + (road ? 11 : -13));
+    g.translate(X(hit.x) + hit.side*7, Y(hit.d) + (road ? 11 : -13));
     g.globalAlpha = 1-t;
     g.strokeStyle = road ? (hit.wet ? '#94ebff' : '#ffe9bc') : '#ffb428';
     g.lineWidth = 2;
@@ -9447,8 +9539,23 @@ class Game {
       g.fillStyle = wet ? '#ff244966' : '#ff24493d';
       g.beginPath(); g.ellipse(0, 18, 9, wet ? 10 : 7, -pose.roll, 0, 2*Math.PI); g.fill();
     }
-    g.translate(0, -rider.y * 8);
-    g.rotate(-pose.roll - pose.deflect);
+    g.translate(pose.slide*10, -rider.y*8);
+    g.rotate(-pose.roll-pose.deflect-.36*pose.skid);
+    if (pose.skid) g.scale(1-.17*Math.abs(pose.skid),1);
+    if (Math.abs(pose.skid)>.9) {
+      g.save();
+      g.globalAlpha *= (Math.abs(pose.skid)-.9)*10;
+      g.strokeStyle = '#ffd267';
+      g.lineWidth = 1.6;
+      g.beginPath();
+      for (let i=0; i<6; i++) {
+        const u = (this.simT*6.5+i*.618)%1, spread=(i-2.5)*5;
+        const x = -6*pose.skid+u*spread, y = 10+u*19;
+        g.moveTo(x,y); g.lineTo(x+spread*.25,y+5);
+      }
+      g.stroke();
+      g.restore();
+    }
     g.lineJoin = g.lineCap = 'round';
     g.fillStyle = g.strokeStyle = ink;
     // Lastikler yerde kalırken gövde yükün bindiği aksa doğru kayar.
@@ -9481,7 +9588,7 @@ class Game {
     g.fillRect(-8, 5, 16, 8);
     g.drawImage(bag.canvas, ...bag.rear, -5, 5, 10, 8);
     // Eller gidonda kalırken omuzlar dönüşün içine kayar.
-    const shift = -pose.lean*4.2, tuck = Math.abs(pose.lean)*1.6;
+    const shift = -pose.lean*4.2-12*pose.skid, tuck = Math.abs(pose.lean)*1.6+2*Math.abs(pose.skid);
     g.beginPath();
     g.moveTo(-12,-9); g.lineTo(-10+shift*.48,1-tuck);
     g.lineTo(shift,3-tuck); g.lineTo(10+shift*.48,1-tuck); g.lineTo(12,-9);
@@ -10424,7 +10531,6 @@ class Game {
       this.sim(sNow);
       this.milestones();
       this.stepGhosts(dt);
-      this.spin = Math.max(0, (this.spin || 0) - dt * 1.1);
       this.stepKnocks();
       this.stepParts(dt);
       this.stepCam(dt, sNow);
