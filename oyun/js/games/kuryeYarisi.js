@@ -5336,6 +5336,7 @@ class Game {
     this.motionPref = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     this.scale = 1;
     this.frameAvg = 16;
+    this.touchDisplay = navigator.maxTouchPoints > 0;
     this.slowFor = 0;
     this.fastFor = 0;
     this.cam = { x: 0, y: 6, z: 8, tx: 0, ty: 1, tz: -10, mode: '', blend: 1, lift: 0, px: 0, py: 0, pz: 0, ptx: 0, pty: 0, ptz: 0 };
@@ -7504,10 +7505,20 @@ class Game {
   }
 
   /* ---------- çizim ---------- */
+  // Sadece sahnenin piksel sayısını sınırla. Yazı ve kontroller CSS boyutunda kalır.
+  sceneDensity(w,h,gl) {
+    const native = Math.min(window.devicePixelRatio || 1, gl ? 1.75 : 2);
+    if (!this.touchDisplay) return gl ? native*this.scale : native;
+    // 1536 × 864 piksellik bütçe. Küçük ekranlarda doğal yoğunluğu koru.
+    const limit = Math.max(1, Math.sqrt((1536*864)/(w*h)));
+    const density = Math.min(native,limit)*this.scale;
+    return gl ? density : Math.max(Math.min(1,native),density);
+  }
+
   resize() {
     const cv = this.el.cv;
     const w = this.vw || 1, h = this.vh || 1;
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.75) * this.scale;
+    const dpr = this.sceneDensity(w,h,true);
     const W = Math.max(2, Math.round(w * dpr)), H = Math.max(2, Math.round(h * dpr));
     if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
     return [W, H, w / h];
@@ -9786,7 +9797,7 @@ class Game {
     const g = this.g2;
     const cv = this.el.cv;
     const w = this.el.wrap.clientWidth || 1, h = this.el.wrap.clientHeight || 1;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = this.sceneDensity(w,h,false);
     if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
       cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
     }
@@ -10093,11 +10104,17 @@ class Game {
         }
       }
       this.net(sNow);
-      this.draw(sNow);
+      // Sonuç kartının arkasındaki sahne için 15 kare/sn yeterli.
+      // Simülasyon, ağ ve geri sayım aynı sıklıkta çalışmaya devam eder.
+      const backdrop = this.touchDisplay && (v?.phase==='result' || v?.phase==='final');
+      if (!backdrop || this.backdropAt == null || now-this.backdropAt >= 1000/15-.5) {
+        this.draw(sNow);
+        this.backdropAt = backdrop ? now : null;
+      }
       this.hud(sNow);
       this.emo.frame((pid) => this.emoAnchor(pid), (pid) => this.emoName(pid));
-      // uyarlanır çözünürlük
-      autoRes(this, raw);
+      // Az çizilen arka planı yarış performansına katma.
+      if (!backdrop) autoRes(this, raw);
     } catch (e) {
       if (!this.errLogged) { this.errLogged = true; console.error('[kurye]', e); }
     }
