@@ -804,19 +804,16 @@ function drawStatic(X, mesh, vp, glow = 1) {
   if (range.n) drawMesh(X, range, ONE_M, ONE, 1, glow);
 }
 
+function drawEnvironment(X, mesh, vp) {
+  detailOn(X, 0.18, 0.5, 0.5);
+  drawStatic(X, mesh, vp);
+  detailOn(X, 0);
+}
+
 function envModel(mb, mbT, seed, split) {
   const R = KY_R(seed);
   const asph = C('#2c3038'), curb = C('#8e96a1'), pave = C('#4a4f58');
   const up = [0, 1, 0];
-  // Çimin altını boyama. İç köşeler kavisli sınırın içinde kalsın.
-  // Ortak köşeli dört yamuk, asfaltın dış çevresini boşluksuz kaplar.
-  const rect = (a, b) => [[-a, -0.02, -b], [-a, -0.02, b], [a, -0.02, b], [a, -0.02, -b]];
-  const outside = rect(120, 120), inside = rect(HX - CR * 0.4, HZ - CR * 0.4);
-  for (let i = 0; i < 4; i++) {
-    const j = (i + 1) % 4;
-    mb.quadN(outside[i], outside[j], inside[j], inside[i], up, up, up, up, asph);
-    split();
-  }
   // kafesin dibinde beton bant
   const P = rimPath(-0.08, 1);
   for (let i = 0; i < P.length - 1; i++) {
@@ -886,6 +883,16 @@ function envModel(mb, mbT, seed, split) {
       for (const lx of [-1.9, 1.9]) mb.box(bx + lx - 0.04, 0, z - 0.2, bx + lx + 0.04, 0.42, z + 0.2, C('#555'));
       split();
     }
+  }
+  // En geniş yüzeyi sona bırak. Bina ve kaldırımın arkasındaki asfaltı derinlik testi eler.
+  // Çimin altını boyama. İç köşeler kavisli sınırın içinde kalsın.
+  // Ortak köşeli dört yamuk, asfaltın dış çevresini boşluksuz kaplar.
+  const rect = (a, b) => [[-a, -0.02, -b], [-a, -0.02, b], [a, -0.02, b], [a, -0.02, -b]];
+  const outside = rect(120, 120), inside = rect(HX - CR * 0.4, HZ - CR * 0.4);
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4;
+    mb.quadN(outside[i], outside[j], inside[j], inside[i], up, up, up, up, asph);
+    split();
   }
 }
 // tribün (uzun kenarın dışında, kafesin arkasında): basamaklar, koltuklar, ön korkuluk + bayraklar, arka duvar, çatı ve çatı lambaları
@@ -5255,29 +5262,18 @@ float dist=length(p-uCam);float r=0.028+0.02*fract(aS.x*91.7)+0.0019*dist;
 vA=0.95*clamp((dist-0.8)/2.5,0.0,1.0)*clamp(1.0-dist/58.0,0.0,1.0)*smoothstep(0.0,0.4,p.y);
 gl_Position=uVP*vec4(p+(uRt*k.x+uUp*k.y)*r,1.0);}`;
 const SNOW_FS = `precision mediump float;varying float vA;varying vec2 vU;uniform vec3 uCol;void main(){float r=dot(vU,vU);if(r>1.0)discard;gl_FragColor=vec4(uCol,vA*(1.0-r)*(1.0-r));}`;
-// Gölgesiz modda tribün, pano, kafes ve direkler dünya koordinatlarında
-// sabittir. Renk ve yansımayı köşede, doku ile sisi pikselde hesapla.
-const ARENA_VS = `attribute vec3 aP,aN;
-attribute vec4 aC;
-uniform mat4 uVP,uM;
-uniform vec3 uCam;
-uniform vec3 uSun,uSunC,uSky,uGnd,uWarm;
+// Sabit stadyum yüzeyleri aynı ışık, malzeme ve doku hesabını paylaşır.
+// Küçük tribün parçalarında köşe başına, uzun ıslak yüzeylerde piksel başına.
+const ARENA_LIGHT = `uniform vec3 uSun,uSunC,uSky,uGnd,uWarm;
 uniform float uWet,uGlow,uNight;
-varying vec3 vR,diffuse,spec;
-varying vec2 vUV;
-void main(){
-  vec4 w=uM*vec4(aP,1.0);
-  vec3 vW=w.xyz;
-  vR=vW-uCam;
-  gl_Position=uVP*w;
-  vec3 n=normalize(aN);
+void arenaLight(vec3 vW,vec3 n,vec3 vR,vec4 color,out vec2 vUV,out vec3 diffuse,out vec3 spec){
   vec3 a=abs(n);
   vUV=a.y>max(a.x,a.z)?vW.xz:(a.x>a.z?vW.zy:vW.xy);
   vec3 v=-normalize(vR);
-  float wet=uWet*smoothstep(0.82,0.97,n.y)*step(aC.a,0.25)*(1.0-smoothstep(0.35,1.2,vW.y));
-  vec3 base=aC.rgb*(1.0-0.42*wet);
+  float wet=uWet*smoothstep(0.82,0.97,n.y)*step(color.a,0.25)*(1.0-smoothstep(0.35,1.2,vW.y));
+  vec3 base=color.rgb*(1.0-0.42*wet);
   diffuse=base*(mix(uGnd,uSky,n.y*0.5+0.5)+uSunC*max(dot(n,uSun),0.0));
-  float gloss=max(-aC.a,wet*0.92);
+  float gloss=max(-color.a,wet*0.92);
   spec=vec3(0.0);
   if(gloss>0.0){
     float weight=0.25+0.75*gloss;
@@ -5286,8 +5282,32 @@ void main(){
     vec3 reflected=mix(uGnd,uSky,clamp(reflect(-v,n).y*0.5+0.5,0.0,1.0));
     spec=(uSunC*shine+reflected*fresnel*0.55)*weight;
   }
-  if(aC.a>0.75){diffuse=base*uGlow;spec=vec3(0.0);}
-  else if(aC.a>0.25){diffuse*=1.0-uNight;spec=uWarm*(0.7+0.6*aC.r)*uNight;}
+  if(color.a>0.75){diffuse=base*uGlow;spec=vec3(0.0);}
+  else if(color.a>0.25){diffuse*=1.0-uNight;spec=uWarm*(0.7+0.6*color.r)*uNight;}
+}`;
+const ARENA_VS = `attribute vec3 aP,aN;
+attribute vec4 aC;
+uniform mat4 uVP,uM;
+uniform vec3 uCam;
+varying vec3 vR,diffuse,spec;
+varying vec2 vUV;
+${ARENA_LIGHT}
+void main(){
+  vec4 w=uM*vec4(aP,1.0);
+  vR=w.xyz-uCam;
+  gl_Position=uVP*w;
+  arenaLight(w.xyz,normalize(aN),vR,aC,vUV,diffuse,spec);
+}`;
+const ENV_VS = `attribute vec3 aP,aN;
+attribute vec4 aC;
+uniform mat4 uVP,uM;
+uniform vec3 uCam;
+varying vec3 vR,vW,vN;
+varying vec4 vC;
+void main(){
+  vec4 w=uM*vec4(aP,1.0);
+  gl_Position=uVP*w;
+  vR=w.xyz-uCam;vW=w.xyz;vN=aN;vC=aC;
 }`;
 const ARENA_FS = `#ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
@@ -5298,9 +5318,20 @@ uniform vec2 uFogR;
 uniform vec3 uFog;
 uniform sampler2D uDet;
 uniform vec4 uDetK;
+#ifdef ENV_PER_PIXEL
+varying vec3 vR,vW,vN;
+varying vec4 vC;
+${ARENA_LIGHT}
+#else
 varying vec3 vR,diffuse,spec;
 varying vec2 vUV;
+#endif
 void main(){
+#ifdef ENV_PER_PIXEL
+  vec2 vUV;
+  vec3 diffuse,spec;
+  arenaLight(vW,normalize(vN),vR,vC,vUV,diffuse,spec);
+#endif
   float detail=1.0;
   if(uDetK.w>0.5){
     vec2 uv=vUV*uDetK.yz;
@@ -5467,6 +5498,9 @@ Object.assign(Game.prototype, {
     this.rainProg = X.mkProg(RAIN_VS, RAIN_FS, ['aS']);
     this.splProg = X.mkProg(SPL_VS, SPL_FS, ['aS']);
     try { this.turfProg = X.mkProg(TURF_VS, TURF_FS, ['aP', 'aN', 'aC']); } catch (err) { this.turfProg = null; console.warn('[hs] zemin gölgelendiricisi', err && err.message); }
+    this.envProg = null;
+    try { this.envProg = X.mkProg(ENV_VS, '#define ENV_PER_PIXEL\n' + ARENA_FS, ['aP', 'aN', 'aC']); }
+    catch (err) { console.warn('[hs] standart çevre ışığına dönüldü', err && err.message); }
     this.arenaProg = null;
     try { this.arenaProg = X.mkProg(ARENA_VS, ARENA_FS, ['aP', 'aN', 'aC']); }
     catch (err) { console.warn('[hs] standart tribün ışığına dönüldü', err && err.message); }
@@ -6099,8 +6133,13 @@ Object.assign(Game.prototype, {
       const bias = clamp(edge / half - clearX + 0.12, 0, 0.24);
       tx += hand * s * Math.max(half * bias, Math.abs(dx) * (0.84 - clearX) / (2 * (0.84 + clearX)));
     }
-    // Falso çalışırken kale ağzını da ilk kareden itibaren göster.
-    if (v0?.drill?.kind === 'curl' && !narrow) {
+    // Dikey ekranda top henüz ayaktayken pas alıcısı veya rakip de görünmeli.
+    const drill = v0?.drill?.kind;
+    const partner = narrow && (drill === 'pass' || drill === 'defend') ? v0.P?.[this.meI === 0 ? 1 : 0] : null;
+    if (partner) {
+      tx = (m.x + partner[0]) * 0.5;
+      tz = (m.z + partner[1]) * 0.5;
+    } else if (drill === 'curl') {
       tx = s * 15.4; tz = s * 0.7;
       want = Math.max(19, want);
     }
@@ -6135,6 +6174,12 @@ Object.assign(Game.prototype, {
         return depth + Math.max(Math.abs(u) / (asp * side), Math.abs(up) / (up > 0 ? 0.69 : bottom)) / tan;
       };
       minimum = Math.max(fit(m.x, 0, m.z), fit(m.x, 2.25, m.z), fit(B.x, B.y, B.z));
+      if (partner) {
+        minimum = Math.max(minimum, fit(partner[0], 0, partner[1]), fit(partner[0], 2.25, partner[1]));
+      } else if (narrow && drill === 'curl') {
+        const back = s * (HX + HS.GD), post = s * HS.GW * 0.5;
+        minimum = Math.max(minimum, fit(back, HS.GH, post), fit(back, HS.GH, -post));
+      }
       want = Math.max(want, minimum);
     }
     c.d += (want - c.d) * (1 - Math.exp(-dt * (want > c.d ? 7 : 1.8)));
@@ -6300,9 +6345,9 @@ Object.assign(Game.prototype, {
     gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-1, -3);
     drawMesh(X, W.lines, ONE_M);
     gl.disable(gl.POLYGON_OFFSET_FILL);
-    detailOn(X, 0.18, 0.5, 0.5);
-    drawStatic(X, W.env, mt.VP);
-    detailOn(X, 0);
+    // Gölge açıkken veya özel program yüklenmediyse standart çevre ışığını koru.
+    const env = X.shdOff && this.envProg;
+    if (!env) drawEnvironment(X, W.env, mt.VP);
     drawMesh(X, snow ? this.ballMS : this.ballM, this.ballMat(mt.c));
     if (X.shdOff && this.arenaProg) {
       useProg(X, this.arenaProg, F, tod);
@@ -6375,6 +6420,12 @@ Object.assign(Game.prototype, {
       this.scoreKey = key;
     }
     drawMesh(X, W.sign, ONE_M);
+    // Önce opak yakın nesneler derinlik yazsın. Çevre, ağ ve yağmurdan önce tamamlanmalı.
+    if (env) {
+      useProg(X, env, F, tod);
+      gl.uniform2f(env.u.uFogR, fogA, fogB);
+      drawEnvironment(X, W.env, mt.VP);
+    }
     // saydamlar
     gl.enable(gl.BLEND);
     gl.depthMask(false);

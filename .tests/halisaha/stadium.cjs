@@ -13,8 +13,8 @@ function part(a, b, text = src) {
 }
 
 // Gerçek tribün ve çit modellerini üret. Yalnız WebGL yükleme ve çizim çağrılarını taklit et.
-const { HS, MB, M, envModel, standModel, fenceModel, staticMesh, drawStatic } =
-  Function("clamp", "upload", "drawMesh", [
+const { HS, MB, M, envModel, standModel, fenceModel, staticMesh, drawStatic, drawEnvironment } =
+  Function("clamp", "upload", "drawMesh", "detailOn", [
     part("const M = {", "/* ============================ WebGL", engine),
     part("const hexRGB =", "\n", engine), part("const C = (h,", "\n", engine),
     part("const shade =", "\n", engine),
@@ -23,15 +23,19 @@ const { HS, MB, M, envModel, standModel, fenceModel, staticMesh, drawStatic } =
     part("const KY_R =", "\n"),
     part("const { HX, HZ, GW, GH, GD,", "// tribün seyircileri:"),
     "const ONE = [], ONE_M = [];",
-    "return { HS, MB, M, envModel, standModel, fenceModel, staticMesh, drawStatic };"
+    "return { HS, MB, M, envModel, standModel, fenceModel, staticMesh, drawStatic, drawEnvironment };"
   ].join("\n"))((v, a, b) => Math.min(b, Math.max(a, v)),
     (_, d, kind) => ({ b: d, n: d.length / 10, kind }),
-    (calls, r) => calls.push([r.o, r.n]));
+    (calls, r) => calls.push([r.o, r.n]),
+    (calls, ...args) => calls.push(["detail", ...args]));
 
 test("Asfalt çevreyi tam örter ve iç boşluğun köşeleri çimin içinde kalır", () => {
   const { HX, HZ, CR } = HS;
   const m = staticMesh(null, (mb, split) => envModel(mb, new MB("tex"), 42, split));
-  const d = m.b;
+  const asphalt = m.parts.slice(-4);
+  assert.equal(asphalt[0].first, m.n - 24);
+  assert.ok(asphalt.every(p => p.end - p.first === 6));
+  const d = m.b.slice(asphalt[0].first * 10);
   const xs = new Set(), zs = new Set();
   let area = 0;
   for (let i = 0; i < 240; i += 10) {
@@ -48,8 +52,29 @@ test("Asfalt çevreyi tam örter ve iç boşluğun köşeleri çimin içinde kal
   assert.ok(Math.abs(area - (240*240 - 4*x*z)) < 1e-6);
 });
 
+test("Kale arkasındaki çevre tek geçişte çizilir, doku ayarı sonraki nesneye taşınmaz", () => {
+  const mesh = staticMesh(null, (mb, split) => envModel(mb, new MB("tex"), 67, split));
+  const P = new Float32Array(16), V = new Float32Array(16), vp = new Float32Array(16);
+  M.persp(P, 0.64, 2.16, 0.4, 420);
+  for (const side of [-1, 1]) {
+    M.look(V, side * 10, 4, -9, side * 18, 1, 0);
+    M.mul(vp, P, V);
+    const calls = [];
+    drawEnvironment(calls, mesh, vp);
+    assert.deepEqual(calls.shift(), ["detail", 0.18, 0.5, 0.5]);
+    assert.deepEqual(calls.pop(), ["detail", 0]);
+    assert.ok(calls.length);
+    let end = 0;
+    for (const [first, n] of calls) {
+      assert.ok(first >= end && n > 0);
+      end = first + n;
+    }
+    assert.ok(end > mesh.n - 24 && end <= mesh.n);
+  }
+});
+
 test("Kale ve tribün açılarında yalnızca tümüyle kadraj dışındaki üçgenler atlanır", () => {
-  const meshes = [];
+  const meshes = [staticMesh(null, (mb, split) => envModel(mb, new MB("tex"), 29, split))];
   for (const side of [-1, 1]) {
     meshes.push(staticMesh(null, (mb, split) => standModel(mb, side, 48, split)));
   }

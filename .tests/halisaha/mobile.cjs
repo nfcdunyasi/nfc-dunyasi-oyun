@@ -92,6 +92,37 @@ test("İki yönde sağ ve sol tuş düzenleri topu ve futbolcuyu kadrajda tutar"
   }
 });
 
+test("Dikey antrenmanda ilk karede ve dönüşte pas alıcısı, rakip ve kale kadraja sığar", () => {
+  for (const [vw, vh] of [[320, 568], [390, 844], [360, 800]]) for (const side of [-1, 1]) {
+    for (const kind of ["pass", "defend", "curl"]) {
+      const g = field();
+      const x = side * (kind === "curl" ? 10 : -4);
+      const partner = kind === "pass" ? [4 * side, -2 * side] : [2 * side, 0];
+      const goal = [[21.5 * side, 2.5], [21.5 * side, -2.5]];
+      const targets = kind === "curl" ? goal : [partner];
+      g.me = { x, z: 0 };
+      g.ball = { x: kind === "defend" ? partner[0] : x, y: 0.17, z: 0 };
+      g.view.drill = { kind };
+      g.view.P = kind === "curl" ? [[x, 0]] : [[x, 0], partner];
+      for (const rotate of [false, true]) {
+        g.cam = { side };
+        if (rotate) {
+          Object.assign(g, { vw: vh, vh: vw });
+          g.stepCam(1 / 30);
+        }
+        Object.assign(g, { vw, vh });
+        g.stepCam(1 / 30);
+        const c = g.cam;
+        const sn = (c.ey - c.ly) / c.d, cs = side * (c.ez - c.lz) / c.d;
+        for (const [px, pz] of [[x, 0], ...targets]) for (const y of [0, 2.1]) {
+          const depth = c.d - cs * side * (pz - c.tz) - sn * (y - c.ly);
+          assert.ok(Math.abs(px - c.tx) < 0.95 * depth * Math.tan(c.fov / 2) * vw / vh, kind);
+        }
+      }
+    }
+  }
+});
+
 test("Gelen pas için 85 ms doğrulama yakın teması geciktirmez, rakibin topunu dışarıda bırakır", () => {
   const g = field();
   let now = 1000;
