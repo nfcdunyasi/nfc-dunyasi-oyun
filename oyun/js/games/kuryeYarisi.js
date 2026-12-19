@@ -5388,7 +5388,7 @@ class Game {
     this.hand = handLoad();
     w.classList.add('ky-courier', 'hand-' + this.hand);
     // Sadece Kurye'nin stil önbelleğini bu sürümle eşleştir.
-    w.dataset.kyVersion = '31';
+    w.dataset.kyVersion = '32';
     const arrow = (angle) => `<svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32" fill="currentColor">
       <path transform="rotate(${angle} 16 16)" d="M14 3a3 3 0 0 1 4 0l11 11a3 3 0 0 1-4 4l-6-6v15a3 3 0 0 1-6 0V12l-6 6a3 3 0 0 1-4-4Z"/>
     </svg>`;
@@ -7152,6 +7152,64 @@ class Game {
   }
 
   // Kurye'ye özgü parçalar. Tüm yakın motorlar aynı üç tamponu kullanır.
+  // Kurye için tek tamponda lastik, şeritli jant ve disk. Uzakta sade tekerlek kalır.
+  courierWheel(front) {
+    const mb = new MB(), h = front ? .0575 : .0675;
+    alloyWheel(mb, 0, 0, 0, .27, h*2, C('#8796aa', -.83), true);
+    const gold = C('#ffb52a', .25), steel = C('#e0eafa', -.68);
+    const tread = C('#353e4a', -.25), vent = C('#202733');
+    const center = [0,0,0], step = 2*Math.PI/22;
+    const at = (x,r,a) => [x, r*Math.cos(a), r*Math.sin(a)];
+    for (let i=0; i<22; ++i) {
+      const a = i*step, b = a+step;
+      for (const side of [-1,1]) {
+        const x = side*h*.86;
+        mb.quad(at(x,.158,a), at(x,.171,a), at(x,.171,b), at(x,.158,b),
+          i%11===0 ? steel : gold, center);
+        // V deseni lastiğin yuvarlak omzunu izler.
+        const ridge = side*h*.2, edge = side*h*.76;
+        const start = at(ridge,.271,a+.065), end = at(ridge,.271,a+.127);
+        mb.quad(at(0,.271,a+.025), start, end, at(0,.271,a+.084), tread, center);
+        mb.quad(start, at(edge,.271-h*.28,a+.17), at(edge,.271-h*.28,a+.224), end, tread, center);
+      }
+      // Diskin dış yüzündeki çapraz havalandırma kanalları.
+      const x = h*.68;
+      mb.quad(at(x,.106,a), at(x,.138,a+.07), at(x,.138,a+.14), at(x,.106,a+.07), vent, center);
+    }
+    return mb;
+  }
+
+  wheelSet() {
+    if (this.wheelKit) return this.wheelKit;
+    const cap = new MB(), paint = C('#fc4925', -.48);
+    cap.push().T(.063,.074,.103,0,.95);
+    cap.box(-.017,-.028,-.044,.017,.028,.044,paint);
+    cap.box(.017,-.018,-.034,.021,.018,.034,C('#971f26',-.4));
+    cap.box(.021,-.005,-.024,.023,.005,.024,C('#fff1d1',.35));
+    cap.pop();
+    return this.wheelKit = {
+      front:this.courierWheel(true).build(this.X), rear:this.courierWheel(false).build(this.X),
+      caliper:cap.build(this.X),
+    };
+  }
+
+  putWheels(put, mm, pose, distance, far) {
+    const kit = far ? null : this.wheelSet(), mt = this.mats;
+    const angle = -((distance/.27) % (2*Math.PI));
+    for (let i=0; i<2; ++i) {
+      const front = i===0, z = front ? -.7 : .6, steer = front ? pose.steer : 0;
+      const y = this.wheelHeight(mm, pose.dip, z);
+      M.set(mt.b,0,y,z,steer,angle);
+      M.mul(mt.c,mm,mt.b);
+      put(mt.c,far ? this.res.wheel(front,true) : front ? kit.front : kit.rear);
+      if (far) continue;
+      // Kaliper aksla yükselir ve ön çatalla yön değiştirir, diskle dönmez.
+      M.set(mt.b,0,y,z,steer);
+      M.mul(mt.c,mm,mt.b);
+      put(mt.c,kit.caliper,ONE3,1,1,false);
+    }
+  }
+
   buildBikeKit() {
     const body = new MB(), brake = new MB(), signal = new MB();
     const carbon = C('#19212d', -0.42), glass = C('#30121f', -0.8);
@@ -7230,7 +7288,7 @@ class Game {
   bikePose(rider) {
     let p = this.bikePoses.get(rider);
     if (!p) {
-      p = { turn: 0, bank: 0, yaw: 0, roll: 0, steer: 0, signal: 0, signalT: 0, braking: false, load: 0, travel: 0 };
+      p = { turn: 0, bank: 0, yaw: 0, roll: 0, steer: 0, signal: 0, signalT: 0, braking: false, brakeT: 0, load: 0, travel: 0 };
       this.bikePoses.set(rider, p);
     }
     return p;
@@ -7242,6 +7300,13 @@ class Game {
     const mine = rider === this.me;
     const speed = mine ? rider.v : rider.vEst;
     const idle = this.view?.phase !== 'race' || (mine ? rider.done || this.spin > 0 : rider.f != null || rider.spin > 0);
+    const acceleration = mine ? (speed - prevV) / dt : 0;
+    // Stop lambası sert yavaşlamada kısa süre yanar. Ağ düzeltmeleri ve havadaki
+    // hız değişiklikleri fren sayılmaz. Şerit sinyali bağımsız çalışır.
+    const forced = mine ? rider.stun > 0 || this.spin > 0 || rider.done : rider.spin > 0 || rider.f != null;
+    if (!mine || forced || idle || rider.air || rider.y > 0) p.brakeT = 0;
+    else p.brakeT = acceleration < -6 ? .14 : Math.max(0, p.brakeT - dt);
+    p.braking = forced || p.brakeT > 0;
     // Yalnız yerel sabit fizik adımını kullan. Ağ hız düzeltmeleri amortisörü oynatmasın.
     if (mine) {
       if (idle || rider.air || rider.y > 0 || rider.stun > 0 || this.motionPref?.matches) {
@@ -7249,8 +7314,7 @@ class Game {
       } else {
         // Kritik sönümlü yay. Normal seyir ivmesinde nötr, turbo girişinde arka,
         // çıkışında ön taraf sıkışır. Ani hız kaybı süspansiyon sınırını aşamaz.
-        const a = (speed - prevV) / dt;
-        const demand = Math.sign(a) * clamp((Math.abs(a) - 1.5) / 21, 0, 1);
+        const demand = Math.sign(acceleration) * clamp((Math.abs(acceleration) - 1.5) / 21, 0, 1);
         const t = dt * 22, decay = Math.exp(-t);
         p.travel = demand + (p.travel - demand + (p.load - demand) * t) * decay;
         p.load = demand + (p.load - demand) * decay;
@@ -7260,12 +7324,11 @@ class Game {
     // -Z yönünde ilerlerken sağa dönüş negatif açı. Hedef değil, gerçek yan hareket ölçülür.
     const lateral = clamp((prevX - rider.x) * 0.15 / (KY.LANE_W * dt), -1, 1);
     // Tek, sürekli sinyal. Rakiplerin küçük konum düzeltmeleri sinyali yakmasın.
-    p.braking = mine ? rider.stun > 0 || this.spin > 0 || rider.done : rider.spin > 0 || rider.f != null;
-    if (!idle && !p.braking && Math.abs(lateral) > 0.2) {
+    if (!idle && !forced && Math.abs(lateral) > 0.2) {
       p.signal = -Math.sign(lateral);
       p.signalT = 0.24;
     } else {
-      p.signalT = idle || p.braking ? 0 : Math.max(0, p.signalT - dt);
+      p.signalT = idle || forced ? 0 : Math.max(0, p.signalT - dt);
       if (!p.signalT) p.signal = 0;
     }
     const ground = rider.y > 0 || rider.air ? 0.24 : 1;
@@ -8821,12 +8884,7 @@ class Game {
       const far = !s.me && Math.abs(s.d - camD) > 20;
       put(mm, this.res.scooter(s.ci, far, stopped));
       if (!far) this.putBikeKit(put, mm, s.pose);
-      // tekerlekler gidilen yola göre döner (r = 0.27 m)
-      const wa = -((s.d / 0.27) % (Math.PI * 2));
-      const front = this.wheelHeight(mm, s.pose.dip, -.7);
-      const rear = this.wheelHeight(mm, s.pose.dip, .6);
-      M.set(mt.b, 0, front, -0.7, s.pose.steer, wa); M.mul(mt.c, mm, mt.b); put(mt.c, this.res.wheel(true, far));
-      M.set(mt.b, 0, rear, 0.6, 0, wa); M.mul(mt.c, mm, mt.b); put(mt.c, this.res.wheel(false, far));
+      this.putWheels(put, mm, s.pose, s.d, far);
       if (s.tb && (!s.me || !r.done)) {
         const flame = this.motionPref?.matches ? .92 : 1.1 + .15*Math.sin(this.time*23 + i);
         M.set(mt.b, 0.218, 0.414, 0.93, 0, 0, 0, flame);
@@ -8945,6 +9003,18 @@ class Game {
       }
     }
     if (night) this.drawNeon(Wd,dMin,dMax);
+    // Kırmızı ışık motosikletin arkasında kalır. Islak asfaltta yansıma uzar.
+    for (const s of scoots) {
+      if (!s.pose.braking || s.y > 0 || Math.abs(s.d-camD)>20) continue;
+      const wet = Wd.rain && !this.underRoof(s.d);
+      const color = this.brakeColor || (this.brakeColor = [1,.035,.014]);
+      const len = wet ? 1.18 : .68;
+      M.set(m, s.x+Math.sin(s.yaw)*len, .026, -s.d+Math.cos(s.yaw)*len, s.yaw, 0, 0, .61, 1, len);
+      drawMesh(X,this.res.glow,m,color,(.36+.49*tod.night+(wet ? .28 : 0))*s.alpha);
+      M.set(mt.b,0,.757,1.05,0,Math.PI/2,0,.44,1,.20);
+      M.mul(mt.c,s.m,mt.b);
+      drawMesh(X,this.res.glow,mt.c,color,.82*s.alpha);
+    }
     const acc = K.acc;
     foodsVis.forEach((it) => { M.set(m, it.x, 0.03, -it.z, 0, 0, 0, 0.9, 1, 0.9); drawMesh(X, this.res.glow, m, acc, 0.45 + tod.night * 0.4); });
     for (const o of obsVis) {
@@ -9161,13 +9231,28 @@ class Game {
     g.globalAlpha *= 1 - height*.54;
     g.beginPath(); g.ellipse(1, 3, 12-height*4, 19-height*5, -pose.roll, 0, 2 * Math.PI); g.fill();
     g.globalAlpha = 1;
+    if (pose.braking && !rider.y) {
+      const wet = this.world.rain && !this.underRoof(rider.d);
+      g.fillStyle = wet ? '#ff244966' : '#ff24493d';
+      g.beginPath(); g.ellipse(0, 18, 9, wet ? 10 : 7, -pose.roll, 0, 2*Math.PI); g.fill();
+    }
     g.translate(0, -rider.y * 8);
     g.rotate(-pose.roll - pose.deflect);
     g.lineJoin = g.lineCap = 'round';
     g.fillStyle = g.strokeStyle = ink;
     // Lastikler yerde kalırken gövde yükün bindiği aksa doğru kayar.
     if (!this.motionPref?.matches) g.scale(1+height*.17, 1+height*.17);
-    g.fillRect(-3, -19, 6, 40);
+    for (let i=0; i<2; ++i) {
+      const y = i ? 12 : -20;
+      g.fillStyle = ink;
+      g.fillRect(-3, y, 6, 10);
+      g.fillStyle = '#455064';
+      g.fillRect(-1, y+1, 2, 8);
+      g.fillStyle = '#f3b139';
+      g.fillRect(-3, y+1, 1, 8);
+      g.fillRect(2, y+1, 1, 8);
+    }
+    g.fillStyle = ink;
     if (!this.motionPref?.matches) {
       g.translate(0, pose.travel * 1.35);
       g.scale(1, 1 - (pose.dip + pose.pitch*.18) / (1+height*.17));
@@ -9202,6 +9287,9 @@ class Game {
     g.restore();
     g.strokeStyle = pose.braking ? '#ff9883' : '#fa183c';
     g.lineWidth = pose.braking ? 4 : 2; g.stroke(v.tail);
+    if (pose.braking) {
+      g.strokeStyle = '#fff1dc'; g.lineWidth = 1.5; g.stroke(v.tail);
+    }
     if (pose.signal) {
       g.fillStyle = '#ffb515';
       g.fillRect(pose.signal * 11 - 2, 10, 4, 5);
@@ -10153,7 +10241,7 @@ class Game {
     try {
       this.districts = this.districtTexture = null;
       this.walkKit = this.foliage = null;
-      this.bikeKit = this.bag = this.street = this.fronts = this.frontTexture = null;
+      this.wheelKit = this.bikeKit = this.bag = this.street = this.fronts = this.frontTexture = null;
       this.X = makeGL(this.el.cv);
       this.res = new Res(this.X, this.brand).kurye();
       this.lost = false;
@@ -10194,6 +10282,7 @@ class Game {
           freeMesh(this.X, this.bag.mesh);
           this.X.gl.deleteTexture(this.bag.texture);
         }
+        if (this.wheelKit) Object.values(this.wheelKit).forEach(m => freeMesh(this.X, m));
         if (this.bikeKit) Object.values(this.bikeKit).forEach((m) => freeMesh(this.X, m));
         this.world?.dispose?.();
         this.res?.dispose();

@@ -253,8 +253,10 @@ def run(browser):
         assert page.evaluate(camera_test, reduced) == 8
         assert page.evaluate(lean_test, reduced)
         assert page.evaluate(motorcycle_test)
+        assert page.evaluate(Path(__file__).with_name('wheels.js').read_text())
         assert page.evaluate(Path(__file__).with_name('suspension.js').read_text(), reduced)
         assert page.evaluate(pedestrians_test, reduced)
+    print('OK wheel contact, caliper, brake, signal and wet reflection')
     print('OK suspension 30/60/120 Hz, contact, physics and reduced motion')
     print('OK sidewalks, tree clearance, walking, waving, umbrellas and reduced motion')
     assert page.evaluate(Path(__file__).with_name('rider.js').read_text()) == 12
