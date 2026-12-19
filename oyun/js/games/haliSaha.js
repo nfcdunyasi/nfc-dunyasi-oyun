@@ -2693,6 +2693,9 @@ function skinInFrame(a, vp, boxes) {
   return true;
 }
 
+const fullDetailAt = (field, small) => field ? (small ? 128 : 108) : (small ? 96 : 78);
+const replayDetailAt = (active) => active ? 192 : 168;
+
 class AthR {
   constructor(X) {
     this.X = X;
@@ -2728,14 +2731,14 @@ class AthR {
       actor.field = field;
       actor.small = actor.tiny = false;
     }
-    const fullAt = field ? (actor.small ? 128 : 108) : (actor.small ? 96 : 78);
+    const fullAt = fullDetailAt(field, actor.small);
     const mediumAt = field ? (actor.tiny ? 68 : 58) : (actor.tiny ? 54 : 44);
     actor.small = depth <= 0 || this.playerPixels < depth * fullAt;
     actor.tiny = actor.small && low && depth > 0 && this.playerPixels < depth * mediumAt;
     // Kameraya çok yaklaşan oyuncuda tam ayrıntı kullan. Sınırda kamera
     // gidip gelirken ağlar arasında sürekli geçiş yapma.
     actor.useReplay = low && this.compactReplay && !actor.small &&
-      this.playerPixels < depth * (actor.useReplay ? 192 : 168);
+      this.playerPixels < depth * replayDetailAt(actor.useReplay);
     const key = actor.tiny ? 'distant' : actor.small ? 'far' : actor.useReplay ? 'replay' : 'near';
     return this.prepare(actor, key);
   }
@@ -6523,13 +6526,56 @@ Object.assign(Game.prototype, {
     return this.q?.lv === 6 && (this.pitchDensity?.level >= 2 ||
       (this.vw > 0 && this.el.cv?.width > 0 && this.el.cv.width <= Math.round(this.vw * 0.72)));
   },
-  // Gol sevinci sırasında mücadeleye katılanların tekrar modelini
-  // kare başına bir kez hazırla. Erken geçilen klipler iş bırakmaz.
+  replayEye(c, gx, w) {
+    c.ex = gx * (HX - lerp(5.5, 3, w));
+    c.ey = lerp(2.6, 2, w);
+    c.ez = (c.side || 1) * (HZ - 1.6);
+  },
+  replayFov(aspect) {
+    return aspect < 1.2 ? 0.9 : 0.6;
+  },
+  // Klip boyunca topa bakan kamerada kalçanın derinliğinden boyu kestir.
+  // Tahmin yalnız ön yükleme içindir. Çizimde son sözü kemik matrisi söyler.
+  replayCandidates(rp, width, height) {
+    const aspect = width / height, tan = Math.tan(this.replayFov(aspect) / 2);
+    const pixels = 0.9 * height / tan, ids = new Set(), eye = { side: rp.cam.side };
+    // Uzaktan yaklaşan oyuncuda ilk karedeki eşiği tekrar kullanma.
+    // Hakem için ilk yuva, futbolcular için sonraki yuvalar ayrılır.
+    const small = new Uint8Array(rp.poses.length + 1);
+    const span = Math.max(1, rp.t1 - rp.t0);
+    for (const { t, b, E, rf } of rp.frames) {
+      this.replayEye(eye, rp.gx, (t - rp.t0) / span);
+      const vx = b[0] - eye.ex, vy = Math.max(0.6, b[1]) - eye.ey, vz = b[2] - eye.ez;
+      const length = Math.hypot(vx, vy, vz), flat = Math.hypot(vx, vz);
+      for (let i = rf && rp.ref ? -1 : 0; i < rp.poses.length; i++) {
+        if (ids.has(i)) continue;
+        const pose = i < 0 ? rf : E, o = i < 0 ? 0 : i * 44;
+        if (i >= 0 && !pose[o + 43]) continue;
+        const dx = pose[o] - eye.ex, dz = pose[o + 1] - eye.ez;
+        const depth = (dx * vx + (0.95 - eye.ey) * vy + dz * vz) / length;
+        const min = fullDetailAt(rp.poses[i]?.replayBackground, small[i + 1]);
+        small[i + 1] = depth <= 0 || pixels < depth * min;
+        if (small[i + 1] || pixels >= depth * replayDetailAt(false)) continue;
+        if (Math.abs(dx * vz - dz * vx) <= flat * (depth * aspect * tan + 0.5)) ids.add(i);
+      }
+    }
+    return { width, height, ids };
+  },
+  // Gol sevincinde kare başına en fazla bir model. Ekran dönerse
+  // kalan oyuncuları yeni tampon boyutuna göre yeniden değerlendir.
   prepareReplay() {
-    const poses = this.rp?.poses;
-    if (!poses || this.rpOn || !this.compactReplay()) return;
-    const next = this.ents.find(e => e.lowQ && e.mm && !e.mm.replay && poses[e.i]?.replayBackground === false);
-    if (next) this.athR.prepare(next.mm, 'replay');
+    const rp = this.rp;
+    if (!rp?.frames || this.rpOn || !this.compactReplay()) return;
+    const { width, height } = this.el.cv;
+    if (rp.warm?.width !== width || rp.warm?.height !== height) {
+      rp.warm = this.replayCandidates(rp, width, height);
+    }
+    for (const i of rp.warm.ids) {
+      const e = i < 0 ? this.ref : this.ents[i];
+      if (!e?.mm || e.mm.replay || e.mm.model.q >= 1) continue;
+      this.athR.prepare(e.mm, 'replay');
+      break;
+    }
   },
 
   /* ---------- karakter pozları ---------- */
@@ -6859,7 +6905,7 @@ Object.assign(Game.prototype, {
       this.pitchFx('net', 0.65, gx, hit.z);
     }
     this.el.progress.style.transform = `scaleX(${w.toFixed(4)})`;
-    c.ex = gx - rp.gx * lerp(5.5, 3, w); c.ey = lerp(2.6, 2, w); c.ez = (c.side || 1) * (HZ - 1.6);
+    this.replayEye(c, rp.gx, w);
     // 30 FPS'deki takip hızını farklı yenileme hızlarında koru.
     const lk = rp.lk || (rp.lk = [B.x, B.y, B.z]);
     const s2 = 1 - Math.pow(0.8, (now - (rp.lastCamera ?? now - 1000 / 30)) * 0.03);
@@ -7173,7 +7219,7 @@ Object.assign(Game.prototype, {
       gl.bindTexture(gl.TEXTURE_2D, this.tex.grass);
       // Alçak tekrar kamerasında çim ufka kadar uzanır. Küçük tamponda
       // lif dokusunu koru, eğik açıdaki ek örnekleri azalt.
-      const lowReplay = this.rpOn && turf === this.fastTurf && this.pitchDensity.level >= 2;
+      const lowReplay = this.rpOn && turf === this.fastTurf && this.athR.compactReplay;
       const filter = wide || lowReplay ? 1 : mid ? Math.min(2, this.grassMax) : this.grassMax;
       if (X.aniso && this.grassFilter !== filter) {
         gl.texParameterf(gl.TEXTURE_2D, X.aniso.TEXTURE_MAX_ANISOTROPY_EXT, filter);
@@ -7198,7 +7244,6 @@ Object.assign(Game.prototype, {
     const seed = 7 + (((v.startAt || 0) / 1000) | 0) % 97;
     if (!this.W) this.buildWorld(seed);
     if (this.res.img && this.adsImg !== this.res.img) this.makeAds();
-    if (this.rp && !replay) this.prepareReplay();
     const gl = X.gl, W = this.W;
     // Yalnız 3B sahnenin maliyetini düşür. Arayüz ve dokunma alanları CSS pikselinde kalır.
     // Lobi ve sonuç kartlarının örttüğü sahneye gölge ve son işlem çizme.
@@ -7207,11 +7252,12 @@ Object.assign(Game.prototype, {
     X.shdOff = behindPanel || this.eco || this.q?.shd === 0;
     X.postOff = behindPanel || this.eco || this.q?.post === 0;
     const [Wp, Hp, asp] = this.resize();
+    if (this.rp && !replay) this.prepareReplay();
     const tod = this.skyOf();
     const c = replay?.cam || this.cam, mt = this.mats;
     const sh = this.rpOn ? 0 : this.shake * this.shake * 0.6;
     const jx = (Math.random() - 0.5) * sh, jy = (Math.random() - 0.5) * sh;
-    this.fov = this.rpOn ? (asp < 1.2 ? 0.9 : 0.6) : c.fov;
+    this.fov = this.rpOn ? this.replayFov(asp) : c.fov;
     M.persp(mt.P, this.fov, asp, 0.4, 420);
     // Dünya, gölgeler ve oyuncu etiketleri aynı izdüşümde kalsın.
     if (!this.rpOn && c.shiftY) mt.P[9] = -c.shiftY * (1 - (c.pk || 0)) * (1 - (c.ce || 0));

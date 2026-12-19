@@ -383,6 +383,7 @@ test("Düşük çözünürlüklü tekrardan dönünce çim filtresi yakın çeki
   const draw = Function("useProg", "detailOn", "drawIndexed",
     part("function drawPitchDetail(", "function drawEnvironment(") + "return ({" + part("  drawGrass(turf, F", "  draw() {") + "}).drawGrass"
   )(() => {}, () => {}, () => {});
+  g.athR = { compactReplay: true };
   const frame = () => draw.call(g, fast, {}, {}, 0, 0, 1, false, false, false);
   frame();
   g.rpOn = true;
@@ -392,7 +393,9 @@ test("Düşük çözünürlüklü tekrardan dönünce çim filtresi yakın çeki
   g.pitchDensity.level = 1;
   g.rpOn = true;
   frame();
-  assert.deepEqual(applied, [8,1,8]);
+  g.athR.compactReplay = false;
+  frame();
+  assert.deepEqual(applied, [8,1,8,1,8]);
 });
 
 test("Geç çizilen gökyüzü yalnız boş piksellere düşer ve hata halinde derinlik aralığını geri verir", () => {

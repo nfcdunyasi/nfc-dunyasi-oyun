@@ -14,6 +14,7 @@ const Game = Function("window", "document", "clamp", "lerp", [
   part("const angLerp =", "\n"), part("const sst =", "\n"),
   part("// ==HS==", "// ==/HS=="),
   "const { HX, HZ, BR, GW, GH } = HS;",
+  part("const fullDetailAt =", "class AthR {"),
   part("const LINK_TIMEOUT =", "class Game {"),
   part("class Game {", "function rotMul("),
   part("Object.assign(Game.prototype, {", "const ONE_M ="),
@@ -762,13 +763,80 @@ test("Gizli sekmede oyun adımı, vuruş ve çizim durur, dönüşte yalnız yen
   assert.ok(!g.errLogged);
 });
 
-test("Gol sevincinde mücadeleye katılanların tekrar modelleri kare başına bir kez hazırlanır", () => {
+function goalClip(g, gx = 1, side = 1) {
+  const E = new Float32Array(44 * g.ents.length);
+  for (const e of g.ents) {
+    const o = e.i * 44;
+    E[o] = gx * 14.5;
+    E[o + 1] = side * 4;
+    E[o + 43] = 1;
+    e.mm = { i: e.i, model: { q: 0.7 } };
+  }
+  g.el.cv = { width: 464, height: 215 };
+  g.rp = {
+    t0: 0, t1: 1000, gx, cam: { side },
+    frames: [{ t: 0, b: [gx * 14.5, 0, 0], E }],
+    poses: g.ents.map(e => ({ replayBackground: e.i === 1 }))
+  };
+  return E;
+}
+
+test("Tekrar ön yüklemesi iki kalede de uzak, gizli ve kadraj dışındaki pozları atlar", () => {
+  for (const gx of [-1,1]) for (const side of [-1,1]) {
+    const g = field(), E = goalClip(g,gx,side);
+    const candidates = () => [...g.replayCandidates(g.rp,464,215).ids];
+    assert.deepEqual(candidates(), [0,2]);
+    E[1] = 0;
+    E[45] = side * 6;
+    E[88] = 0;
+    assert.deepEqual(candidates(), [1]);
+    E[87] = 0;
+    E[1] = side * 9;
+    assert.deepEqual(candidates(), []);
+    const rf = new Float32Array([gx * 14.5,side * 4]);
+    g.rp.ref = {};
+    g.rp.frames.push({ t: 100, b: [gx * 14.5, 0, 0], E, rf });
+    assert.deepEqual(candidates(), [-1]);
+    assert.deepEqual(g.rp.cam, { side });
+  }
+});
+
+test("Uzak oyuncu ilk eşiği geçince henüz yakın çekim ağı yüklenmez", () => {
+  const g = field(), E = goalClip(g);
+  E[1] = 0;
+  const close = E.slice();
+  close[1] = 4;
+  g.rp.frames.push({ t: 20, b: [14.5, 0, 0], E: close });
+  assert.deepEqual([...g.replayCandidates(g.rp,464,215).ids], [2]);
+  close[1] = 5;
+  assert.deepEqual([...g.replayCandidates(g.rp,464,215).ids], [2,0]);
+});
+
+test("Tekrar hazırlığı ekran dönüşünde kalanı yeniden hesaplar ve büyük modeli atlar", () => {
+  const g = field(), calls = [];
+  goalClip(g);
+  g.q = { lv: 6 };
+  g.pitchDensity = { level: 2 };
+  g.athR = { prepare(m,k) { calls.push(m.i); m[k] = {}; } };
+  g.ents[1].mm.model.q = 1;
+  g.prepareReplay();
+  const first = g.rp.warm;
+  g.el.cv = { width: 215, height: 464 };
+  g.prepareReplay();
+  assert.notEqual(first, g.rp.warm);
+  const next = g.rp.warm;
+  g.prepareReplay();
+  assert.equal(next,g.rp.warm);
+  assert.deepEqual([...next.ids], [0,1,2]);
+  assert.deepEqual(calls,[0,2]);
+});
+
+test("Gol sevincinde tekrar modelleri kare başına en fazla bir kez hazırlanır", () => {
   const g=field(), calls=[];
   g.q={lv:6};
   g.pitchDensity={level:2};
   g.athR={prepare(actor,key){calls.push(actor.i);actor[key]={};}};
-  for (const e of g.ents) { e.lowQ=true; e.mm={i:e.i}; }
-  g.rp={poses:g.ents.map(e=>({replayBackground:e.i===1}))};
+  goalClip(g);
   g.prepareReplay();
   assert.deepEqual(calls,[0]);
   g.rpOn=true;
