@@ -5388,7 +5388,7 @@ class Game {
     this.hand = handLoad();
     w.classList.add('ky-courier', 'hand-' + this.hand);
     // Sadece Kurye'nin stil önbelleğini bu sürümle eşleştir.
-    w.dataset.kyVersion = '37';
+    w.dataset.kyVersion = '38';
     const arrow = (angle) => `<svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32" fill="currentColor">
       <path transform="rotate(${angle} 16 16)" d="M14 3a3 3 0 0 1 4 0l11 11a3 3 0 0 1-4 4l-6-6v15a3 3 0 0 1-6 0V12l-6 6a3 3 0 0 1-4-4Z"/>
     </svg>`;
@@ -5791,7 +5791,15 @@ class Game {
         murals.push({s,d:p.d,kind:p.street});
       }
     }));
-    return {...L,side,venues,trees,murals};
+    // Uçuşlar denizin üstünde kalır. En kısa köprüde bile iki
+    // kulenin arasına sığması için üçüncü rotayı açıklığa uyarla.
+    const span = L.bridge.b-L.bridge.a;
+    const flocks = [
+      {side:-1,d:67,radius:16,phase:1.4},
+      {side:-1,d:159,radius:22,phase:4.1},
+      {side:1,d:(L.bridge.a+L.bridge.b)/2,radius:Math.min(26,span/2-10),phase:2.6},
+    ];
+    return {...L,side,venues,trees,murals,flocks};
   }
 
   underRoof(d) {
@@ -8439,24 +8447,33 @@ class Game {
     }
   }
 
-  buildFestoon(mb, d, index) {
+  buildFestoon(mb, index) {
     const palette = ['#f55139','#ffbd32','#218d98','#ec4073','#5642ad'].map(c => C(c));
-    const y = x => 6.35+.039*x*x;
+    // İki duvar bağlantısını birleştiren eksen etrafında sallanır.
+    const y = x => .039*(x*x-6.8*6.8);
     const wire = C('#362236'), brass = C('#a2672d',-.3);
     for (let i=0; i<17; i++) {
       const a = (i-8.5)*.8, b = a+.8, x = a+.4;
-      mb.quad([a,y(a),-d],[b,y(b),-d],[b,y(b)+.036,-d],[a,y(a)+.036,-d],wire,[0,5,-d-1]);
+      mb.quad([a,y(a),0],[b,y(b),0],[b,y(b)+.036,0],[a,y(a)+.036,0],wire,[0,-3,-1]);
       if (i%4 === 0) {
         // Pirinç askılı cam fener.
         const h = y(x);
-        mb.cyl(x,h-.3,-d,.023,h+.02,.023,4,brass);
-        mb.lathe(x,h-.99,-d,[[.04,0],[.16,.12],[.23,.38],[.16,.58],[.04,.7]],6,
+        mb.cyl(x,h-.3,0,.023,h+.02,.023,4,brass);
+        mb.lathe(x,h-.99,0,[[.04,0],[.16,.12],[.23,.38],[.16,.58],[.04,.7]],6,
           j => j===0 || j===3 ? brass : C('#ffb934',.54));
       } else {
         const color = palette[(index+i)%palette.length];
-        mb.tri([a+.06,y(a+.06),-d],[b-.06,y(b-.06),-d],[x+.08,y(x)-.84,-d+.10],color,[0,5,-d-1]);
+        const tip=[x+.08,y(x)-.84,.1], fold=[x,y(x),0];
+        mb.tri([a+.06,y(a+.06),0],fold,tip,color,[0,-3,-1]);
+        mb.tri(fold,[b-.06,y(b-.06),0],tip,shade(color,.84),[0,-3,-1]);
       }
     }
+  }
+
+  festoonSwing(d) {
+    if (this.motionPref?.matches) return 0;
+    const t=this.time;
+    return (this.world.rain ? 1.25 : 1)*(.19*Math.sin(2.4*t-d*.095)+.075*Math.sin(4.1*t-d*.23));
   }
 
   buildTunnel(mb, {a,b}) {
@@ -8607,8 +8624,6 @@ class Game {
       mb.pop();
       for (let i=0; i<12; i++) mb.push().T(0,11,2.68,0,0,i*Math.PI/6)
         .box(-.07,1.59,0,.07,1.92,.03,ink).pop();
-      for (const angle of [1.05,-.97]) mb.push().T(0,11,2.73,0,0,angle)
-        .box(-.095,-.19,0,.095,angle>0 ? 1.09 : 1.57,.06,ink).pop();
       mb.pop();
     }
     mb.frustum(-3.05,3.05,-3.05,3.05,14.14,-.71,.71,-.71,.71,17.84,roof);
@@ -8919,7 +8934,6 @@ class Game {
       for (const lot of L.venues) if (here(lot.d)) this.buildVenue(mb,lot);
       if (end>KY.LEN-100 && start<=KY.LEN) this.deliveryLights(mb,start,end,L.cross);
       for (const gate of L.gates) if (here(gate.d)) this.buildGate(mb,tb,gate);
-      L.festoons.forEach((d,j) => { if (here(d)) this.buildFestoon(mb,d,j); });
     }
     offsets.push(mb.d.length / STRIDE.lit);
     return offsets;
@@ -8936,15 +8950,111 @@ class Game {
     const night = this.world.tod.night;
     this.districts = { offsets, mesh:solid.build(this.X), signs:signs.build(this.X),
       tint:night===0 ? [1,1.06,1.1] : [1,1-.27*night,1-.24*night],
-      sea:sea.build(this.X), boat:boat.build(this.X), stalls:[], buoy:null };
+      sea:sea.build(this.X), boat:boat.build(this.X), stalls:[], buoy:null, garlands:[] };
   }
 
   releaseDistricts() {
     const D = this.districts;
     if (D && !this.lost) {
-      for (const m of [D.mesh,D.signs,D.sea,D.boat,D.buoy,D.tunnel,D.bridge,D.center,D.neon?.mesh,...D.stalls]) freeMesh(this.X,m);
+      for (const m of [D.mesh,D.signs,D.sea,D.boat,D.buoy,D.tunnel,D.bridge,D.center,D.neon?.mesh,
+          D.gull,D.wing,D.hand,D.second,...D.garlands,...D.stalls]) freeMesh(this.X,m);
     }
     this.districts = null;
+  }
+
+  // Gövdenin yerel ileri yönü -Z. Tek kanat kalıbı omuzdan aynalanır.
+  buildGull(body,wing) {
+    const chalk=C('#fffaf0',.32), silver=C('#bcd3df',.25), tip=C('#2e4360',.08);
+    body.sphereS(0,0,0,.132,.13,.39,chalk,8,5);
+    body.sphereS(0,.085,-.314,.113,.112,.14,chalk,7,4);
+    body.tri([-.078,.085,-.39],[0,.054,-.61],[.078,.085,-.39],C('#ffb42a',.36));
+    body.tri([0,.02,.17],[-.19,.08,.59],[.19,.08,.59],chalk);
+    wing.quad([0,.02,-.155],[.48,.15,-.22],[.52,.115,.11],[0,.02,.195],chalk,[0,-1,0]);
+    wing.quad([.48,.15,-.22],[.86,.05,.005],[.84,.04,.19],[.52,.115,.11],silver,[0,-1,0]);
+    wing.tri([.86,.05,.005],[1.09,-.024,.26],[.84,.04,.19],tip,[0,-1,0]);
+  }
+
+  // Elipsin teğeti uçuş yönünü verir. Süzülme ve kanat vuruşları
+  // sadece görüntü saatine bağlıdır, yarışın rastgele dizisini tüketmez.
+  eachGull(from,to,visit) {
+    const t=this.motionPref?.matches ? 0 : this.time;
+    for (const {d,side,radius,phase} of this.world.L.flocks) {
+      if (d+radius<from || d-radius>to) continue;
+      for (let i=0;i<3;i++) {
+        const a=phase+t*8.4/(radius+7)-i*.43;
+        const co=Math.cos(a), si=Math.sin(a);
+        const distance=d+radius*si;
+        if (distance<from || distance>to) continue;
+        const x=side*(14+6.1*co+(i===1 ? 1.6 : 0));
+        const height=9.65+.68*i+.52*Math.sin(2*a+phase);
+        const yaw=Math.atan2(side*6.1*si,radius*co);
+        const bank=side*(.11+.34*co*co);
+        const beat=clamp(1.7*Math.sin(t*1.32+phase+i*.61),0,1);
+        const flap=.08+.61*beat*Math.sin(15*t+phase+i*1.9);
+        visit(x,height,distance,yaw,bank,flap);
+      }
+    }
+  }
+
+  // Kulenin üç yüzü ve 2B kadran aynı 10.09.27 başlangıcını kullanır.
+  clockAngles() {
+    const seconds=27+(this.motionPref?.matches ? 0 : this.time);
+    const minutes=9+seconds/60;
+    return [(10+minutes/60)*Math.PI/6,minutes*Math.PI/30,seconds*Math.PI/30];
+  }
+
+  putCityMotion(put,camD,dMin,dMax) {
+    const {L,chunks}=this.world, D=this.districts;
+    const {a:local,b:base,c:pose}=this.mats;
+    const from=Math.max(dMin,camD-100), to=Math.min(dMax,camD+100);
+    this.eachGull(from,to,(x,h,d,yaw,bank,flap)=>{
+      if (!chunks.has(Math.floor(d/CH))) return;
+      if (!D.gull) {
+        const body=new MB(), wing=new MB();
+        this.buildGull(body,wing);
+        D.gull=body.build(this.X);
+        D.wing=wing.build(this.X);
+      }
+      M.set(base,x,h,-d,yaw,0,bank);
+      put(base,D.gull,ONE3,1,1,false);
+      for (const side of [-1,1]) {
+        M.set(local,.07*side,.02,0,0,0,side*flap,side,1,1);
+        M.mul(pose,base,local);
+        put(pose,D.wing,ONE3,1,1,false);
+      }
+    });
+    if (from<L.market.b && to>L.market.a) {
+      for (let j=0;j<L.festoons.length;j++) {
+        const d=L.festoons[j], i=j%5;
+        if (d<from || d>to || !chunks.has(Math.floor(d/CH))) continue;
+        if (!D.garlands[i]) {
+          const mb=new MB();
+          this.buildFestoon(mb,i);
+          D.garlands[i]=mb.build(this.X);
+        }
+        M.set(base,0,8.15,-d,0,this.festoonSwing(d));
+        put(base,D.garlands[i],ONE3,1,1,false);
+      }
+    }
+    const d=L.center.clock;
+    if (d<from || d>to || !chunks.has(Math.floor(d/CH))) return;
+    if (!D.hand) {
+      const hand=new MB(), second=new MB();
+      hand.box(-.094,-.17,0,.094,1,.042,C('#192b42'));
+      second.box(-.045,-.36,0,.045,1.83,.035,C('#e5382c',.32));
+      second.sphereS(0,0,.04,.145,.145,.065,C('#852e23'),8,4);
+      D.hand=hand.build(this.X);
+      D.second=second.build(this.X);
+    }
+    const angles=this.clockAngles();
+    for (const face of [0,-Math.PI/2,Math.PI]) {
+      M.set(base,10.8,11.13,-d,face);
+      for (let i=0;i<3;i++) {
+        M.set(local,0,0,2.73+.056*i,0,0,-angles[i],1,i===0 ? 1.09 : i===1 ? 1.57 : 1,1);
+        M.mul(pose,base,local);
+        put(pose,i===2 ? D.second : D.hand,ONE3,1,1,false);
+      }
+    }
   }
 
   putDistrictProps(put,camD,dMin,dMax) {
@@ -9464,6 +9574,7 @@ class Game {
     this.prepareDistricts();
     this.putLandmarks(put,dMin,dMax);
     this.putDistrictProps(put,camD,dMin,dMax);
+    this.putCityMotion(put,camD,dMin,dMax);
     this.putFoliage(put, camD, dMin, dMax);
     this.putPedestrians(put, camD, dMin, dMax);
     // motorlar
@@ -10189,6 +10300,32 @@ class Game {
     g.restore();
   }
 
+  drawGulls2d(w,h,rw,originY,ppm) {
+    const g=this.g2, margin=(w-rw)/2;
+    if (margin<12) return;
+    this.eachGull((originY-h-18)/ppm,(originY+18)/ppm,(x,height,d,yaw,bank,flap)=>{
+      const water=x<0 ? margin-Math.min(rw/4,margin*.69) : margin*.76;
+      const factor=Math.min(ppm,water/17);
+      const inset=water-(Math.abs(x)-6.7)*factor;
+      const u=x<0 ? inset : w-inset, y=originY-d*ppm;
+      const size=Math.min(12,margin*.24);
+      g.save();
+      g.beginPath(); g.rect(x<0 ? 0 : w-margin,0,margin,h); g.clip();
+      g.translate(u,y); g.rotate(-yaw);
+      g.fillStyle='#fff9df'; g.strokeStyle='#234565'; g.lineWidth=.8;
+      for (const k of [-1,1]) {
+        const span=k*size*Math.cos(flap+k*bank);
+        g.beginPath(); g.moveTo(0,-.13*size);
+        g.lineTo(span*.48,-.23*size); g.lineTo(span,.24*size);
+        g.lineTo(span*.45,.1*size); g.lineTo(0,.17*size);
+        g.closePath(); g.fill(); g.stroke();
+      }
+      g.beginPath(); g.ellipse(0,0,size*.14,size*.42,0,0,2*Math.PI); g.fill();
+      g.fillStyle='#ffb63c'; g.fillRect(-.8,-size*.55,1.6,2);
+      g.restore();
+    });
+  }
+
   drawLandmarks2d(w,h,rw,originY,ppm) {
     const g=this.g2, L=this.world.L, margin=(w-rw)/2;
     const from=(originY-h)/ppm, to=originY/ppm, Y=d=>originY-d*ppm;
@@ -10237,7 +10374,16 @@ class Game {
           g.translate(m/2,Y(c.clock));
           g.beginPath(); g.arc(0,0,r,0,Math.PI*2); g.fillStyle='#fff4c3'; g.fill();
           g.strokeStyle='#153849'; g.lineWidth=3; g.stroke();
-          g.beginPath(); g.moveTo(-r*.46,-r*.28); g.lineTo(0,0); g.lineTo(r*.63,-r*.4); g.stroke();
+          // Sağdaki kaldırım aynalanmış, saat yönünü geri çevir.
+          g.scale(-1,1);
+          const angles=this.clockAngles();
+          for (let i=0;i<3;i++) {
+            g.save(); g.rotate(angles[i]);
+            g.strokeStyle=i===2 ? '#d7382b' : '#153849';
+            g.lineWidth=i===2 ? 1.6 : Math.min(3,r*.18);
+            g.beginPath(); g.moveTo(0,r*.12); g.lineTo(0,-r*[.52,.73,.88][i]); g.stroke();
+            g.restore();
+          }
         }
       }
       g.restore();
@@ -10313,15 +10459,17 @@ class Game {
     }
     for (const d of L.festoons) {
       if (d < from-2 || d > to+2) continue;
+      const drift=-Math.sin(this.festoonSwing(d))*ppm;
       for (const side of [-1,1]) {
         g.save(); g.translate(w/2+side*(rw/2+wall),Y(d)); g.scale(side,1);
+        g.transform(1,-drift/(wall*.65),0,1,0,0);
         rect(-wall*.65,-1,wall*.65,1.5,'#392637');
         for (let i=0; i<5; i++) {
           const x = -wall*.13*i;
-          if (i%2) disc(x,2,2.5,'#ffb820');
+          if (i%2) disc(x,2+drift*.45,2.5,'#ffb820');
           else {
             g.fillStyle = ['#d72934','#067982','#cc3572'][i/2];
-            g.beginPath(); g.moveTo(x-2,0); g.lineTo(x+2,0); g.lineTo(x,6); g.fill();
+            g.beginPath(); g.moveTo(x-2,0); g.lineTo(x+2,0); g.lineTo(x,6+drift); g.fill();
           }
         }
         g.restore();
@@ -10609,6 +10757,7 @@ class Game {
     this.drawNight2d(w,h,rw,py+base*ppm,ppm);
     this.drawRain2d(w,h,rw,py+base*ppm,ppm);
     this.drawSidewalk2d(w, h, rw, py + base * ppm, ppm);
+    this.drawGulls2d(w,h,rw,py+base*ppm,ppm);
     this.drawDelivery2d(w,h,rw,Y(KY.LEN),ppm);
     this.drawTurbo2d(w,h,rw,py,ppm);
     g.textAlign = 'center'; g.textBaseline = 'middle';

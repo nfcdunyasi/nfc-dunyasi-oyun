@@ -275,6 +275,8 @@ def run(browser):
     assert page.evaluate(Path(__file__).with_name('districts.js').read_text())
     assert page.evaluate(Path(__file__).with_name('neighborhoods.js').read_text())
     print('OK 65 street layouts, venue clearance, murals, sign atlas, five 2D widths')
+    assert page.evaluate(Path(__file__).with_name('city_motion.js').read_text())
+    print('OK gulls, moving lanterns, clock, road clearance and reduced motion')
     assert page.evaluate(Path(__file__).with_name('landmarks.js').read_text())
     print('OK tunnel, bridge, clock square, rain exclusion and road clearance')
     print('OK coast and bazaar, route integrity, gate clearance, boat motion and rendering state')
