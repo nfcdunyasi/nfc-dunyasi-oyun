@@ -2759,7 +2759,7 @@ class AthR {
     // Forma dokusu ve iskelet ortak. Her ayrıntı düzeyini ilk ihtiyaçta bir kez yükle.
     return { model, tex: cv ? makeTexture(this.X, cv) : null, near: null, replay: null, far: null, distant: null, small: false, tiny: false };
   }
-  mesh(actor, a, clip = false) {
+  mesh(actor, a, clip = false, goalBackground = false) {
     const p = a.W[0], m = this.vp;
     const depth = m[3] * p[12] + m[7] * p[13] + m[11] * p[14] + m[15];
     // Ölçü, 3B tamponda oyuncunun yaklaşık boyu. Saha görünümünde küçük
@@ -2779,7 +2779,11 @@ class AthR {
     // gidip gelirken ağlar arasında sürekli geçiş yapma.
     actor.useReplay = low && this.compactReplay && !actor.small &&
       this.playerPixels < depth * replayDetailAt(actor.useReplay);
-    const key = actor.tiny ? 'distant' : actor.small ? 'far' : actor.useReplay ? 'replay' : 'near';
+    // Kutlamada yalnızca küçük takım arkadaşları ve rakiplerin geometrisini
+    // sadeleştir. Yakın plan ışığını ve tekrarın kendi geçiş eşiğini koru.
+    actor.goalLite = goalBackground && low && !actor.small &&
+      this.playerPixels < depth * (actor.goalLite ? 136 : 124);
+    const key = actor.tiny ? 'distant' : actor.small ? 'far' : (actor.useReplay || actor.goalLite) ? 'replay' : 'near';
     // Tekrar ağı henüz yoksa aynı iskeletin ayrıntılı modelini kullan.
     // Kesitlerin örnekleme farkına her eksende bir cm pay bırak.
     if (clip && key === 'replay' && !actor.replay && actor.near?.bounds &&
@@ -2875,8 +2879,8 @@ class AthR {
     }
     gl.activeTexture(gl.TEXTURE0); gl.uniform1i(u.uTex, 0);
   }
-  draw(actor, a, tint) {
-    const m = this.mesh(actor, a, true);
+  draw(actor, a, tint, goalBackground = false) {
+    const m = this.mesh(actor, a, true, goalBackground);
     if (!m || (m.bounds && !skinInFrame(a, this.vp, m.bounds))) return;
     const program = (actor.small || actor.useReplay) && this.X.shdOff && this.fast ? this.fast : this.P;
     this.use(program);
@@ -7488,9 +7492,13 @@ Object.assign(Game.prototype, {
       const fl = [[-sd[0], sd[1], sd[2]], [sd[0], sd[1], -sd[2]], [-sd[0], sd[1], -sd[2]]].map(norm3c);
       R.begin(F, tod, { l: fl, lc: [sc[0] * 0.3, sc[1] * 0.3, sc[2] * 0.3], rim: [0.55, 0.62, 0.78, 0.26], fogR: [fogA, fogB], sunC: [sc[0] * 0.82, sc[1] * 0.82, sc[2] * 0.82] });
       const padX = 1.65 * Math.hypot(1, mt.P[0]), padY = 1.65 * Math.hypot(1 + Math.abs(mt.P[9]), mt.P[5]);
+      const scorer = !replay && v.sub === 'goal' && v.cel && c.ce > 0.02 && this.compactPitch()
+        ? this.ents[v.cel.i] : null;
       for (const e of this.ents) {
         const a = this.drawPose(e, replay);
-        if (a && this.inFrame(a, mt.VP, padX, padY)) R.draw(this.entMesh(e), a);
+        if (a && this.inFrame(a, mt.VP, padX, padY)) {
+          R.draw(this.entMesh(e), a, null, !!scorer && e !== scorer && !e.kp);
+        }
       }
       const ref = replay ? replay.ref : this.ref?.a;
       if (this.ref && ref && ref.visible !== false && v.phase === 'play' && this.inFrame(ref, mt.VP, padX, padY)) R.draw(this.ref.mm, ref);

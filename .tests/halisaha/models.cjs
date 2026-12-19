@@ -24,7 +24,7 @@ const { M, Ath, skinInFrame, skinBounds, KY_R, clothGrain, athGeo, AthR, TEAM, K
     part("const KY_R =", "\n"),
     part("function clothGrain(", "function athCanvas("),
     part("const ATH_VS =", "// ---------- iskelet pozu"),
-    "const ONE = [], ONE_M = [];",
+    "const ONE = [], ONE_M = [], ONE3 = [1,1,1];",
     part("function staticMesh(", "function envModel("),
     "return { M, Ath, skinInFrame, skinBounds, KY_R, clothGrain, athGeo, AthR, TEAM, KEEPER, BN, boxInFrame, drawStatic, staticMesh }"
   ].join("\n"))((x, lo, hi) => Math.min(hi, Math.max(lo, x)), (a, b, k) => a + (b-a)*k,
@@ -488,4 +488,90 @@ test("Tekrarda kadraj dışındaki model yüklenmez, oyuncu girince hazırlanır
   pose.fk();
   assert.equal(r.mesh(actor, pose, true).key, "replay");
   assert.deepEqual(loaded, ["replay"]);
+});
+
+test("Gol sevincinde yalnız küçük arka plan oyuncusu tekrar ağını kullanır", () => {
+  const r = Object.create(AthR.prototype);
+  r.X = { shdOff: true };
+  r.vp = new Float32Array(16);
+  r.vp[15] = 10;
+  r.prepare = (_, key) => key;
+  const pose = { W: [new Float32Array(16)] };
+  const player = r.make(model(false, "short"), null);
+  const at = (px, background = true) => {
+    r.playerPixels = px * 10;
+    return r.mesh(player, pose, true, background);
+  };
+  assert.equal(at(124), "near");
+  assert.equal(at(123), "replay");
+  assert.equal(at(135), "replay");
+  assert.equal(at(136), "near");
+  assert.equal(at(125), "near");
+  assert.equal(at(108), "replay");
+  assert.equal(at(108, false), "near");
+  assert.equal(at(60), "far");
+  assert.equal(at(40), "distant");
+  assert.equal(at(105), "replay");
+  r.compactReplay = true;
+  assert.equal(at(176, false), "near");
+  assert.equal(at(155, false), "replay");
+  r.compactReplay = false;
+  assert.equal(at(129), "near");
+  r.X.shdOff = false;
+  assert.equal(at(110), "near");
+  r.X.shdOff = true;
+  player.model.q = 1;
+  assert.equal(at(111), "near");
+});
+
+test("Gol sevinci ağına geçince yakın planın forma ve yüz aydınlatması korunur", () => {
+  const r = Object.create(AthR.prototype);
+  r.P = { u: {} };
+  r.fast = { u: {} };
+  r.vp = new Float32Array(16);
+  r.vp[15] = 10;
+  r.playerPixels = 1100;
+  r.X = { shdOff: true, gl: { bindTexture() {}, uniformMatrix4fv() {}, uniform3fv() {} } };
+  const player = r.make(model(false, "long"), null);
+  player.tex = {};
+  const pose = { W: [new Float32Array(16)] };
+  const calls = [];
+  r.prepare = (_, key) => ({key});
+  r.use = program => calls.push(program === r.fast ? "fast" : "full");
+  r.drawMesh = m => calls.push(m.key);
+  r.draw(player, pose, null, true);
+  r.draw(player, pose);
+  r.compactReplay = true;
+  r.draw(player, pose);
+  assert.deepEqual(calls, ["full","replay","full","near","fast","replay"]);
+});
+
+test("Golcü, kaleci ve hakem arka plan seçiminin dışında kalır", () => {
+  const draw = Function("R", "v", "c", "replay", "mt", "padX", "padY",
+    part("      const scorer = !replay", "      if (this.fans &&"));
+  const field = {
+    ents: [{}, { kp: true }, {}, { kp: true }],
+    ref: { mm: {}, a: {} },
+    compactPitch: () => true, drawPose: e => e, entMesh: e => e, inFrame: () => true
+  };
+  const view = { phase: "play", sub: "goal", cel: { i: 0 } };
+  const selected = (ce = 1, replay = null) => {
+    const result = [];
+    const renderer = { draw: (actor, pose, tint, bg) => { if (bg) result.push(field.ents.indexOf(actor)); } };
+    draw.call(field, renderer, view, { ce }, replay, {}, 0, 0);
+    return result;
+  };
+  assert.deepEqual(selected(), [2]);
+  view.cel.i = 2;
+  assert.deepEqual(selected(), [0]);
+  assert.deepEqual(selected(0.02), []);
+  assert.deepEqual(selected(1, { ref: {} }), []);
+  view.sub = "live";
+  assert.deepEqual(selected(), []);
+  view.sub = "goal";
+  view.cel = null;
+  assert.deepEqual(selected(), []);
+  view.cel = { i: 0 };
+  field.compactPitch = () => false;
+  assert.deepEqual(selected(), []);
 });
