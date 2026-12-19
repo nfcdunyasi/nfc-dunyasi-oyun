@@ -207,11 +207,11 @@ test("Menü, tek uzun kare, kesinti ve yüksek kalite çözünürlüğü düşü
   assert.equal(q.fit(2, 844, 390), 2);
 });
 
-test("Tek örnekli saha yalnız ağır sahnede açılır, destek yoksa aynı bağlamda tekrar denenmez", () => {
+test("Tek örnekli saha bir kademe yükselince korunur, hata sonrası aynı bağlamda tekrar denenmez", () => {
   const calls = [];
   class Surface {
     constructor() { calls.push("create"); }
-    begin(w,h) { this.fb = true; calls.push([w,h]); return h === 240; }
+    begin(w,h) { this.fb = true; calls.push([w,h]); return h === 240 || h === 351; }
     release() { this.fb = null; calls.push("release"); }
   }
   const begin = src.slice(src.indexOf("  beginSurface(w, h) {"), src.indexOf("  initGL() {"));
@@ -223,12 +223,15 @@ test("Tek örnekli saha yalnız ağır sahnede açılır, destek yoksa aynı ba�
   assert.equal(g.beginSurface(519,240),false);
   g.pitchDensity.level = 3;
   assert.equal(g.beginSurface(519,240),true);
+  g.pitchDensity.level = 1;
+  assert.equal(g.beginSurface(760,351),true);
   g.q.lv = 0;
   assert.equal(g.beginSurface(519,240),false);
   g.q.lv = 6;
+  g.pitchDensity.level = 3;
   assert.equal(g.beginSurface(240,519),false);
   assert.equal(g.beginSurface(519,240),false);
-  assert.deepEqual(calls,["create",[519,240],"release",[240,519],"reset","release"]);
+  assert.deepEqual(calls,["create",[519,240],[760,351],"release",[240,519],"reset","release"]);
   g.X = { gl, shdOff:true, postOff:true };
   assert.equal(g.beginSurface(519,240),true);
 });

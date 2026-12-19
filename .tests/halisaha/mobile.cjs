@@ -12,7 +12,7 @@ const Game = Function("window", "clamp", "lerp", [
   part("const TAU =", "\n"), part("const INTERP =", "\n"),
   part("const angLerp =", "\n"), part("const sst =", "\n"),
   part("// ==HS==", "// ==/HS=="),
-  "const { HX, HZ } = HS;",
+  "const { HX, HZ, BR, GW, GH } = HS;",
   part("const LINK_TIMEOUT =", "class Game {"),
   part("class Game {", "function rotMul("),
   part("Object.assign(Game.prototype, {", "const ONE_M ="),
@@ -496,4 +496,51 @@ test("Dikey kadrajda oyuncu ve top, skor ile büyük dokunmatik tuşlar arasınd
       assert.equal(g.cam.shiftY, 0);
     }
   }
+});
+
+test("Yakın çekim modelleri yalnız geri sayımda birer birer hazırlanır", () => {
+  const g = field(), log = [];
+  g.el.settings = {open:false};
+  Object.assign(g,{
+    X:{}, pitchDensity:{opening:false,level:2}, q:{lv:6}, view:{phase:"ready"},
+    ents:[{lowQ:true,mm:{id:1,distant:{}}},{lowQ:true,mm:{id:2,distant:{}}}],
+    makeRef() { this.ref = {mm:{id:3}}; log.push("ref"); },
+    athR:{prepare(actor,key){ log.push(actor.id+key); actor[key]={}; }}
+  });
+  g.prepareRoster();
+  assert.deepEqual(log,[]);
+  g.view.startAt = 1234;
+  for (let i=0; i<9; i++) {
+    g.prepareRoster();
+    assert.equal(log.length,Math.min(i+1,7));
+  }
+  assert.deepEqual(log,["ref","1far","2far","3far","1near","2near","3near"]);
+});
+
+test("WebGL olmayan veya bağlamını kaybeden sahada hakem oluşturulmaz", () => {
+  const g = field();
+  g.view.phase = "play";
+  g.makeRef = () => assert.fail("3B çizim kapalı");
+  g.stepRef(1/60);
+  g.X = {}; g.lost = true;
+  g.stepRef(1/60);
+});
+
+test("Ortak şut kılavuzu yön değişiminde kıvrımı yeniler ve tekrara karışmaz", () => {
+  const g = field();
+  Object.assign(g.me, { f:0, vx:0, vz:0 });
+  g.aimDir = () => [1,0];
+  g.iOwn = () => g.seg.own === g.meI;
+  g.charge = {t0:performance.now()-560,mode:"curlL"};
+  const left = g.shotGuide();
+  assert.ok(left.dots.length > 1);
+  assert.ok(left.dots.every(([x,z]) => Number.isFinite(x+z) && x>0));
+  g.charge.mode = "curlR";
+  const right = g.shotGuide();
+  assert.ok(left.dots.at(-1)[1] * right.dots.at(-1)[1] < 0);
+  g.rpOn = true;
+  assert.equal(g.shotGuide(),null);
+  g.rpOn = false;
+  g.seg.own = 1;
+  assert.equal(g.shotGuide(),null);
 });

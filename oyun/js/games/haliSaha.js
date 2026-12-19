@@ -5706,7 +5706,10 @@ const ONE = new Float32Array([1, 1, 1]);
 Object.assign(Game.prototype, {
   beginSurface(w, h) {
     const X = this.X;
-    if (this.q?.lv !== 6 || this.pitchDensity.level < 2 || !X.shdOff || !X.postOff) {
+    // Çözünürlük ilk kez yükseldiğinde aynı karede çoklu örneklemeyi de
+    // açma. Normal yoğunluğa dönünce ara tamponu serbest bırak.
+    const keep = this.pitchDensity.level === 1 && X.surface?.fb;
+    if (this.q?.lv !== 6 || (this.pitchDensity.level < 2 && !keep) || !X.shdOff || !X.postOff) {
       if (X.surface?.fb) X.surface.release();
       return false;
     }
@@ -5912,7 +5915,7 @@ Object.assign(Game.prototype, {
   },
   stepRef(dt) {
     const v = this.view;
-    if (!v || v.phase !== 'play') return;
+    if (!v || v.phase !== 'play' || !this.X || this.lost) return;
     if (!this.ref) this.makeRef();
     const r = this.ref, B = this.ball, sub = v.sub, sp = v.sp, now = performance.now();
     let tx, tz;
@@ -5983,9 +5986,20 @@ Object.assign(Game.prototype, {
   prepareRoster() {
     if (!this.X || this.lost || this.pitchDensity.opening || this.el.settings.open || document.hidden) return;
     const e = this.ents.find(e => !e.mm);
-    if (!e) return;
-    const actor = this.entMesh(e);
-    this.athR.prepare(actor, e.lowQ && this.pitchDensity.level >= 2 ? 'distant' : 'far');
+    if (e) {
+      const actor = this.entMesh(e);
+      this.athR.prepare(actor, e.lowQ && this.pitchDensity.level >= 2 ? 'distant' : 'far');
+      return;
+    }
+    // En düşük kademede açılışta yalnızca uzak modeller görünür. İlk golde
+    // yakın plan için tüm takımı aynı anda yüklemek yerine geri sayıma yay.
+    if (this.q?.lv !== 6 || !this.view?.startAt) return;
+    if (!this.ref) { this.makeRef(); return; }
+    for (const key of ['far', 'near']) {
+      const next = this.ents.find(p => p.lowQ && !p.mm[key]);
+      if (next) { this.athR.prepare(next.mm, key); return; }
+      if (!this.ref.mm[key]) { this.athR.prepare(this.ref.mm, key); return; }
+    }
   },
 
   /* ---------- karakter pozları ---------- */
@@ -6192,17 +6206,22 @@ Object.assign(Game.prototype, {
     if (!(v.sub === 'live' || v.sub === 'ko' || (v.sub === 'goal' && now - (this.goalAt || 0) < 700))) return;
     const R = this.rec || (this.rec = []);
     if (R.length && now - R[R.length - 1].t < 26) return;
-    const n = this.ents.length, E = new Float32Array(n * 44);
+    // Süresi geçen örneği yeniden kullan. Oynatılan kayıt bu kuyruktan ayrıdır.
+    const n = this.ents.length;
+    const old = R.length && now - R[0].t > 3600 ? R.shift() : null;
+    const E = old?.E.length === n * 44 ? old.E : new Float32Array(n * 44);
     for (let i = 0; i < n; i++) {
       const e = this.ents[i], a = e.av, o = i * 44;
-      if (!a || e.rx === undefined) continue;
+      if (!a || e.rx === undefined) { E[o + 43] = 0; continue; }
       E[o] = a.x; E[o + 1] = a.z; E[o + 2] = a.yaw; E[o + 3] = a.ground; E[o + 4] = a.air;
       E.set(a.p, o + 5); E[o + 43] = 1;
     }
     const B = this.ball;
     let rf = null;
-    if (this.ref) { const a = this.ref.a; rf = new Float32Array(42); rf[0] = a.x; rf[1] = a.z; rf[2] = a.yaw; rf[3] = a.ground; rf[4] = a.air; rf.set(a.p, 5); }
-    R.push({ t: now, time: this.time, E, rf, b: [B.x, B.y, B.z].concat(Array.from(B.R)) });
+    if (this.ref) { const a = this.ref.a; rf = old?.rf || new Float32Array(42); rf[0] = a.x; rf[1] = a.z; rf[2] = a.yaw; rf[3] = a.ground; rf[4] = a.air; rf.set(a.p, 5); }
+    const b = old?.b || new Float32Array(12);
+    b[0] = B.x; b[1] = B.y; b[2] = B.z; b.set(B.R, 3);
+    R.push({ t: now, time: this.time, E, rf, b });
     while (R.length > 2 && now - R[0].t > 3600) R.shift();
   },
   startReplay(team) {
@@ -6217,6 +6236,16 @@ Object.assign(Game.prototype, {
     this.endReplay();
   },
   endReplay() { this.rp = null; this.rec = []; this.snd.replaying = false; },
+  replayPose(a, from, to, offset, u) {
+    a.x = lerp(from[offset], to[offset], u);
+    a.z = lerp(from[offset + 1], to[offset + 1], u);
+    const yaw = from[offset + 2];
+    a.yaw = yaw + angLerp(0, to[offset + 2] - yaw, 1) * u;
+    a.ground = from[offset + 3];
+    a.air = lerp(from[offset + 4], to[offset + 4], u);
+    for (let q = 0; q < NQ; q++) a.p[q] = lerp(from[offset + 5 + q], to[offset + 5 + q], u);
+    a.fk();
+  },
   stepReplay() {
     const rp = this.rp;
     if (!rp) return false;
@@ -6231,6 +6260,12 @@ Object.assign(Game.prototype, {
           F.some((f, i) => i > 0 && f.t - F[i - 1].t > 650)) { this.rp = null; return false; }
       rp.frames = F; rp.t0 = F[0].t; rp.t1 = F[F.length - 1].t;
       rp.gx = Math.sign(F[F.length - 1].b[0]) || 1;
+      // Canlı animasyonun eklem açıları ve kamera takibi tekrar sırasında da sürer.
+      // Yalnızca pozlar ayrıdır. Aynı forma dokuları ve ağlar çizimde kullanılır.
+      rp.poses = this.ents.map((e, i) => new Ath(i + 1));
+      rp.ref = this.ref ? new Ath(991) : null;
+      rp.ball = { R: new Float32Array(9) };
+      rp.cam = { side: this.cam.side };
     }
     if (now < rp.at) return false;
     const tt = rp.t0 + (now - rp.at) * 0.6;
@@ -6240,37 +6275,29 @@ Object.assign(Game.prototype, {
     while (k < F.length - 2 && F[k + 1].t <= tt) k++;
     rp.k = k;
     const A = F[k], Bf = F[k + 1], u = clamp((tt - A.t) / Math.max(1, Bf.t - A.t), 0, 1);
-    this.ents.forEach((e, i) => {
-      const a = e.av, o = i * 44;
-      if (!a || !A.E[o + 43] || !Bf.E[o + 43]) return;
-      a.x = lerp(A.E[o], Bf.E[o], u); a.z = lerp(A.E[o + 1], Bf.E[o + 1], u);
-      a.yaw = A.E[o + 2] + angLerp(0, Bf.E[o + 2] - A.E[o + 2], 1) * u;
-      a.ground = A.E[o + 3]; a.air = lerp(A.E[o + 4], Bf.E[o + 4], u);
-      for (let q = 0; q < 37; q++) a.p[q] = lerp(A.E[o + 5 + q], Bf.E[o + 5 + q], u);
-      a.fk();
-    });
-    if (this.ref && A.rf && Bf.rf) {
-      const a = this.ref.a, P = A.rf, Q2 = Bf.rf;
-      a.x = lerp(P[0], Q2[0], u); a.z = lerp(P[1], Q2[1], u); a.yaw = P[2] + angLerp(0, Q2[2] - P[2], 1) * u;
-      a.ground = P[3]; a.air = lerp(P[4], Q2[4], u);
-      for (let q = 0; q < 37; q++) a.p[q] = lerp(P[5 + q], Q2[5 + q], u);
-      a.fk();
+    for (let i = 0; i < rp.poses.length; i++) {
+      const a = rp.poses[i], o = i * 44;
+      a.visible = !!(A.E[o + 43] && Bf.E[o + 43]);
+      if (a.visible) this.replayPose(a, A.E, Bf.E, o, u);
     }
-    const B = this.ball;
+    if (rp.ref) {
+      rp.ref.visible = !!(A.rf && Bf.rf);
+      if (rp.ref.visible) this.replayPose(rp.ref, A.rf, Bf.rf, 0, u);
+    }
+    const B = rp.ball;
     // Ağın salınımı da tekrardaki top ile aynı yavaşlatılmış zamanı izler.
     rp.time = lerp(A.time, Bf.time, u);
-    this.liveB = { x: B.x, y: B.y, z: B.z, R: Float32Array.from(B.R) };
     B.x = lerp(A.b[0], Bf.b[0], u); B.y = lerp(A.b[1], Bf.b[1], u); B.z = lerp(A.b[2], Bf.b[2], u);
     for (let q = 0; q < 9; q++) B.R[q] = A.b[3 + q];
     // köşe kamerası: kale çizgisinin önünde, alçaktan; topu izler, hafifçe yaklaşır
-    const c = this.cam, gx = rp.gx * HX, w = (tt - rp.t0) / Math.max(1, rp.t1 - rp.t0);
+    const c = rp.cam, gx = rp.gx * HX, w = (tt - rp.t0) / Math.max(1, rp.t1 - rp.t0);
     if (!this.rpOn) {
       this.snd.replaying = true;
       this.snd.fx('replay');
     }
     // Sesleri ağır çekimin zamanına bağla. Atlanan kareleri ve eski vuruşları çalma.
     if (rp.strike && tt >= rp.strike.at) {
-      if (rp.strike.at >= rp.t0 && tt - rp.strike.at < 250) this.pitchFx(rp.strike.fx, rp.strike.power * 0.7);
+      if (rp.strike.at >= rp.t0 && tt - rp.strike.at < 250) this.pitchFx(rp.strike.fx, rp.strike.power * 0.7, B.x, B.z);
       rp.strike = null;
     }
     const hit = this.netHits[rp.gx > 0 ? 1 : 0];
@@ -6280,17 +6307,19 @@ Object.assign(Game.prototype, {
     }
     this.el.progress.style.transform = `scaleX(${w.toFixed(4)})`;
     c.ex = gx - rp.gx * lerp(5.5, 3, w); c.ey = lerp(2.6, 2, w); c.ez = (c.side || 1) * (HZ - 1.6);
-    const lk = rp.lk || (rp.lk = [B.x, B.y, B.z]), s2 = 0.2;
+    // 30 FPS'deki takip hızını farklı yenileme hızlarında koru.
+    const lk = rp.lk || (rp.lk = [B.x, B.y, B.z]);
+    const s2 = 1 - Math.pow(0.8, (now - (rp.lastCamera ?? now - 1000 / 30)) * 0.03);
+    rp.lastCamera = now;
     lk[0] += (B.x - lk[0]) * s2; lk[1] += (Math.max(0.6, B.y) - lk[1]) * s2; lk[2] += (B.z - lk[2]) * s2;
     c.lx = lk[0]; c.ly = lk[1]; c.lz = lk[2];
     c.tx = lk[0]; c.tz = lk[2];
     return true;
   },
-  // tekrar karesi çizildikten sonra canlı topu ve kamerayı geri koy (oyun sürüyor)
-  restoreLive() {
-    const L = this.liveB, B = this.ball;
-    if (L) { B.x = L.x; B.y = L.y; B.z = L.z; for (let q = 0; q < 9; q++) B.R[q] = L.R[q]; this.liveB = null; }
-    this.cam.init = false;
+  drawPose(e, replay) {
+    if (!replay) return e.rx === undefined ? null : e.av;
+    const pose = replay.poses[e.i];
+    return pose?.visible ? pose : null;
   },
 
   /* ---------- efektler ---------- */
@@ -6332,6 +6361,8 @@ Object.assign(Game.prototype, {
     const W = this.W;
     // projektör parıltıları
     if (W) for (const g of W.glow) { if (b < Bf.length - 130) b = emitSoft(Bf, b, g[0], g[1], g[2], 1.25, 1, 0.96, 0.85, 0.55, rx, ry, rz, ux, uy, uz); }
+    // Canlı topun izi ve gol sevinci, kaydın önceki pozisyonuna ait değil.
+    if (this.rpOn) return [0, b / 7];
     // topun izi (sert şut)
     const B = this.ball;
     if (B.fast > 0) for (let k = 1; k < B.trail.length; k++) { const q = B.trail[k], f = 1 - k / B.trail.length; if (b < Bf.length - 130) b = emitSoft(Bf, b, q[0], q[1], q[2], BR * (1.1 * f + 0.3), 1, 0.95, 0.8, 0.28 * f * B.fast, rx, ry, rz, ux, uy, uz); }
@@ -6523,8 +6554,8 @@ Object.assign(Game.prototype, {
   },
   rainy() { return this.weather() === 1; },
   snowy() { return this.weather() === 2; },
-  ballMat(m) {
-    const B = this.ball, R = B.R, s = BR * 1.22;
+  ballMat(m, B = this.ball) {
+    const R = B.R, s = BR * 1.22;
     m[0] = R[0] * s; m[1] = R[3] * s; m[2] = R[6] * s; m[3] = 0;
     m[4] = R[1] * s; m[5] = R[4] * s; m[6] = R[7] * s; m[7] = 0;
     m[8] = R[2] * s; m[9] = R[5] * s; m[10] = R[8] * s; m[11] = 0;
@@ -6540,19 +6571,24 @@ Object.assign(Game.prototype, {
       Math.abs(m[1] * x + m[5] * y + m[9] * z + m[13]) <= w + padY;
   },
   // gölge geçişi ve ana çizimde ortak: karakterler + top + kaleler
-  casters(D) {
-    D(this.snowy() ? this.ballMS : this.ballM, this.ballMat(this.mats.c));
+  casters(D, replay) {
+    D(this.snowy() ? this.ballMS : this.ballM, this.ballMat(this.mats.c, replay?.ball));
     D(this.W.goalF[0], ONE_M); D(this.W.goalF[1], ONE_M);
     const R = this.athR;
     R.castBegin();
-    this.ents.forEach((e) => { if (e.av && e.rx !== undefined) R.cast(this.entMesh(e), e.av); });
-    if (this.ref && this.view && this.view.phase === 'play') R.cast(this.ref.mm, this.ref.a);
+    for (const e of this.ents) {
+      const a = this.drawPose(e, replay);
+      if (a) R.cast(this.entMesh(e), a);
+    }
+    const ref = replay ? replay.ref : this.ref?.a;
+    if (this.ref && ref && ref.visible !== false && this.view.phase === 'play') R.cast(this.ref.mm, ref);
     R.castEnd();
   },
   draw() {
     const X = this.X;
     const v = this.view;
-    if (!X || this.lost) { if (!X) this.draw2d(); return; }
+    const replay = this.rpOn ? this.rp : null;
+    if (!X || this.lost) { if (!X) this.draw2d(replay); return; }
     if (!v || !v.T) return;
     const seed = 7 + (((v.startAt || 0) / 1000) | 0) % 97;
     if (!this.W) this.buildWorld(seed);
@@ -6565,7 +6601,7 @@ Object.assign(Game.prototype, {
     X.postOff = behindPanel || this.eco || this.q?.post === 0;
     const [Wp, Hp, asp] = this.resize();
     const tod = this.skyOf();
-    const c = this.cam, mt = this.mats;
+    const c = replay?.cam || this.cam, mt = this.mats;
     const sh = this.rpOn ? 0 : this.shake * this.shake * 0.6;
     const jx = (Math.random() - 0.5) * sh, jy = (Math.random() - 0.5) * sh;
     this.fov = this.rpOn ? (asp < 1.2 ? 0.9 : 0.6) : c.fov;
@@ -6586,7 +6622,7 @@ Object.assign(Game.prototype, {
     const F = { VP: mt.VP, V: mt.V, fov: this.fov, asp, shift: 0, cx: c.ex, cy: c.ey, cz: c.ez, sun, fog: hexRGB(tod.fog), top: hexRGB(tod.top), hor: hexRGB(tod.hor), sunVis: moon, lx: 0, ly: -50, lz: 0, lampC: tod.lampC, wet: rain ? 0.62 : snow ? 0.16 : 0 };
     this.Fr = F;
     // gerçek gölgeler (projektör ışığı)
-    if (shadowBegin(X, sun, c.tx, 0, c.tz, 25, 25 * 2.2 + 10, 0.55)) this.casters((mesh, mm) => shadowCast(X, mesh, mm));
+    if (shadowBegin(X, sun, c.tx, 0, c.tz, 25, 25 * 2.2 + 10, 0.55)) this.casters((mesh, mm) => shadowCast(X, mesh, mm), replay);
     shadowEnd(X, Wp, Hp);
     const surface = this.beginSurface(Wp, Hp);
     gl.viewport(0, 0, Wp, Hp);
@@ -6636,7 +6672,7 @@ Object.assign(Game.prototype, {
     // Gölge açıkken veya özel program yüklenmediyse standart çevre ışığını koru.
     const env = X.shdOff && this.envProg;
     if (!env) drawEnvironment(X, W.env, mt.VP);
-    drawMesh(X, snow ? this.ballMS : this.ballM, this.ballMat(mt.c));
+    drawMesh(X, snow ? this.ballMS : this.ballM, this.ballMat(mt.c, replay?.ball));
     if (X.shdOff && this.arenaProg) {
       useProg(X, this.arenaProg, F, tod);
       gl.uniform2f(this.arenaProg.u.uFogR, fogA, fogB);
@@ -6656,9 +6692,11 @@ Object.assign(Game.prototype, {
       R.begin(F, tod, { l: fl, lc: [sc[0] * 0.3, sc[1] * 0.3, sc[2] * 0.3], rim: [0.55, 0.62, 0.78, 0.26], fogR: [fogA, fogB], sunC: [sc[0] * 0.82, sc[1] * 0.82, sc[2] * 0.82] });
       const padX = 1.65 * Math.hypot(1, mt.P[0]), padY = 1.65 * Math.hypot(1 + Math.abs(mt.P[9]), mt.P[5]);
       for (const e of this.ents) {
-        if (e.av && e.rx !== undefined && this.inFrame(e.av, mt.VP, padX, padY)) R.draw(this.entMesh(e), e.av);
+        const a = this.drawPose(e, replay);
+        if (a && this.inFrame(a, mt.VP, padX, padY)) R.draw(this.entMesh(e), a);
       }
-      if (this.ref && v.phase === 'play' && this.inFrame(this.ref.a, mt.VP, padX, padY)) R.draw(this.ref.mm, this.ref.a);
+      const ref = replay ? replay.ref : this.ref?.a;
+      if (this.ref && ref && ref.visible !== false && v.phase === 'play' && this.inFrame(ref, mt.VP, padX, padY)) R.draw(this.ref.mm, ref);
       if (this.fans && !this.eco && (this.q?.lv ?? 0) < 3) {
         for (const f of this.fans) {
           if ((both || f.s !== (c.side || 1)) && !f.a.fresh && this.inFrame(f.a, mt.VP, padX, padY)) R.draw(f.mm, f.a);
@@ -6727,8 +6765,9 @@ Object.assign(Game.prototype, {
     {
       const sd = tod.sunD, FL = [[-sd[0], sd[1], sd[2]], [sd[0], sd[1], -sd[2]], [-sd[0], sd[1], -sd[2]]];
       this.ents.forEach((e) => {
-        if (e.rx === undefined) return;
-        const h = e.av ? clamp(e.av.headPos()[1], 0.5, 2) : 1.8, px = e.av ? e.av.x : e.rx, pz = e.av ? e.av.z : e.rz;
+        const a = this.drawPose(e, replay);
+        if (!a) return;
+        const h = clamp(a.headPos()[1], 0.5, 2), px = a.x, pz = a.z;
         M.set(m, px, 0.012, pz, 0, 0, 0, 0.5, 1, 0.5); drawMesh(X, this.res.shadow, m, ONE3, 0.42);
         if (this.eco || this.q?.lv >= 4) return;
         for (const L of FL) {
@@ -6740,7 +6779,7 @@ Object.assign(Game.prototype, {
     }
     // Top yükseldikçe temas gölgesi genişleyip yumuşar.
     {
-      const B = this.ball, close = clamp(1 - (B.y - BR) / 3, 0, 1);
+      const B = replay?.ball || this.ball, close = clamp(1 - (B.y - BR) / 3, 0, 1);
       const radius = 0.56 - 0.17 * close;
       M.set(m, B.x, 0.014, B.z, 0, 0, 0, radius, 1, radius);
       drawMesh(X, this.res.shadow, m, ONE3, 0.24 + 0.54 * close);
@@ -6763,28 +6802,19 @@ Object.assign(Game.prototype, {
       M.set(m, e.rx, 0.025, e.rz, -this.time, 0, 0, sc);
       drawMesh(X, W.ring, m, [0.25, 1, 0.5], 0.95);
     }
-    // Şut yönü ve topun zemine izdüşümü
-    if (!this.rpOn && this.charge && (this.iOwn() || !(this.seg && this.seg.own >= 0))) {
-      const p = clamp((performance.now() - this.charge.t0) / 900, 0.12, 1);
-      const [ax, az] = this.aimDir(), [bx, bz] = this.feetOf(this.me);
-      const col = p > 0.88 ? [1, 0.3, 0.25] : p > 0.55 ? [0.3, 1, 0.5] : [1, 1, 1];
-      M.set(m, bx, 0.03, bz, Math.atan2(ax, az), 0, 0, 1.2 + p * 3.2, 1, 1.2 + p * 3.2);
-      if (this.iOwn() && this.charge.mode !== 'chip') {
-        // Güç ibresi değiştikçe ilk yarım saniyeyi aynı fizik ile örnekle.
-        const c = this.charge, now = performance.now();
-        if (!c.dots || c.lastMode !== c.mode || now - c.previewAt > 65) {
-          c.dots = []; c.previewAt = now; c.lastMode = c.mode;
-          const b = this.kickVector(this.shotPath(p, !c.mode && now - c.t0 < 200, c.mode, [ax, az], true));
-          for (let n = 1; n <= 60; n++) {
-            if (HS.step(b, this.surface) & 7 || HS.goalSide(b)) break;
-            if (n % 10 === 0) c.dots.push([b[0] - this.me.x, b[2] - this.me.z]);
-          }
-        }
-        for (const [dx, dz] of c.dots) {
+    const guide = this.shotGuide();
+    if (guide) {
+      const { power, dots, aim, color } = guide;
+      if (dots) {
+        for (const [dx, dz] of dots) {
           M.set(m, this.me.x + dx, 0.035, this.me.z + dz, 0, 0, 0, 0.28);
-          drawMesh(X, W.ring, m, col, 0.85);
+          drawMesh(X, W.ring, m, color, 0.85);
         }
-      } else drawMesh(X, W.arrow, m, col, 0.85);
+      } else {
+        const [bx, bz] = this.feetOf(this.me), size = 1.2 + power * 3.2;
+        M.set(m, bx, 0.03, bz, Math.atan2(aim[0], aim[1]), 0, 0, size, 1, size);
+        drawMesh(X, W.arrow, m, color, 0.85);
+      }
     }
     gl.disable(gl.POLYGON_OFFSET_FILL);
     // fileler (dokulu, saydam)
@@ -6831,21 +6861,21 @@ Object.assign(Game.prototype, {
     drawDynamic(X, X.dyn, this.pB, nb, true);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     drawDynamic(X, X.dyn2, this.pA, na, false);
-    if (rain) this.drawRain(F, tod);
-    else if (snow) this.drawSnow(F, tod);
+    if (rain) this.drawRain(F, tod, c);
+    else if (snow) this.drawSnow(F, tod, c);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
     if (surface) { X.surface.end(); return; }
     postFX(X, Wp, Hp, snow ? { bloom: 0.62, th: 0.8, white: 0.2, sat: 0.8, con: 0.17, vig: 0.85 } : rain ? { bloom: 0.66, th: 0.8, white: 0.18, sat: 0.84, con: 0.22, vig: 0.9 } : tod.stars ? { bloom: 0.62, th: 0.82, white: 0.16, sat: 0.94, con: 0.2, vig: 0.85 } : { bloom: 0.48, th: 0.84, white: 0.22, sat: 0.96, con: 0.17, vig: 0.75 });
   },
   // yağmur çizgileri + zemin halkaları (alfa harmanlı, derinlik yazmaz)
-  drawRain(F, tod) {
+  drawRain(F, tod, c) {
     const X = this.X, gl = X.gl, lv = Math.max(this.eco ? 4 : 0, this.q?.lv || 0);
     if (!this.rainB || this.rainB.lv !== lv) {
       if (this.rainB) { gl.deleteBuffer(this.rainB.r.b); gl.deleteBuffer(this.rainB.s.b); }
       this.rainB = { lv, r: rainBuf(gl, lv >= 3 ? 700 : 1500), s: rainBuf(gl, lv >= 3 ? 160 : 360) };
     }
-    const c = this.cam, tt = this.time % 600, lt = this.ltK || 0;
+    const tt = this.time % 600, lt = this.ltK || 0;
     const col = tod.night >= 1 ? [0.72 + lt, 0.8 + lt, 0.95 + lt] : [0.85, 0.88, 0.95];
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
     const draw = (P, B) => {
@@ -6864,13 +6894,13 @@ Object.assign(Game.prototype, {
     X.lastBuf = null; X.cur = null;
   },
   // kar taneleri (alfa harmanlı, derinlik yazmaz): kamera hedefi çevresindeki kutuda süzülür
-  drawSnow(F, tod) {
+  drawSnow(F, tod, c) {
     const X = this.X, gl = X.gl, lv = Math.max(this.eco ? 4 : 0, this.q?.lv || 0);
     if (!this.snowB || this.snowB.lv !== lv) {
       if (this.snowB) gl.deleteBuffer(this.snowB.r.b);
       this.snowB = { lv, r: rainBuf(gl, lv >= 3 ? 1100 : 2600) };
     }
-    const c = this.cam, V = F.V, P = this.snowProg, u = P.u;
+    const V = F.V, P = this.snowProg, u = P.u;
     const col = tod.night >= 1 ? [0.86, 0.9, 0.98] : [0.95, 0.96, 0.99];
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
     gl.useProgram(P.p); X.cur = P; X.lastBuf = null;
@@ -6904,29 +6934,120 @@ Object.assign(Game.prototype, {
     const el = this.el.lt2;
     if (el) { const o = Math.min(0.55, this.ltK * 0.42); if (Math.abs(o - (this.ltO || 0)) > 0.01) { this.ltO = o; el.style.opacity = o.toFixed(3); } }
   },
+  // Her iki saha görünümünde de ilk yarım saniyeyi vuruşla aynı fizikle örnekle.
+  shotGuide() {
+    const c = this.charge;
+    if (!c || this.rpOn) return null;
+    const own = this.iOwn();
+    if (!own && this.seg && this.seg.own >= 0) return null;
+    const now = performance.now(), power = clamp((now - c.t0) / 900, 0.12, 1);
+    const aim = this.aimDir();
+    const color = power > 0.88 ? [1, 0.3, 0.25] : power > 0.55 ? [0.3, 1, 0.5] : [1, 1, 1];
+    if (!own || c.mode === 'chip') return { power, aim, color };
+    if (!c.dots || c.lastMode !== c.mode || now - c.previewAt > 65) {
+      c.dots = []; c.previewAt = now; c.lastMode = c.mode;
+      const b = this.kickVector(this.shotPath(power, !c.mode && now - c.t0 < 200, c.mode, aim, true));
+      for (let n = 1; n <= 60; n++) {
+        if (HS.step(b, this.surface) & 7 || HS.goalSide(b)) break;
+        if (n % 10 === 0) c.dots.push([b[0] - this.me.x, b[2] - this.me.z]);
+      }
+    }
+    return { power, aim, color, dots:c.dots };
+  },
   // WebGL yoksa: üstten saha
-  draw2d() {
+  draw2d(replay) {
     const g = this.g2;
     if (!g) return;
     const cv = this.el.cv, w = this.vw || 1, h = this.vh || 1, dpr = Math.min(window.devicePixelRatio || 1, 2);
-    if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+    if (cv.width !== Math.round(w * dpr)) cv.width = Math.round(w * dpr);
+    if (cv.height !== Math.round(h * dpr)) cv.height = Math.round(h * dpr);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.fillStyle = '#0d1a2a'; g.fillRect(0, 0, w, h);
-    const sc = Math.min((w - 40) / (2 * HX + 4), (h - 120) / (2 * HZ + 2)), cx = w / 2, cy = h / 2 + 10, s = this.cam.side;
-    const X2 = (x) => cx + x * sc * s, Y2 = (z) => cy + z * sc * s;
-    g.fillStyle = '#2f9e46'; g.fillRect(cx - HX * sc, cy - HZ * sc, 2 * HX * sc, 2 * HZ * sc);
-    g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = 2;
-    g.strokeRect(cx - HX * sc, cy - HZ * sc, 2 * HX * sc, 2 * HZ * sc);
-    g.beginPath(); g.moveTo(cx, cy - HZ * sc); g.lineTo(cx, cy + HZ * sc); g.stroke();
-    g.beginPath(); g.arc(cx, cy, CC * sc, 0, TAU); g.stroke();
+    // Yatayda iki başparmağın arasında, dikeyde kontrol sırasının üstünde.
+    const wide = w > h * 1.4, pad = (h <= 360 ? 166 : 191) * (this.padScale || 1);
+    const buttons = wide ? Math.min(pad + 16, w * 0.32) : 0;
+    const stick = wide ? Math.min(150, w * 0.21) : 0;
+    const top = wide ? 78 : Math.min(140, h * 0.25);
+    const bottom = wide ? 12 : Math.min(pad + 24, h * 0.36);
+    const sc = Math.max(1, Math.min((w - buttons - stick - 12) / (2 * (HX + GD) + 1), (h - top - bottom) / (2 * HZ + 1)));
+    const cx = w / 2 + (stick - buttons) / 2 * (this.lefty ? -1 : 1), cy = (h + top - bottom) / 2;
+    const side = replay?.cam.side || this.cam.side || 1;
+    const circle = (x, y, r, color) => {
+      g.beginPath(); g.arc(x, y, r, 0, TAU); g.fillStyle = color; g.fill();
+    };
+    if (!this.pitchOutline) {
+      const line = new Path2D();
+      for (const [x, z] of rimPath(0.35, 1)) line.lineTo(x, z);
+      line.closePath();
+      this.pitchOutline = line;
+    }
+    g.save();
+    g.translate(cx, cy); g.scale(sc, sc);
+    g.save(); g.clip(this.pitchOutline);
+    for (let i = 0; i < 10; i++) {
+      g.fillStyle = i % 2 ? '#13764d' : '#168553';
+      g.fillRect(-HX + i * HX / 5, -HZ, HX / 5 + 0.1, 2 * HZ);
+    }
+    g.restore();
+    const white = '#ddfff0';
+    g.strokeStyle = white; g.lineWidth = Math.max(1 / sc, 0.12);
+    g.stroke(this.pitchOutline);
+    g.beginPath(); g.moveTo(0, -HZ + 0.35); g.lineTo(0, HZ - 0.35); g.stroke();
+    g.beginPath(); g.arc(0, 0, CC, 0, TAU); g.stroke();
+    circle(0, 0, 0.17, white);
+    for (const sign of [-1, 1]) {
+      g.save(); g.scale(sign, 1); g.translate(HX - 0.35, 0);
+      const r = BOX_D - 0.35, d = GW / 2 - 0.2;
+      g.beginPath(); g.arc(0, -d, r, -Math.PI / 2, -Math.PI, true);
+      g.arc(0, d, r, Math.PI, Math.PI / 2, true); g.stroke();
+      circle(-r, 0, 0.16, white);
+      g.fillStyle = '#254661'; g.fillRect(0, -GW / 2, GD + 0.35, GW);
+      g.strokeRect(0, -GW / 2, GD + 0.35, GW);
+      g.globalAlpha = 0.35; g.beginPath();
+      for (let j = 1; j < 7; j++) {
+        const z = GW * (j / 7 - 0.5);
+        g.moveTo(0, z); g.lineTo(GD + 0.35, z);
+      }
+      g.stroke(); g.restore();
+    }
+    g.restore();
+    const X2 = x => cx + x * sc * side, Y2 = z => cy + z * sc * side;
+    const guide = this.shotGuide();
+    if (guide) {
+      const { power, aim, dots, color } = guide;
+      const tint = 'rgb(' + color.map(x => Math.round(x * 255)).join(',') + ')';
+      const points = dots || [1, 2, 3].map(n => aim.map(x => x * n * (0.65 + power)));
+      for (const [dx, dz] of points) {
+        circle(X2(this.me.x + dx), Y2(this.me.z + dz), Math.max(1.8, sc * 0.2), tint);
+      }
+    }
+    const radius = clamp(sc * 0.68, 5.2, 13);
+    g.font = `800 ${radius * 1.27}px system-ui`;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
     this.ents.forEach((e, i) => {
-      if (e.rx === undefined) return;
-      g.fillStyle = e.kp ? KEEPER[e.team].hex : TEAM[e.team].hex;
-      g.beginPath(); g.arc(X2(e.rx), Y2(e.rz), 0.5 * sc, 0, TAU); g.fill();
-      if (i === this.meI) { g.strokeStyle = '#ffd23f'; g.lineWidth = 3; g.stroke(); }
+      const a = this.drawPose(e, replay);
+      if (!a) return;
+      const x = X2(a.x), y = Y2(a.z), mine = i === this.meI;
+      const kit = e.kp ? KEEPER[e.team] : TEAM[e.team];
+      if (mine) {
+        g.fillStyle = '#ffe34a'; g.beginPath();
+        g.moveTo(x, y - radius - 4);
+        g.lineTo(x - 5, y - radius - 11); g.lineTo(x + 5, y - radius - 11); g.fill();
+      }
+      if (!replay && this.passTgt === i) circle(x, y, radius + 4, '#6affd6');
+      circle(x, y, radius + (mine ? 2.5 : 1), mine ? '#ffe34a' : '#e4f5ff');
+      circle(x, y, radius, e.kp ? kit.hex : kit.dark);
+      if (e.num != null) {
+        g.fillStyle = e.kp ? '#12263a' : '#fff';
+        g.fillText(String(e.num), x, y + 0.3, radius * 1.7);
+      }
     });
-    const B = this.ball;
-    g.fillStyle = '#fff'; g.beginPath(); g.arc(X2(B.x), Y2(B.z), Math.max(3, BR * sc * 1.4), 0, TAU); g.fill();
+    const B = replay?.ball || this.ball, x = X2(B.x), y = Y2(B.z);
+    const lift = clamp((B.y - BR) * sc * 0.5, 0, 15), r = Math.max(3.3, BR * sc * 2) + lift * 0.1;
+    circle(x, y + 1, r + 1.5, '#0417278c');
+    circle(x, y - lift, r + 1, '#081d2f');
+    circle(x, y - lift, r, '#fff');
+    circle(x, y - lift, r * 0.37, '#162333');
   },
 
   /* ---------- HUD ---------- */
@@ -7036,8 +7157,8 @@ Object.assign(Game.prototype, {
     if (play && v.sub === 'ko' && own && this.koTip !== v.rs) { this.koTip = v.rs; this.tip('Başlama vuruşu sende · Pas ver veya şut çek', 3000); }
     // radar
     this.radT = (this.radT || 0) + dt;
-    if (this.radT > 0.08 && play) { this.radT = 0; this.radar(); }
-    el.radar.style.display = play ? '' : 'none';
+    if (this.radT > 0.08 && play && this.X) { this.radT = 0; this.radar(); }
+    el.radar.style.display = play && this.X ? '' : 'none';
     // geri sayım (hazır ekranı)
     if (this.cdEl && v.phase === 'ready') {
       const left = Math.max(0, Math.ceil((v.startAt - this.srvNow()) / 1000));
@@ -7305,7 +7426,6 @@ Object.assign(Game.prototype, {
         this.perf.sample(now, active);
         this.lastDraw = now; this.drawWidth = this.vw; this.drawHeight = this.vh;
       } else if (!window.__hsNoDraw && this.view?.phase === 'ready') this.prepareRoster();
-      if (rpOn) this.restoreLive();
       this.labels();
       this.hud(dt);
       this.emo.frame((pid) => this.emoAnchor(pid), (pid) => this.emoName(pid));

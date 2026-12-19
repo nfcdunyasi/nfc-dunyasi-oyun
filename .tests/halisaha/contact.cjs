@@ -6,13 +6,13 @@ const assert = require("node:assert/strict");
 const read = name => readFileSync(join(__dirname, "../../oyun/js/games", name), "utf8");
 const src = read("haliSaha.js");
 const part = (a, b, s = src) => s.slice(s.indexOf(a), s.indexOf(b, s.indexOf(a)));
-const { Game, HS, BN } = Function("window", "clamp", "lerp", "esc", [
+const { Game, HS, BN, Ath } = Function("window", "clamp", "lerp", "esc", [
   part("const M = {", "/* ============================ WebGL", read("kuryeYarisi.js")),
   part("// ==HS==", "const TEAM ="), part("const angLerp =", "const sst ="),
   part("const sst =", "\n"), part("const { HX, HZ,", "\n"), part("const kickSound =", "\n"),
   part("const BN =", "const UVW"), part("const NQ =", "const NET_VS ="),
   part("Object.assign(Game.prototype, {", "const ONE_M ="),
-  "return { Game, HS, BN };"
+  "return { Game, HS, BN, Ath };"
 ].join("\n"))({}, (x, min, max) => Math.min(max, Math.max(min, x)), (a,b,k) => a+(b-a)*k, x => x);
 
 // Çizimde kullanılan kemik matrisinden krampon, alın veya eldiven konumu.
@@ -110,4 +110,64 @@ test("Kendi şutunun sunucudan dönüşü sesi yinelemez", () => {
   g.onEvent("k",[0,"shot",23]);
   g.onEvent("vo",[0]);
   assert.equal(g.contactEvents.length,0);
+});
+
+test("Ağır çekim canlı iskeletlere, hakeme, topa veya kameraya yazmaz", () => {
+  const e = { i:0, rx:0, av:new Ath(7) }, sounds = [];
+  const g = Object.assign(Object.create(Game.prototype), {
+    ents:[e], ref:{a:new Ath(991)}, cam:{side:-1, ex:24, tx:15},
+    ball:{x:0,y:HS.BR,z:2,R:[1,0,0,0,1,0,0,0,1]}, netHits:[],
+    view:{phase:"play",sub:"live"}, el:{progress:{style:{}}},
+    snd:{fx(k){ sounds.push(k); }}, pitchFx(...args){ sounds.push(args); }
+  });
+  const goal = performance.now() - 1000;
+  for (let j=0; j<8; j++) {
+    e.av.x = j;
+    e.av.p[1] = j * 0.1;
+    g.ref.a.x = -j;
+    g.ball.x = 2*j;
+    g.time = j/5;
+    g.recFrame();
+    g.rec.at(-1).t = goal + (j-5)*200;
+  }
+  e.av.x = 12; g.ref.a.x = -10; g.ball.x = 20;
+  e.av.solve(0.02); g.ref.a.solve(0.02);
+  const snapshot = () => JSON.stringify([e.av,g.ref.a,g.cam,g.ball]);
+  const before = snapshot();
+  g.view.sub = "goal";
+  g.rp = {g:goal,at:performance.now()-500,k:0,strike:{at:goal-760,fx:"shot",power:1}};
+  assert.equal(g.stepReplay(),true);
+  const pose = g.drawPose(e,g.rp);
+  assert.notEqual(pose,e.av);
+  assert.ok(pose.x >= 1.49 && pose.x < 2.5);
+  assert.equal(g.rp.ref.x,-pose.x);
+  assert.equal(g.rp.ball.x,pose.x*2);
+  assert.equal(g.rp.cam.side,-1);
+  assert.deepEqual(sounds,["replay",["shot",0.7,g.rp.ball.x,2]]);
+  g.rpOn = true;
+  assert.equal(g.stepReplay(),true);
+  assert.equal(sounds.length,2);
+  g.skipReplay();
+  assert.equal(g.rp,null);
+  assert.equal(g.drawPose(e,null),e.av);
+  assert.equal(snapshot(),before);
+});
+
+test("Kayıt dizisi yeniden kullanılırken kayıp oyuncunun eski pozu geçersiz kalır", () => {
+  const e = { i:0, rx:1, av:new Ath(1) };
+  const g = Object.assign(Object.create(Game.prototype), {
+    ents:[e], view:{phase:"play",sub:"live"}, ball:{x:1,y:0,z:1,R:new Float32Array(9)}
+  });
+  g.recFrame();
+  const first = g.rec[0];
+  assert.equal(first.E[43],1);
+  first.t -= 4000;
+  e.rx = undefined;
+  g.ball.x = 8;
+  g.recFrame();
+  assert.equal(g.rec.length,1);
+  assert.equal(g.rec[0].E,first.E);
+  assert.equal(g.rec[0].E[43],0);
+  assert.equal(g.rec[0].b,first.b);
+  assert.equal(g.rec[0].b[0],8);
 });
