@@ -80,6 +80,8 @@ def play(browser,data,version,preview):
             page.wait_for_timeout(80)
         raise AssertionError((expr,errors))
     wait('g.me.d>2')
+    # The two practice riders follow simulated player time, even while frames are slow.
+    assert page.evaluate('bots.every(({r})=>r.d>0 && Math.abs(g.me.t-r.t)<1/60+1e-9)')
     previous=page.evaluate('g.me.lane')
     page.tap('.cb.l' if previous==2 else '.cb.r')
     wait('g.me.lane!=='+str(previous))

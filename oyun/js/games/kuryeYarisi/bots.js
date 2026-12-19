@@ -133,15 +133,79 @@ export function courierBots(KY) {
 }
 
 // Kişisel deneme odası. Canlı odadaki botların seviyesini yalnız sunucu seçer.
+// Hız farkı kapanırken yalnızca boş komşu şeridi öner. Normal engel,
+// ürün ve rampa kararları öncelikli, hız ve konumu yine KY.step belirler.
+export function passingLane(KY,r,track,traffic) {
+  if (r.t<3 || r.v<12 || r.air || r.stun>0 || Math.abs(r.x-KY.laneX(r.lane))>.3) return r.lane;
+  let catching=false, blocked=0;
+  for (const p of traffic) {
+    if (p.done || p.source===r) continue;
+    const gap=p.d-r.d, gain=r.v-p.v;
+    if (p.lane===r.lane && Math.abs(p.x-r.x)<.5 && gain>1.5 &&
+        gap>=Math.max(.8,gain*.16) && gap<=Math.min(10,gain*1.1)) catching=true;
+    // Hem sürücünün bulunduğu hem de geçmekte olduğu şeridi ayır.
+    if (gap>=-4+Math.min(0,gain*.6) && gap<=10) {
+      blocked |= 1<<p.lane;
+      for (let lane=0;lane<3;lane++) {
+        if (Math.abs(p.x-KY.laneX(lane))<KY.LANE_W*.65) blocked |= 1<<lane;
+      }
+    }
+  }
+  if (!catching) return r.lane;
+  const end=r.d+Math.max(12,r.v*.85);
+  for (let i=r.oi;i<track.obs.length;i++) {
+    const o=track.obs[i];
+    if (o.z-o.l>end) break;
+    if (o.z+o.l<r.d-.85 || r.hit.has(o.id)) continue;
+    if (o.lane===r.lane) return r.lane;
+    blocked |= 1<<o.lane;
+  }
+  if (r.lane>0 && !(blocked & (1<<(r.lane-1)))) return r.lane-1;
+  if (r.lane<2 && !(blocked & (1<<(r.lane+1)))) return r.lane+1;
+  return r.lane;
+}
+
 export function practiceTeam(KY) {
-  const profiles = [[.18,.12], [.5,.4], [.85,.74]];
-  const bots = courierBots(KY);
+  // Toplayıcının daha sık kazandığı turboyu karar aralığıyla dengele.
+  const profiles = [[.10,.33], [.32,.49], [.78,.795]];
+  const traffic = [];
+  const bots = courierBots({...KY, bot(r,track,memory,focus,random) {
+    const choice=KY.bot(r,track,memory,focus,random);
+    if (!traffic.length || choice.l || choice.r || choice.j || r.t<memory.passUntil) return choice;
+    const lane=passingLane(KY,r,track,traffic);
+    if (lane!==r.lane) {
+      choice.l=+(lane<r.lane);
+      choice.r=+(lane>r.lane);
+      memory.passUntil=r.t+.75;
+    }
+    return choice;
+  }});
   let offsets = [0,0];
+  // İki sürücü de her 1/60 saniyelik adımın başındaki konumları görür.
+  // Botların dizilişi veya çizim sıklığı birine fazladan bilgi sağlamaz.
+  const snapshots=[];
+  function snapshot(r) {
+    const p=snapshots[traffic.length] ??= {};
+    p.source=r; p.lane=r.lane; p.x=r.x; p.d=r.d; p.v=r.v; p.done=r.done;
+    traffic.push(p);
+  }
   return {
     start(seed, racers, level) {
       const base = profiles[level] || profiles[1];
       return racers.slice(1,3).map((p,i) =>
         bots.create(seed, i+1, base[i]+offsets[i], p.l, p.d));
+    },
+    advance(drivers,track,elapsed,maxSteps=900,player=null) {
+      for (let i=0;i<maxSteps;i++) {
+        let time=Infinity;
+        for (const {r} of drivers) if (!r.done) time=Math.min(time,r.t);
+        const next=time+1/60;
+        if (next>elapsed+1e-9) break;
+        for (const {r} of drivers) snapshot(r);
+        if (player) snapshot(player);
+        for (const driver of drivers) driver.advance(track,next,1);
+        traffic.length=0;
+      }
     },
     finish(drivers, playerMs) {
       offsets = drivers.map(({r},i) => bots.adjustment(offsets[i], r.done ? r.ft*1000 : null, [playerMs]));

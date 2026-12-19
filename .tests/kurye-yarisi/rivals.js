@@ -36,6 +36,19 @@
   a.frame(2);
   check(a.leader()==='Ada' && a.notes[1].includes('seni geçti'), 'Lost place');
   check(a.sounds.join(',')==='pass,up,pass,down', 'Duplicate pass sound');
+  for (const lane of [0,2]) {
+    const win=race(), lose=race();
+    for (const gap of [2,.3,0,-1,-2,-3]) {
+      // During confirmation the rider has already moved across to the other side.
+      const racers=[rider('Efe',100,gap>=0 ? lane : 2-lane)];
+      win.frame(gap,.1,racers);
+      lose.frame(-gap,.1,racers);
+    }
+    check(win.notes.length===1 && win.notes[0].includes(lane===2 ? 'Soldan geçtin' : 'Sağdan geçtin'),
+      'Overtake side at crossing');
+    check(lose.notes.length===1 && lose.notes[0].includes(lane===2 ? 'sağdan geçti' : 'soldan geçti'),
+      'Rival side at crossing');
+  }
   a.frame(-3,.1,[rider('Ada',100),rider('Efe',100,0)]);
   for (let i=0; i<4; i++) a.frame(-3,.1,[rider('Ada',100),rider('Efe',100,0)]);
   check(a.notes.length===2 && a.leader()==='me', 'Cooldown should only affect alerts');
@@ -85,6 +98,20 @@
     !first.children[1].childElementCount && first.lastChild.textContent==='6 m' &&
     first.firstChild.textContent==='9.', 'Name, rank, turbo and gap');
   check(!u.el.rear.hidden && u.el.rear.dataset.side==='sol' && u.el.rear.textContent==='5 m','Nearest rear direction');
+  u.me.v=20;
+  const near=u.ghosts.get('Near');
+  near.vEst=26;
+  draw();
+  check(u.el.rear.hasAttribute('data-closing') && u.el.rear.textContent==='Yaklaşıyor · 5 m',
+    'Closing in under one second');
+  near.vEst=22;
+  draw();
+  check(!u.el.rear.hasAttribute('data-closing') && u.el.rear.textContent==='5 m','No false alarm');
+  near.vEst=28;
+  near.fresh=false;
+  draw();
+  check(!u.el.rear.hasAttribute('data-closing') && u.el.rear.dataset.side==='sağ','Ignore stale rider');
+  near.fresh=true;
   u.tipText='test';
   draw();
   check(u.el.rear.hidden,'Driving hints take priority');

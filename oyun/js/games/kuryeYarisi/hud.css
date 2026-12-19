@@ -199,6 +199,12 @@
 }
 #ky.ky-courier .ky-rear[data-side="sol"]::before { transform: rotate(45deg); }
 #ky.ky-courier .ky-rear[data-side="sağ"]::before { transform: rotate(-45deg); }
+#ky.ky-courier .ky-rear[data-closing]:not([hidden]) {
+  border-color: #ffe18a;
+  background: #ffcf4a;
+  color: #191228;
+}
+#ky.ky-courier .ky-rear[data-closing]::before { background: currentColor; }
 #ky.ky-courier .toastk {
   box-sizing: border-box;
   max-width: min(360px, calc(100vw - 152px));

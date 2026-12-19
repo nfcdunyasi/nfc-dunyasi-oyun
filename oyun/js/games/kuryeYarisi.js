@@ -5388,7 +5388,7 @@ class Game {
     this.hand = handLoad();
     w.classList.add('ky-courier', 'hand-' + this.hand);
     // Sadece Kurye'nin stil önbelleğini bu sürümle eşleştir.
-    w.dataset.kyVersion = '40';
+    w.dataset.kyVersion = '41';
     const arrow = (angle) => `<svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32" fill="currentColor">
       <path transform="rotate(${angle} 16 16)" d="M14 3a3 3 0 0 1 4 0l11 11a3 3 0 0 1-4 4l-6-6v15a3 3 0 0 1-6 0V12l-6 6a3 3 0 0 1-4-4Z"/>
     </svg>`;
@@ -6400,6 +6400,7 @@ class Game {
     while (this.simT + H <= el && n < 150) {
       const prevTurbo = r.turbo, prevX = r.x, prevVy = r.vy, prevV = r.v;
       KY.step(r, this.track, H, this.inp);
+      this.ctx?.practiceStep?.(this.track,r);
       this.spin = Math.max(0,(this.spin || 0) - H*1.1);
       this.stepBikePose(r, prevX, H, prevV);
       if (r.turbo > 0 || this.turboCount) this.sampleTurbo(r);
@@ -7922,6 +7923,8 @@ class Game {
       g.duel = {side,gap,time,since:null};
       return 0;
     }
+    // Onay gelene kadar şerit değişebilir. Yönü yan yana gelindiğinde kaydet.
+    if (d.gap*d.side>0 && gap*d.side<=0) d.lateral = g.x-me.x;
     d.time = time;
     d.gap = gap;
     if (!side || side === d.side || !d.side || time < 3) {
@@ -7963,8 +7966,14 @@ class Game {
     if (!change || this.simT-this.passToastT < 1.1) return;
     this.passToastT = this.simT;
     const up = change > 0;
-    const message = passes > 1 ? (up ? `${change} sıra kazandın` : `${-change} sıra kaybettin`) :
-      (up ? `Solladın · ${rival.n}` : `${rival.n} seni geçti`);
+    const lateral = rival.duel.lateral;
+    let message = up ? `Solladın · ${rival.n}` : `${rival.n} seni geçti`;
+    if (passes > 1) {
+      message = up ? `${change} sıra kazandın` : `${-change} sıra kaybettin`;
+    } else if (Math.abs(lateral)>1) {
+      message = up ? `${lateral>0 ? 'Soldan' : 'Sağdan'} geçtin · ${rival.n}` :
+        `${rival.n} ${lateral>0 ? 'sağdan' : 'soldan'} geçti`;
+    }
     if (Math.abs(rival.x-me.x) < 3.5) this.snd.fx('pass',clamp((rival.x-me.x)/3,-1,1));
     this.snd.fx(up ? 'up' : 'down');
     this.toastK((up ? '↑ ' : '↓ ') + message,1100);
@@ -11158,9 +11167,12 @@ class Game {
       const side = rear.x < r.x-1 ? 'sol' : rear.x > r.x+1 ? 'sağ' : 'orta';
       if (warning.dataset.side!==side) warning.dataset.side = side;
       const gap = Math.round(r.d-rear.d);
-      const text = `${gap} m`;
+      const gain = rear.vEst-r.v;
+      const closing = gain>2 && r.d-rear.d<=gain && !r.stun;
+      if (warning.hasAttribute('data-closing')!==closing) warning.toggleAttribute('data-closing',closing);
+      const text = closing ? `Yaklaşıyor · ${gap} m` : `${gap} m`;
       if (warning.textContent!==text) warning.textContent = text;
-      const desc = `${rear.n} ${gap} metre arkanda, ${side} şerit yönünde`;
+      const desc = `${rear.n} ${gap} metre arkanda, ${side} şerit yönünde${closing ? ' yaklaşıyor' : ''}`;
       if (warning.getAttribute('aria-label')!==desc) warning.setAttribute('aria-label',desc);
       warning.style.setProperty('--rider',pcol(rear.c));
     }
