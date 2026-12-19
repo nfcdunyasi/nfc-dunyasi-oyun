@@ -96,7 +96,7 @@ test("Kamera sınırda titreşince model sabit, gölge ve görüntü aynı tampo
 });
 
 test("Gölgesiz uzak ve küçük tekrar modelinde hızlı ışık her çizimde doğru iskeleti kullanır", () => {
-  const programs = [], frames = [], poses = [];
+  const programs = [], frames = [], poses = [], lights = [];
   let active;
   const gl = {
     useProgram(p) { active = p; },
@@ -104,14 +104,14 @@ test("Gölgesiz uzak ve küçük tekrar modelinde hızlı ışık her çizimde d
       if (loc === "camera") frames.push(active);
       if (loc === "bones") poses.push([active, value]);
     },
-    uniform3f() {}, uniform2f() {}, uniform1i() {}, uniform3fv() {}, uniform4fv() {},
+    uniform3f() {}, uniform2f() {}, uniform1i(loc, val) { if (loc === "close") lights.push([active, val]); }, uniform3fv() {}, uniform4fv() {},
     activeTexture() {}, bindTexture() {}, bindBuffer() {}, disableVertexAttribArray() {},
     drawElements() { programs.push(active); }
   };
   const X = { gl, shdOff: true, mkProg(vs, fs) {
     const fast = vs.includes("#define ATH_FAST");
     assert.equal(fast, fs.includes("#define ATH_FAST"));
-    return { p: fast ? "fast" : "full", u: { uVP: "camera", uB: "bones" } };
+    return { p: fast ? "fast" : "full", u: { uVP: "camera", uB: "bones", uClose: fast ? "close" : undefined } };
   } };
   const r = new AthR(X);
   r.mesh = () => ({ n: 3 });
@@ -134,8 +134,9 @@ test("Gölgesiz uzak ve küçük tekrar modelinde hızlı ışık her çizimde d
   r.fast = null;
   replay();
   frame(true);
-  assert.deepEqual(programs, ["fast", "full", "fast", "fast", "fast", "full", "full", "full"]);
-  assert.deepEqual(frames, ["fast", "full", "fast", "full", "full", "full"]);
+  assert.deepEqual(programs, ["fast", "fast", "fast", "fast", "fast", "full", "full", "full"]);
+  assert.deepEqual(lights, [["fast",0], ["fast",1], ["fast",0]]);
+  assert.deepEqual(frames, ["fast", "fast", "full", "full", "full"]);
   assert.deepEqual(poses, programs.map((p, i) => [p, i]));
 });
 
@@ -527,11 +528,11 @@ test("Gol sevincinde yalnız küçük arka plan oyuncusu tekrar ağını kullan�
 test("Gol sevinci ağına geçince yakın planın forma ve yüz aydınlatması korunur", () => {
   const r = Object.create(AthR.prototype);
   r.P = { u: {} };
-  r.fast = { u: {} };
+  r.fast = { u: { uClose: "close" } };
   r.vp = new Float32Array(16);
   r.vp[15] = 10;
   r.playerPixels = 1100;
-  r.X = { shdOff: true, gl: { bindTexture() {}, uniformMatrix4fv() {}, uniform3fv() {} } };
+  r.X = { shdOff: true, gl: { uniform1i(k, v) { assert.equal(k, "close"); calls.push(v); }, bindTexture() {}, uniformMatrix4fv() {}, uniform3fv() {} } };
   const player = r.make(model(false, "long"), null);
   player.tex = {};
   const pose = { W: [new Float32Array(16)] };
@@ -543,7 +544,7 @@ test("Gol sevinci ağına geçince yakın planın forma ve yüz aydınlatması k
   r.draw(player, pose);
   r.compactReplay = true;
   r.draw(player, pose);
-  assert.deepEqual(calls, ["full","replay","full","near","fast","replay"]);
+  assert.deepEqual(calls, ["fast",1,"replay","fast","near","fast",0,"replay"]);
 });
 
 test("Golcü, kaleci ve hakem arka plan seçiminin dışında kalır", () => {
@@ -574,4 +575,49 @@ test("Golcü, kaleci ve hakem arka plan seçiminin dışında kalır", () => {
   view.cel = { i: 0 };
   field.compactPitch = () => false;
   assert.deepEqual(selected(), []);
+});
+
+test("Gölge açılıp kapanırken uzak ve yakın plan ışığı birbirine karışmaz", () => {
+  const r = Object.create(AthR.prototype), calls = [];
+  r.P = { u: {} };
+  r.fast = { u: { uClose: "detail" } };
+  r.X = { gl: {
+    bindTexture() {}, uniform3fv() {}, uniformMatrix4fv() {},
+    uniform1i(k, value) { assert.equal(k, "detail"); calls.push(value); }
+  } };
+  r.mesh = () => ({});
+  r.use = p => calls.push(p === r.fast ? "fast" : "full");
+  r.drawMesh = () => {};
+  const draw = (shdOff, small) => {
+    r.X.shdOff = shdOff;
+    r.draw({ tex: {}, small }, {});
+  };
+  draw(true, false);
+  draw(false, true);
+  draw(true, false);
+  draw(true, true);
+  draw(false, false);
+  draw(true, false);
+  assert.deepEqual(calls, ["fast", 1, "full", "fast", "fast", 0, "full", "fast", 1]);
+});
+
+test("Yeni WebGL bağlamında ilk formanın ışık ayarı tekrar gönderilir", () => {
+  const levels = [];
+  for (let i = 0; i < 2; i++) {
+    const r = new AthR({
+      shdOff: true,
+      mkProg() { return { u: { uClose: i } }; },
+      gl: {
+        bindTexture() {}, uniform3fv() {}, uniformMatrix4fv() {},
+        uniform1i(k, value) { levels.push([k, value]); }
+      }
+    });
+    r.mesh = () => ({});
+    r.use = r.drawMesh = () => {};
+    for (let frame = 0; frame < 3; frame++) {
+      r.begin({}, {}, {});
+      r.draw({ tex: {}, small: true }, {});
+    }
+  }
+  assert.deepEqual(levels, [[0, 0], [1, 0]]);
 });

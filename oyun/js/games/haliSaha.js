@@ -2643,8 +2643,10 @@ uniform sampler2D uTex;uniform sampler2D uShd;uniform vec3 uShdK;
 uniform vec3 uSun;uniform vec3 uSunC;uniform vec3 uSky;uniform vec3 uGnd;uniform vec3 uFog;uniform vec2 uFogR;
 uniform vec3 uL1;uniform vec3 uL2;uniform vec3 uL3;uniform vec3 uLC;uniform vec4 uRim;uniform vec3 uTint;
 #ifdef ATH_FAST
+uniform bool uClose;
 float shd(vec3 n){return 1.0;}
 #else
+const bool uClose=true;
 float unpk(vec4 c){return dot(c,vec4(1.0,1.0/255.0,1.0/65025.0,1.0/16581375.0));}
 float shd(vec3 n){if(uShdK.z<0.5)return 1.0;vec3 p=vS.xyz*0.5+0.5;vec2 e=min(p.xy,1.0-p.xy);
 if(e.x<0.0||e.y<0.0||p.z>1.0)return 1.0;
@@ -2662,16 +2664,12 @@ float d1=max((dot(n,uL1)+wr)/(1.0+wr),0.0),d2=max((dot(n,uL2)+wr)/(1.0+wr),0.0),
 float ds=dot(n,uSun);
 vec3 c=b*(mix(uGnd,uSky,n.y*0.5+0.5)+uSunC*max((ds+wr)/(1.0+wr),0.0)*sh+uLC*(d1+d2+d3));
 c+=b*sk*vec3(0.17,0.05,0.022)*(uSunC*clamp(1.0-abs(ds)*1.5,0.0,1.0)*(0.4+0.6*sh)+uLC*0.35*clamp(1.0-abs(dot(n,uL1))*1.4,0.0,1.0));
-#ifndef ATH_FAST
-if(hr>0.5){vec3 hh=normalize(uL1+v);vec3 hs=normalize(uSun+v);float tb=sqrt(max(1.0-pow(dot(n,hh),2.0),0.0));float ts=sqrt(max(1.0-pow(dot(n,hs),2.0),0.0));
+if(uClose && hr>0.5){vec3 hh=normalize(uL1+v);vec3 hs=normalize(uSun+v);float tb=sqrt(max(1.0-pow(dot(n,hh),2.0),0.0));float ts=sqrt(max(1.0-pow(dot(n,hs),2.0),0.0));
 c+=(uLC*pow(max(1.0-tb,0.0),5.0)*0.9+uSunC*pow(max(1.0-ts,0.0),5.0)*sh*0.7)*(ma-2.0)*(b*0.6+0.12);}
-#endif
 float sp=max(-ma-2.0*sk,0.0)*(1.0-hr);
 if(sp>0.0){float e=mix(6.0+80.0*sp*sp,22.0,sk);float st=mix(0.18+0.82*sp,0.1,sk);
 c+=uSunC*pow(max(dot(n,normalize(uSun+v)),0.0),e)*st*sh;
-#ifndef ATH_FAST
-c+=uLC*(pow(max(dot(n,normalize(uL1+v)),0.0),e)+pow(max(dot(n,normalize(uL2+v)),0.0),e)+pow(max(dot(n,normalize(uL3+v)),0.0),e))*st*0.75;
-#endif
+if(uClose)c+=uLC*(pow(max(dot(n,normalize(uL1+v)),0.0),e)+pow(max(dot(n,normalize(uL2+v)),0.0),e)+pow(max(dot(n,normalize(uL3+v)),0.0),e))*st*0.75;
 }
 c+=uRim.rgb*pow(1.0-clamp(dot(n,v),0.0,1.0),2.6)*uRim.a;
 float f=clamp((length(vR)-uFogR.x)/(uFogR.y-uFogR.x),0.0,1.0);
@@ -2742,7 +2740,8 @@ class AthR {
     this.vao = X.gl.getExtension?.('OES_vertex_array_object');
     const attrs = ['aP', 'aN', 'aC', 'aT', 'aB'];
     this.P = X.mkProg(ATH_VS, ATH_FS, attrs);
-    // Uzakta dört ışığın rengini koru, parlak yansımayı yalnızca ana ışık için hesapla.
+    // Gölgesiz sahada iki mesafeyi aynı programla çiz. İlk golde kamera
+    // yaklaşırken sürücünün ayrı bir ışık programı hazırlaması gerekmez.
     const fast = '#define ATH_FAST\n';
     try { this.fast = X.mkProg(fast + ATH_VS, fast + ATH_FS, attrs); }
     catch (err) { this.fast = null; console.warn('[hs] uzak oyuncu gölgelendiricisi', err && err.message); }
@@ -2882,9 +2881,18 @@ class AthR {
   draw(actor, a, tint, goalBackground = false) {
     const m = this.mesh(actor, a, true, goalBackground);
     if (!m || (m.bounds && !skinInFrame(a, this.vp, m.bounds))) return;
-    const program = (actor.small || actor.useReplay) && this.X.shdOff && this.fast ? this.fast : this.P;
+    const program = this.X.shdOff && this.fast ? this.fast : this.P;
     this.use(program);
     const gl = this.X.gl, u = program.u;
+    if (program === this.fast) {
+      // Uzak modelde ana ışık yeterli. Yakında saç ve forma yansımalarını
+      // geri aç. Uniform programda kaldığından yalnız geçişte güncelle.
+      const close = !(actor.small || actor.useReplay);
+      if (close !== this.closeLight) {
+        gl.uniform1i(u.uClose, close ? 1 : 0);
+        this.closeLight = close;
+      }
+    }
     gl.bindTexture(gl.TEXTURE_2D, actor.tex || this.white());
     gl.uniformMatrix4fv(u.uB, false, a.S);
     gl.uniform3fv(u.uTint, tint || ONE3);
