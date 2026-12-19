@@ -37,7 +37,7 @@ def test(browser):
             assert page.evaluate("""()=>{
               const root=document.querySelector('#ky.ky-courier');
               const sheets=[...root.querySelectorAll('link[rel=stylesheet]')];
-              return root.dataset.kyVersion==='30' && sheets.length===4 &&
+              return /^[1-9][0-9]+$/.test(root.dataset.kyVersion) && sheets.length===4 &&
                 sheets.every(s=>s.sheet && new URL(s.href).searchParams.get('v')===root.dataset.kyVersion);
             }"""),errors
         close_game(page,'kurye-yarisi')

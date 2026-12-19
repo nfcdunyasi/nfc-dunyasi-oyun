@@ -5388,7 +5388,7 @@ class Game {
     this.hand = handLoad();
     w.classList.add('ky-courier', 'hand-' + this.hand);
     // Sadece Kurye'nin stil önbelleğini bu sürümle eşleştir.
-    w.dataset.kyVersion = '30';
+    w.dataset.kyVersion = '31';
     const arrow = (angle) => `<svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32" fill="currentColor">
       <path transform="rotate(${angle} 16 16)" d="M14 3a3 3 0 0 1 4 0l11 11a3 3 0 0 1-4 4l-6-6v15a3 3 0 0 1-6 0V12l-6 6a3 3 0 0 1-4-4Z"/>
     </svg>`;
@@ -6255,9 +6255,9 @@ class Game {
     const H = 1 / 120;
     let n = 0;
     while (this.simT + H <= el && n < 150) {
-      const prevTurbo = r.turbo, prevX = r.x, prevVy = r.vy;
+      const prevTurbo = r.turbo, prevX = r.x, prevVy = r.vy, prevV = r.v;
       KY.step(r, this.track, H, this.inp);
-      this.stepBikePose(r, prevX, H);
+      this.stepBikePose(r, prevX, H, prevV);
       if (r.turbo > 0 || this.turboCount) this.sampleTurbo(r);
       // Mevcut turboyu uzatmayan hız pedi, sayacı yeniden doldurmasın.
       if (r.turbo > prevTurbo) this.turboSpanMs = Math.round(r.turbo * 1000);
@@ -6375,6 +6375,9 @@ class Game {
     if (rider.y > 0) {
       const limit = Math.min(.32, rider.y * 1.15);
       pose.pitch = clamp(rider.vy*.031, -limit, limit);
+    } else if (!rider.air && rider === this.me) {
+      pose.pitch = pose.travel * (pose.travel < 0 ? .078 : .062);
+      pose.dip = Math.abs(pose.travel) * .023;
     }
     const hit = this.impact;
     if (!hit || rider !== this.me) return pose;
@@ -6383,8 +6386,9 @@ class Game {
     const k = hit.power * (1-t/.48)**2;
     if (hit.side) pose.deflect = hit.side * .41 * k * Math.sin(17*t);
     if (!rider.air && (hit.side || hit.kind === 'land')) {
-      pose.dip = .14 * k * Math.sin(21*t);
-      pose.pitch = -pose.dip * (hit.side ? .76 : .32);
+      const compression = .14 * k * Math.sin(21*t);
+      pose.dip += compression;
+      pose.pitch -= compression * (hit.side ? .76 : .32);
     }
     return pose;
   }
@@ -7226,18 +7230,33 @@ class Game {
   bikePose(rider) {
     let p = this.bikePoses.get(rider);
     if (!p) {
-      p = { turn: 0, bank: 0, yaw: 0, roll: 0, steer: 0, signal: 0, signalT: 0, braking: false };
+      p = { turn: 0, bank: 0, yaw: 0, roll: 0, steer: 0, signal: 0, signalT: 0, braking: false, load: 0, travel: 0 };
       this.bikePoses.set(rider, p);
     }
     return p;
   }
 
-  stepBikePose(rider, prevX, dt) {
+  stepBikePose(rider, prevX, dt, prevV = rider.v) {
     if (dt <= 0) return;
     const p = this.bikePose(rider);
     const mine = rider === this.me;
     const speed = mine ? rider.v : rider.vEst;
     const idle = this.view?.phase !== 'race' || (mine ? rider.done || this.spin > 0 : rider.f != null || rider.spin > 0);
+    // Yalnız yerel sabit fizik adımını kullan. Ağ hız düzeltmeleri amortisörü oynatmasın.
+    if (mine) {
+      if (idle || rider.air || rider.y > 0 || rider.stun > 0 || this.motionPref?.matches) {
+        p.load = p.travel = 0;
+      } else {
+        // Kritik sönümlü yay. Normal seyir ivmesinde nötr, turbo girişinde arka,
+        // çıkışında ön taraf sıkışır. Ani hız kaybı süspansiyon sınırını aşamaz.
+        const a = (speed - prevV) / dt;
+        const demand = Math.sign(a) * clamp((Math.abs(a) - 1.5) / 21, 0, 1);
+        const t = dt * 22, decay = Math.exp(-t);
+        p.travel = demand + (p.travel - demand + (p.load - demand) * t) * decay;
+        p.load = demand + (p.load - demand) * decay;
+        if (!demand && Math.abs(p.travel) + Math.abs(p.load) < .0001) p.load = p.travel = 0;
+      }
+    }
     // -Z yönünde ilerlerken sağa dönüş negatif açı. Hedef değil, gerçek yan hareket ölçülür.
     const lateral = clamp((prevX - rider.x) * 0.15 / (KY.LANE_W * dt), -1, 1);
     // Tek, sürekli sinyal. Rakiplerin küçük konum düzeltmeleri sinyali yakmasın.
@@ -9144,10 +9163,15 @@ class Game {
     g.globalAlpha = 1;
     g.translate(0, -rider.y * 8);
     g.rotate(-pose.roll - pose.deflect);
-    if (!this.motionPref?.matches) g.scale(1+height*.17, 1+height*.17-pose.dip-pose.pitch*.18);
     g.lineJoin = g.lineCap = 'round';
     g.fillStyle = g.strokeStyle = ink;
+    // Lastikler yerde kalırken gövde yükün bindiği aksa doğru kayar.
+    if (!this.motionPref?.matches) g.scale(1+height*.17, 1+height*.17);
     g.fillRect(-3, -19, 6, 40);
+    if (!this.motionPref?.matches) {
+      g.translate(0, pose.travel * 1.35);
+      g.scale(1, 1 - (pose.dip + pose.pitch*.18) / (1+height*.17));
+    }
     g.lineWidth = 4; g.stroke(v.bars);
     g.lineWidth = 3; g.stroke(v.shell);
     g.fillStyle = paint; g.fill(v.shell);

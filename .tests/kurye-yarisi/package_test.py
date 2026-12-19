@@ -38,10 +38,12 @@ def verify(path):
     assert sheets=={f.stem:f.read_text() for f in GAME.with_suffix('').glob('*.css')}
     assert 'import.meta' not in html
     print('OK package, ZIP, Game, CSS',revision,hashlib.sha256(data).hexdigest())
-    return data
+    version=re.search(r"w.dataset.kyVersion = '([0-9]+)'",source).group(1)
+    assert path.stem=='Kurye-Yarisi-'+version
+    return data,version
 
 
-def play(browser,data,preview):
+def play(browser,data,version,preview):
     url='http://127.0.0.1:3000/' if preview else 'http://localhost/'
     page=browser.new_page(has_touch=True,is_mobile=True,viewport={'width':768,'height':1024})
     errors=[]
@@ -57,8 +59,8 @@ def play(browser,data,preview):
             page.context.set_offline(True)
     response=page.goto(url)
     assert response.status==200 and response.body()==data
-    page.wait_for_selector('#ky.ky-courier[data-ky-version="30"] .ky-start button')
-    assert '30' in page.title() and page.locator('#ky style').count()==4
+    page.wait_for_selector(f'#ky.ky-courier[data-ky-version="{version}"] .ky-start button')
+    assert page.title().endswith('· '+version) and page.locator('#ky style').count()==4
     assert page.locator('.chip').count()==3 and page.locator('[data-level]').count()==3
     page.tap('[data-hand="2"]')
     assert page.locator('#ky.hand-2').count()==1
@@ -98,5 +100,5 @@ if __name__=='__main__':
             b=pw.webkit.launch(executable_path=pw.webkit.executable_path)
         else:
             b=pw.chromium.launch(executable_path='/usr/bin/chromium',args=['--disable-webgl'])
-        play(b,package,'--preview' in sys.argv)
+        play(b,*package,'--preview' in sys.argv)
         b.close()
