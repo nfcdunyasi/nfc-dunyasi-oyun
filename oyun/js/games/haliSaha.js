@@ -3672,18 +3672,20 @@ class FrameStats {
   reset() {
     this.bins.fill(0);
     this.count = this.total = this.onTime = 0;
-    this.touchCount = this.touchTotal = 0;
+    this.touchCount = this.touchTotal = this.deliveryTotal = 0;
     this.pause();
   }
   pause() {
     this.last = null;
-    this.pending = this.stamps = 0;
+    this.pending = this.stamps = this.delivery = 0;
   }
   // Tarayıcının dokunma olayından ilk çizim komutlarının bitimine kadar.
   // Aynı karede iki parmak da sayılır. Panelin fiziksel gecikmesini içermez.
   touch(e) {
-    if (this.last == null || e.pointerType !== 'touch' ||
-        !(e.timeStamp > 0 && e.timeStamp <= performance.now())) return;
+    if (this.last == null || e.pointerType !== 'touch' || e.isTrusted === false) return;
+    const received = performance.now();
+    if (!(e.timeStamp > 0 && e.timeStamp <= received)) return;
+    this.delivery += received - e.timeStamp;
     this.pending++;
     this.stamps += e.timeStamp;
   }
@@ -3691,8 +3693,9 @@ class FrameStats {
     if (!active) { this.pause(); return; }
     if (this.pending) {
       this.touchCount += this.pending;
+      this.deliveryTotal += this.delivery;
       this.touchTotal += performance.now() * this.pending - this.stamps;
-      this.pending = this.stamps = 0;
+      this.pending = this.stamps = this.delivery = 0;
     }
     const last = this.last;
     this.last = now;
@@ -4072,7 +4075,7 @@ class Game {
         <details class="hs-perf">
           <summary>Akıcılık ölçümü</summary>
           <output></output>
-          <div><p>Top oyundayken ölçülür. Veriler bu oturumda cihazında kalır.</p>
+          <div><p>Top oyundayken ölçülür. Ekranın yenilenme süresi hariçtir. Veriler bu oturumda cihazında kalır.</p>
           <button type="button">Sıfırla</button></div>
         </details>
         <p><b>Koşu</b> Hafifçe sürükle, yürümeye başla. Sonuna kadar itince depar atarsın.</p>
@@ -4163,7 +4166,12 @@ class Game {
       if (r) {
         const p95 = Number.isFinite(r.p95) ? num(r.p95) : '>250';
         const touches = this.perf.touchCount;
-        const latency = touches ? num(this.perf.touchTotal / touches) + ' ms (' + touches + ' dokunuş)' : '—';
+        const average = total => num(total / touches) + ' ms';
+        const latency = touches
+          ? average(this.perf.touchTotal) + ' (' + touches + ' dokunuş)' +
+            '\nGiriş → oyun ' + average(this.perf.deliveryTotal) +
+            ' · Oyun → çizim ' + average(this.perf.touchTotal - this.perf.deliveryTotal)
+          : '—';
         line.textContent = matchTime(r.seconds) + ' · ' + this.perf.count + ' kare · ' + num(r.fps) +
           ' FPS · P95 ' + p95 + ' ms\n33,3 ms içinde %' + num(r.pct) + ' · Hedef %95' +
           '\nDokunma → çizim komutu ort. ' + latency;
@@ -6131,13 +6139,20 @@ vec3 reflection(vec3 n,vec3 ray,float gloss){
   vec3 reflected=mix(uGnd,uSky,clamp(nv*n.y-0.5*v.y+0.5,0.0,1.0));
   return (uSunC*shine+reflected*fresnel*0.55)*weight;
 }`;
+// Emisyonlu pencereler parlak yüzey değildir. Normal ve pencere ışığı
+// aynı üç bileşeni paylaşır, son bileşen yansıma ağırlığıdır.
+// Saha çizgileri ve çevrede yansıyan her üçgenin üç köşesinde
+// aynı birim normal var. Köşelerdeki normalizasyon yeterli.
 const ARENA_VS = `attribute vec3 aP,aN;
 attribute vec4 aC;
 uniform mat4 uVP,uM;
 uniform vec3 uCam,uWarm;
 uniform float uWet,uGlow,uNight;
 uniform vec4 uDetK;
-varying vec3 vR,diffuse,spec;
+varying vec3 vR,diffuse;
+#ifndef ENV_PER_PIXEL
+varying vec3 spec;
+#endif
 varying vec4 vUV;
 #ifdef ENV_PER_PIXEL
 varying vec4 vGloss;
@@ -6154,14 +6169,17 @@ void main(){
   vec3 base=aC.rgb*(1.0-0.42*wet);
   diffuse=base*(mix(uGnd,uSky,n.y*0.5+0.5)+uSunC*max(dot(n,uSun),0.0));
   float gloss=max(-aC.a,wet*0.92);
-  spec=vec3(0.0);
 #ifdef ENV_PER_PIXEL
-  vGloss=vec4(n,gloss);
+  vec3 spec=vec3(0.0);
 #else
+  spec=vec3(0.0);
   if(gloss>0.0)spec=reflection(n,vR,gloss);
 #endif
   if(aC.a>0.75)diffuse=base*uGlow;
   else if(aC.a>0.25){diffuse*=1.0-uNight;spec=uWarm*(0.7+0.6*aC.r)*uNight;}
+#ifdef ENV_PER_PIXEL
+  vGloss=vec4(gloss>0.0?n:spec,gloss);
+#endif
 }`;
 const ARENA_FS = `#ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
@@ -6172,16 +6190,21 @@ uniform vec2 uFogR;
 uniform vec3 uFog;
 uniform sampler2D uDet;
 uniform vec4 uDetK;
-varying vec3 vR,diffuse,spec;
+varying vec3 vR,diffuse;
+#ifndef ENV_PER_PIXEL
+varying vec3 spec;
+#endif
 varying vec4 vUV;
 #ifdef ENV_PER_PIXEL
 varying vec4 vGloss;
 ${ARENA_REFLECTION}
 #endif
 void main(){
-  vec3 shine=spec;
 #ifdef ENV_PER_PIXEL
-  if(vGloss.w>0.0)shine=reflection(normalize(vGloss.xyz),vR,vGloss.w);
+  vec3 shine=vGloss.xyz;
+  if(vGloss.w>0.0)shine=reflection(vGloss.xyz,vR,vGloss.w);
+#else
+  vec3 shine=spec;
 #endif
   float detail=1.0;
   if(uDetK.w>0.5){

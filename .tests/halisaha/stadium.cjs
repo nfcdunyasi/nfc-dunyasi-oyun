@@ -1028,3 +1028,29 @@ test("Seyirci çiziminde iki kalite, iki yön ve çoklu çizimsiz yol aynı gör
   }
   assert.ok(splitCount>0);
 });
+
+test("Çevre ve çizgilerde yansıma yalnız sabit birim normalli üçgenlerde, pencere ışığından ayrı hesaplanır", () => {
+  for (const seed of [null, 7, 42, 103]) {
+    const fill = seed === null ? linesModel : (mb, split) => envModel(mb,new MB("tex"),seed,split);
+    const { b } = staticMesh(null,fill);
+    let glossy = 0, windows = 0;
+    for (let i=0; i<b.length; i+=30) {
+      const kinds = [];
+      for (let j=i; j<i+30; j+=10) {
+        const alpha=b[j+9];
+        const wet=b[j+4]>0.82 && b[j+1]<1.2 && alpha<=0.25;
+        kinds.push(alpha<0 || wet ? "reflect" : alpha>0.25 && alpha<=0.75 ? "light" : "matte");
+      }
+      if (kinds.includes("light")) windows++;
+      if (!kinds.includes("reflect")) continue;
+      glossy++;
+      assert.ok(kinds.every(k=>k==="reflect"));
+      assert.ok(Math.abs(Math.hypot(b[i+3],b[i+4],b[i+5])-1)<1e-6);
+      for (let j=3; j<=5; j++) {
+        assert.ok(b[i+j]===b[i+10+j] && b[i+j]===b[i+20+j]);
+      }
+    }
+    assert.ok(glossy>0);
+    if (seed!==null) assert.ok(windows>0);
+  }
+});

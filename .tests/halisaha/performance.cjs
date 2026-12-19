@@ -1114,3 +1114,39 @@ test("760 pikselde ilk takılmadan sonra yük sürerse son akıcı boyuta döner
     }
   }
 });
+
+test("Giriş ve çizim süreleri her parmağın kendi zamanıyla ölçülür, betik olayları sayılmaz", () => {
+  let now = 100;
+  const Stats = makeStats({ now: () => now });
+  const stats = new Stats();
+  stats.sample(95, true);
+  const touch = (timeStamp, isTrusted = true) => stats.touch({ pointerType: "touch", timeStamp, isTrusted });
+  touch(30, false);
+  touch(80);
+  now = 105;
+  touch(95);
+  now = 120;
+  stats.sample(113, true);
+  assert.equal(stats.touchCount, 2);
+  assert.equal(stats.deliveryTotal, 30);
+  assert.equal(stats.touchTotal - stats.deliveryTotal, 35);
+  stats.reset();
+  assert.equal(stats.deliveryTotal, 0);
+});
+
+test("Kesintiden önceki dokunma yeni giriş ölçümüne karışmaz", () => {
+  let now = 200;
+  const Stats = makeStats({ now: () => now });
+  const stats = new Stats();
+  stats.sample(180, true);
+  stats.touch({pointerType:"touch", timeStamp:120});
+  stats.pause();
+  now = 900;
+  stats.sample(890, true);
+  stats.touch({pointerType:"touch", timeStamp:894});
+  now = 908;
+  stats.sample(905, true);
+  assert.equal(stats.touchCount, 1);
+  assert.equal(stats.deliveryTotal, 6);
+  assert.equal(stats.touchTotal, 14);
+});
