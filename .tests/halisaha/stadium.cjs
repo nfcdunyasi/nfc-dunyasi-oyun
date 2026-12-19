@@ -1054,3 +1054,18 @@ test("Çevre ve çizgilerde yansıma yalnız sabit birim normalli üçgenlerde, 
     if (seed!==null) assert.ok(windows>0);
   }
 });
+
+test("Yalnız düşük çözünürlükte geniş saha çekimi çevre dokusunu atlar", () => {
+  const calls = [], mesh = { field: {} }, matrix = {};
+  const submit = Function("HX", "detailOn", "drawPitchDetail", "drawStatic",
+    part("function drawEnvironment(", "// Opak geçişten") + "return drawEnvironment;"
+  )(HS.HX, (_,amount) => calls.push(amount),
+    (x,compact,fn,m,vp) => { calls.push("detail"); fn(x,m,vp); },
+    (_,m,vp) => { assert.equal(vp, matrix); calls.push(m); });
+  for (const [low,live,cy] of [[true,true,12],[true,false,12],[false,true,12],[true,true,5],[true,true,12]]) {
+    calls.length = 0;
+    submit({},mesh,matrix,low,{cx:0,cy},live);
+    const m = cy > 7 ? mesh.field : mesh;
+    assert.deepEqual(calls,low && live && cy > 7 ? [0,m] : [0.18,"detail",m,0]);
+  }
+});

@@ -1130,9 +1130,15 @@ function environmentMesh(X, sign, seed) {
   return mesh;
 }
 
-function drawEnvironment(X, mesh, vp, compact = false, camera) {
+function drawEnvironment(X, mesh, vp, compact = false, camera, wideLive = false) {
   // Çatı 6,5 m. Yakın ve dış çekimlerde dört duvarı da koru.
   if (camera && Math.abs(camera.cx) < HX - 0.6 && camera.cy > 7) mesh = mesh.field;
+  // Geniş oyun kamerasında asfalt ve binaların ince dokusu piksel
+  // altında kalır. Geometri, yansıma ve renk aynı programda korunur.
+  if (compact && wideLive && camera?.cy > 7) {
+    detailOn(X, 0);
+    return drawStatic(X, mesh, vp);
+  }
   detailOn(X, 0.18, 0.5, 0.5);
   drawPitchDetail(X, compact, drawStatic, mesh, vp);
   detailOn(X, 0);
@@ -5514,7 +5520,7 @@ class Game {
     const sp = Math.hypot(m.vx, m.vz);
     if (sp > 0.4 && !tripped && !m.wind) m.f = angLerp(m.f, Math.atan2(m.vz, m.vx), 1 - Math.exp(-(own ? 13 : 16) * dt));
   }
-  bodyContact(own) {
+  bodyContact(own, ix, iz) {
     const m = this.me;
     // başkasının içinden geçme; önündeki rakibe doğru koşarken gövde teması hızı keser (topla adamın içinden geçilmez: çalım ya da yön değişikliği gerekir)
     for (let i = 0; i < this.ents.length; i++) {
@@ -5524,7 +5530,26 @@ class Game {
         const d = Math.sqrt(d2), nx = -dx / d, nz = -dz / d, vn = m.vx * nx + m.vz * nz;
         if (vn > 0) { const k = (own ? 0.9 : 0.6) * clamp((0.95 - d) / 0.35, 0, 1); m.vx -= nx * vn * k; m.vz -= nz * vn * k; }
       }
-      if (d2 < 0.62 && d2 > 1e-6) { const d = Math.sqrt(d2), push = (0.79 - d) * 0.5; m.x += (dx / d) * push; m.z += (dz / d) * push; }
+      if (d2 < 0.62 && d2 > 1e-6) {
+        const d = Math.sqrt(d2), nx = -dx / d, nz = -dz / d, push = (0.79 - d) * 0.5;
+        m.x -= nx * push; m.z -= nz * push;
+        if (this.view.sub !== 'live' || m.slide || m.skill) continue;
+        // Temasta yalnız öndeki oyuncuya yetişen hız bileşenini kes.
+        // Birlikte aynı yöne koşan iki oyuncu birbirini durdurmasın.
+        const ahead = Math.max(0, nx * (e.vx || 0) + nz * (e.vz || 0));
+        const blocked = nx * m.vx + nz * m.vz - ahead;
+        if (blocked <= 0) continue;
+        m.vx -= nx * blocked; m.vz -= nz * blocked;
+        // Elle yön verilen koşuda takım arkadaşı tam önümüzdeyse
+        // kapalı yöndeki hızın bir bölümünü yan adıma aktar.
+        if (e.team === this.myTeam && !e.kp && ix * nx + iz * nz > 0.55) {
+          const lateral = nx * m.vz - nz * m.vx;
+          const intent = nx * iz - nz * ix;
+          const side = Math.sign(lateral) || Math.sign(intent) || (nx * m.z > nz * m.x ? -1 : 1);
+          const step = Math.hypot(lateral, blocked * 0.75) - Math.abs(lateral);
+          m.vx -= nz * side * step; m.vz += nx * side * step;
+        }
+      }
     }
   }
   stepMe(dt) {
@@ -5607,13 +5632,14 @@ class Game {
         m.spr = false;
       }
     }
+    const manual = !am && !m.wind && !this.charge && !(m.trip > now);
     if (!m.slide && !m.skill) {
       // Geciken karede de ivmeyi ve savunmacıyla teması küçük adımlarla çöz.
       // Şut, topa ilk dokunuş ve ağ iletileri kare başına bir kez değerlendirilir.
       const steps = Math.max(1, Math.ceil(dt * 60 - 0.01));
       for (let i = 0; i < steps; i++) {
         this.runStep(dt / steps, ix, iz, inMag, own, m.trip > now, cel);
-        if (i + 1 < steps) this.bodyContact(own);
+        if (i + 1 < steps) this.bodyContact(own, manual ? ix : 0, manual ? iz : 0);
       }
     }
     if (this.tkQ && performance.now() < this.tkQ) {
@@ -5621,7 +5647,7 @@ class Game {
       if (!o) this.tkQ = 0;
       else if (Math.hypot(this.ball.x - m.x, this.ball.z - m.z) < 1.75) { this.tkQ = 0; this.doTackle(); }
     }
-    this.bodyContact(own);
+    this.bodyContact(own, manual ? ix : 0, manual ? iz : 0);
     // duran top: vurucu topun etrafında döner (nişan), top yerinde kalır; savunma uzak durur; penaltıda herkes yerinde
     const sp = v.sp;
     if ((sub === 'fk' || sub === 'pen') && sp) {
@@ -5642,6 +5668,16 @@ class Game {
       if (this.myTeam !== v.kt) { const d = Math.hypot(m.x, m.z), R = CC + 0.45; if (d < R) { m.x = (m.x / Math.max(0.1, d)) * R; m.z = (m.z / Math.max(0.1, d)) * R; } }
     }
     const P = HS.clampP([m.x, 0, m.z]);
+    // Kafese yaslanırken dışarı doğru hız birikmesin. Kavisli
+    // köşede de duvar boyunca koşuyu ve içeri dönüşü koru.
+    if (sub === 'live' && !m.slide && !m.skill) {
+      const dx = m.x - P[0], dz = m.z - P[2];
+      const outward = m.vx * dx + m.vz * dz;
+      if (outward > 0) {
+        const k = outward / (dx * dx + dz * dz);
+        m.vx -= dx * k; m.vz -= dz * k;
+      }
+    }
     m.x = P[0]; m.z = P[2];
     // serbest topa değme: kontrol et (ya da hızlıysa sekme) — sunucu onaylar
     const A = (sub === 'live' || sub === 'ko') && !this.pred && now > m.noTouch && !(m.trip > now) ? this.activeSeg(now) : null;
@@ -7803,7 +7839,8 @@ Object.assign(Game.prototype, {
       useProg(X, env, F, tod);
       gl.uniform2f(env.u.uFogR, fogA, fogB);
       drawPitchLines(X, W.lines, mt.VP);
-      drawEnvironment(X, W.env, mt.VP, (replay || lateGrass) && this.compactField(), F);
+      const wideLive = lateGrass && !replay && v.sub === 'live' && !v.drill && !both;
+      drawEnvironment(X, W.env, mt.VP, (replay || lateGrass) && this.compactField(), F, wideLive);
     }
     gl.depthMask(false);
     if (lateSky) drawDistantSky(X, F, tod);

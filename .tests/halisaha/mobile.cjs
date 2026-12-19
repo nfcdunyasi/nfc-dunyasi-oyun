@@ -32,6 +32,58 @@ function field() {
   });
 }
 
+function runField(x, z, ix, iz) {
+  const g = field();
+  g.me = { x, z, vx: 0, vz: 0, f: 0, ctl: 1, stam: 1, trip: 0, noTouch: Infinity };
+  g.inputVec = () => [ix, iz];
+  g.assistMove = () => null;
+  g.iOwn = () => false;
+  g.ents.length = 1;
+  return g;
+}
+
+test("Kafeste boşa depar dayanıklılığı tüketmez, yön değişince ilk adım içeri gider", () => {
+  for (const fps of [16, 30, 60]) for (const side of [-1, 1]) {
+    for (const [x,z,ix,iz] of [[20.6,0,1,0],[19.65,5,1,0],[0,12.15,0,1]]) {
+      const g = runField(x*side, z*side, ix*side, iz*side);
+      for (let i = 0; i < fps; i++) g.stepMe(1/fps);
+      assert.ok(Math.hypot(g.me.vx, g.me.vz) < 1e-6);
+      assert.equal(g.me.stam, 1);
+      g.inputVec = () => [-ix*side, -iz*side];
+      g.stepMe(1/fps);
+      assert.ok(Math.hypot(g.me.x,g.me.z) < Math.hypot(x,z));
+    }
+  }
+});
+
+test("Duvara çapraz koşuda çizgi boyunca hız korunur", () => {
+  const g = runField(19.65, 5, 0.8, 0.6);
+  Object.assign(g.me, {vx: 4, vz: 3});
+  g.stepMe(1/60);
+  assert.equal(g.me.x, 19.65);
+  assert.ok(Math.abs(g.me.vx)<1e-6 && g.me.vz>=3 && g.me.z>5);
+});
+
+test("Düz koşuda takım arkadaşının yanından geçilir, rakip ve kaleci yerini korur", () => {
+  for (const fps of [16, 30, 60]) for (const side of [-1, 1]) {
+    for (const [team,kp] of [[0,false],[1,false],[1,true],[0,true]]) {
+      const g = runField(-0.79*side, 0, side, 0);
+      g.ents.push({team,kp,rx:0,rz:0,vx:0,vz:0});
+      for (let i = 0; i < fps; i++) {
+        g.stepMe(1/fps);
+        assert.ok(Math.hypot(g.me.x,g.me.z) >= 0.74);
+        assert.ok(Math.hypot(g.me.vx,g.me.vz) <= 6.6*1.18+1e-6);
+      }
+      if (!team && !kp) assert.ok(g.me.x*side>0.8 && Math.abs(g.me.z)>0.7);
+      else {
+        assert.ok(g.me.x*side<0 && g.me.z===0);
+        assert.ok(Math.abs(g.me.vx)<1e-6);
+        assert.equal(g.me.stam, 1);
+      }
+    }
+  }
+});
+
 test("İki çizim arasındaki top kaybı eski şut, pas ve ara pası iptal eder", () => {
   for (let i = 0; i < 100; i++) {
     const g = field();
@@ -933,4 +985,31 @@ test("Tekrar işareti yalnız öndeki engelde çizilir, hata halinde de derinlik
   rp.ball.z = 1;
   draw.call(g, rp);
   assert.deepEqual(calls, [1,"işaret",2,1,"işaret",2]);
+});
+
+test("Eş hızdaki takım arkadaşı yönü değiştirmez, yardımlı koşu yan adım üretmez", () => {
+  const g = runField(-0.78, 0, 1, 0);
+  const mate = { rx:0, rz:0, team:0, vx:5, vz:0 };
+  g.ents.push(mate);
+  g.me.vx = 5;
+  g.bodyContact(false, 1, 0);
+  assert.deepEqual([g.me.vx,g.me.vz], [5,0]);
+  mate.vx = 0;
+  g.assistMove = () => [2,0,1];
+  for (let i = 0; i < 30; i++) g.stepMe(1/30);
+  assert.equal(g.me.z, 0);
+  assert.equal(g.me.vz, 0);
+  assert.equal(g.me.vx, 0);
+});
+
+test("Yan adım oyuncunun verdiği çapraz yönü korur ve çizgiye sıkıştırmaz", () => {
+  for (const side of [-1,1]) {
+    for (const z of [0, -side*12.15]) {
+      const g = runField(-0.79,z,1,z ? 0 : 0.12*side);
+      g.ents.push({team:0,rx:0,rz:z});
+      for (let i=0; i<30; i++) g.stepMe(1/30);
+      assert.ok((g.me.z-z)*side>0.78);
+      assert.ok(g.me.x>1);
+    }
+  }
 });
