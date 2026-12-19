@@ -23,7 +23,8 @@ def verify(path):
     with ZipFile(path.with_suffix('.zip')) as archive:
         assert archive.namelist()==[path.name] and archive.read(path.name)==data
     html=data.decode()
-    revision=subprocess.check_output(['git','rev-parse','--short','HEAD'],cwd=ROOT,text=True).strip()
+    revision=subprocess.check_output(['git','log','-1','--format=%h','--',
+                                      'oyun/js/games/kuryeYarisi.js','oyun/js/games/kuryeYarisi'],cwd=ROOT,text=True).strip()
     assert f'fiziği {revision} sürümünden.' in html
     assert 'Content-Security-Policy' in html and "default-src 'none'" in html
     assert not re.search(r'<script[^>]+src=|<link[^>]+rel="stylesheet"',html)
@@ -33,7 +34,7 @@ def verify(path):
     before,links=body.split("      const style = document.createElement('link');")
     after=links[links.index('      w.appendChild(style);'):]
     assert before in html and after in html, 'Game differs from the checkout'
-    sheets,end=json.JSONDecoder().raw_decode(html.split('const localSheets=',1)[1])
+    sheets,_=json.JSONDecoder().raw_decode(html.split('const localSheets=',1)[1])
     assert sheets=={f.stem:f.read_text() for f in GAME.with_suffix('').glob('*.css')}
     assert 'import.meta' not in html
     print('OK package, ZIP, Game, CSS',revision,hashlib.sha256(data).hexdigest())
@@ -48,8 +49,12 @@ def play(browser,data,preview):
     page.on('console',lambda m:errors.append(m.text) if m.type=='error' else None)
     page.on('request',lambda r:errors.append(r.url) if r.url.startswith('http') and r.url!=url else None)
     if not preview:
-        page.route(url,lambda route:route.fulfill(body=data,content_type='text/html; charset=utf-8'))
-        page.context.set_offline(True)
+        # WebKit's offline flag also rejects local blob: audio. Serve the document
+        # from memory and deny every other network request on both engines.
+        page.route('**/*',lambda route:route.fulfill(body=data,content_type='text/html; charset=utf-8')
+                   if route.request.url==url else route.abort())
+        if browser.browser_type.name=='chromium':
+            page.context.set_offline(True)
     response=page.goto(url)
     assert response.status==200 and response.body()==data
     page.wait_for_selector('#ky.ky-courier[data-ky-version="30"] .ky-start button')
