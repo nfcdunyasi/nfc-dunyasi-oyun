@@ -57,7 +57,7 @@ function timedControls(t) {
     g.el[button][type]({ type, timeStamp, pointerId: 4, pointerType: "touch", isTrusted: true,
       preventDefault() {}, stopPropagation() {}, ...extra });
   }
-  return { g, send, kicks, advance(at) { now = at; g.releaseLongShot(); } };
+  return { g, send, kicks, setNow(at) { now = at; }, advance(at) { now = at; g.releaseLongShot(); } };
 }
 
 test("Geciken bırakma kısa pası kaldırmaz ve plaseyi sert şuta çevirmez", t => {
@@ -85,6 +85,54 @@ test("Geç ulaşan ilk dokunuşta güç, havadan pas ve ara pas eşikleri korunu
     ["thru", .8, false, "high"],
     ["shot", 200 / 900, false, undefined],
   ]);
+});
+
+test("Bir saniyeyi aşan dokunma kuyruğunda basma süresi vuruş türünü belirler", t => {
+  const { send, kicks } = timedControls(t);
+  for (const key of ["sbt", "ubt", "pb"]) {
+    // Basma 1037 ms gecikti. Oyun olayları 200 ms arayla aldı.
+    send(key, "pointerdown", 18624, 17587);
+    send(key, "pointerup", 18824, 18238);
+  }
+  assert.deepEqual(kicks, [
+    ["lob", 1, false, undefined, 2],
+    ["thru", .8, false, "high"],
+    ["shot", 651 / 900, false, undefined],
+  ]);
+});
+
+test("Odak kaybından önceki zaman damgası yeni vuruşa güç eklemez", t => {
+  const { g, send, kicks } = timedControls(t);
+  g.perf.pause = () => {};
+  g.el.joy = { style: {} };
+  g.snd = { syncMute() {} };
+  g.contactEvents = [];
+  send("sbt", "pointerdown", 2300, 2100);
+  g.onBlur();
+  send("sbt", "pointerup", 2350, 2310);
+  send("sbt", "pointerdown", 2400, 2000);
+  send("sbt", "pointerup", 2490, 2490);
+  assert.deepEqual(kicks, [["pass", 90 / 320, false, undefined, 2]]);
+});
+
+test("Kare gecikince aynı oyuncu ve topta kuyruktaki yeni pasın süresi korunur", t => {
+  const { g, send, kicks, setNow } = timedControls(t);
+  const net = onlineField();
+  Object.assign(g, { ctx: net.ctx, sent: [], snaps: [], cam: {}, stalled: false, lastStateAt: 3100,
+    rs: 5, snd: { syncMute() {} }, ball: { trail: [] }, contactEvents: [] });
+  g.me.ctl = 1;
+  g.perf.pause = () => {};
+  Object.assign(g.el, { joy: { style: {} }, link: net.el.link, retry: net.el.retry, linkText: {} });
+  g.el.wrap.classList.toggle = () => {};
+  send("pb", "pointerdown", 3150, 3140);
+  setNow(4687);
+  g.checkLink(4687);
+  assert.equal(g.charge, null);
+  g.ingest({ srv: 5500, rs: 5, ctl: 1, B: { id: 1, own: 0 } });
+  send("pb", "pointerup", 4700, 3250);
+  send("sbt", "pointerdown", 4724, 3316);
+  send("sbt", "pointerup", 4726, 3968);
+  assert.deepEqual(kicks, [["lob", 1, false, undefined, 2]]);
 });
 
 test("İptal, başka parmak ve geçersiz saatler fazladan vuruş üretmez", t => {

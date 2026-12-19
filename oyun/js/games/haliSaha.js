@@ -4345,6 +4345,7 @@ class Game {
 
   /* ---------- giriş ---------- */
   bindInput() {
+    this.inputSince = performance.now();
     const w = this.el.wrap, pb = this.el.pb, sb = this.el.sbt;
     this.el.take.addEventListener('click', () => this.takeControl());
     this.onRetry = e => this.retrySync(performance.now(), e.type === 'online');
@@ -4461,7 +4462,9 @@ class Game {
       if (e.key === ' ' || e.key === 'j' || e.key === 'J' || e.key === 'u' || e.key === 'U') this.primaryUp();
       else if (e.key === 'Shift' || e.key === 'k' || e.key === 'K' || e.key === 'e' || e.key === 'E') this.secondaryUp();
     };
-    this.onBlur = () => {
+    this.onBlur = (since) => {
+      // Odağın gerçekten kaybolması önceki tüm dokunma sürelerini geçersiz kılar.
+      this.inputSince = Number.isFinite(since) ? Math.max(this.inputSince, since) : performance.now();
       this.perf.pause();
       this.resetMotionClock = true;
       // Parmağın kalkması ile temas arasında odak kaybolursa vuruşu
@@ -4607,11 +4610,11 @@ class Game {
     if (I[3] >= 0.45 - (this.pKey === 'vo' ? band : 0)) return 'vo';
     return 'shot';
   }
-  // Basma ve bırakma farklı sürelerle kuyrukta kalabilir. Güç halkası ve
-  // vuruş kararı aynı saatten başlasın. Eski veya uyumsuz saatleri kullanma.
+  // Basma bir saniyeden uzun süre kuyrukta kalsa da bırakma ile aynı
+  // saati kullan. Son giriş sıfırlamasından önceki süreyi hesaba katma.
   pressTime(e, start = 0) {
     const now = performance.now(), t = e?.timeStamp;
-    return e?.isTrusted && e.pointerType === 'touch' && t > 0 && t >= start && t <= now && (start > 0 || now - t <= 1000)
+    return e?.isTrusted && e.pointerType === 'touch' && t > 0 && t >= (this.inputSince || 0) && t >= start && t <= now
       ? t : now;
   }
   primaryDown(e) {
@@ -5278,7 +5281,7 @@ class Game {
     this.el.wrap.classList.toggle('no-field', !!this.lost);
     if (blocked) {
       this.el.linkText.textContent = this.lost ? 'Saha görüntüsü yenileniyor…' : 'Bağlantı bekleniyor…';
-      this.onBlur();
+      this.onBlur(this.lost ? undefined : this.lastStateAt);
       this.me.wind = this.pred = null;
       this.me.vx = this.me.vz = 0;
     }
@@ -5324,6 +5327,11 @@ class Game {
   ingest(v) {
     const now = performance.now();
     const gap = this.stalled || (this.lastStateAt && now - this.lastStateAt >= LINK_TIMEOUT);
+    // Uzun bir kare hem paketleri hem de ilk dokunuşu bekletebilir. Basılı
+    // tuşları yine iptal et. Kontrol ve top aynı kaldıysa henüz işlenmemiş
+    // hareketlerin süresini son paketten itibaren ölçmeye izin ver.
+    const queuedSince = gap && !this.lost && this.me.ctl && v.ctl && this.rs === v.rs &&
+      v.B && this.seg?.id === v.B.id && this.seg.own === this.meI ? this.lastStateAt : undefined;
     this.setStalled(false);
     this.syncClock(v);
     this.lastStateAt = now;
@@ -5334,7 +5342,7 @@ class Game {
     if (gap || expired || (this.me.ctl && v.ctl === 0)) {
       this.takeAt = null;
       this.sentOnce = false; this.lastMove = null; this.tipShown = false;
-      this.onBlur();
+      this.onBlur(queuedSince);
       this.me.slide = this.me.wind = this.me.skill = this.pred = null;
       this.me.trip = this.me.noTouch = 0;
       this.me.kickAt = this.me.airAt = -1e9;
