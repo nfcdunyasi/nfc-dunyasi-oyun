@@ -10,6 +10,7 @@ const part = (a, b) => src.slice(src.indexOf(a), src.indexOf(b, src.indexOf(a)))
 const Game = Function("window", "clamp", "lerp", [
   part("// ==HS==", "// ==/HS=="),
   "const { HX, HZ } = HS;",
+  part("const LINK_TIMEOUT =", "class Game {"),
   part("class Game {", "function rotMul("),
   part("Object.assign(Game.prototype, {", "const ONE_M ="),
   "return Game;"
@@ -154,4 +155,91 @@ test("Top yakın çizgiye hızla gelirken radar üstünde kalır", () => {
       assert.ok(y < vh - height - 10, String(y));
     }
   }
+});
+
+function onlineField() {
+  const g = field();
+  Object.assign(g, {
+    ctx: { sendQuiet(action, payload) { g.sent.push({action,payload}); } },
+    sent: [], snaps: [], cam: {}, stalled: false, lastStateAt: 100, rs: 5, snd: {}, ball: {trail: []},
+    onBlur() { this.joy = null; this.charge = null; }
+  });
+  Object.assign(g.el, { link: {hidden: true}, wrap: {classList: {toggle(){}}} });
+  Object.assign(g.view, { srv: 4100, rs: 5, rv: 2 });
+  return g;
+}
+
+test("Kısa kesintide basılı şut ve hareket iptal olur, güncel konum ilk pakette alınır", () => {
+  const g = onlineField();
+  Object.assign(g.me, {ctl:1, vx:4, wind:{at:4100}});
+  g.joy = {x:1,y:0};
+  g.charge = {t0:100};
+  g.pred = {kind:"own"};
+  g.checkLink(1299);
+  assert.equal(g.stalled,false);
+  g.checkLink(1300);
+  assert.equal(g.el.link.hidden,false);
+  assert.equal(g.joy,null);
+  assert.equal(g.charge,null);
+  assert.equal(g.me.wind,null);
+  assert.equal(g.pred,null);
+  assert.equal(g.canAct(),false);
+  g.sendQ("k",{});
+  assert.deepEqual(g.sent.map(x=>x.action),["sync"]);
+  g.ingest({srv:5500,rs:5,ctl:1,P:[[6,-3,1,2,1,0]]});
+  assert.equal(g.stalled,false);
+  assert.equal(g.el.link.hidden,true);
+  assert.deepEqual([g.me.x,g.me.z,g.me.f,g.me.vx,g.me.vz],[6,-3,1,0,0]);
+  assert.equal(g.sentOnce,false);
+  assert.equal(g.snaps.length,1);
+});
+
+test("İletişim uzun süre yokken tekrar istekleri sınırlı, sonuç ve antrenman bitiminde kapalı", () => {
+  const g = onlineField();
+  for (let now=100;now<60000;now+=50) g.checkLink(now);
+  assert.deepEqual(g.sent.map(x=>x.action),["sync","sync","sync","sync"]);
+  for (const v of [{phase:"ready"},{phase:"final"},{phase:"play",drill:{result:"goal"}}]) {
+    const h = onlineField();
+    h.view = v;
+    h.checkLink(6000);
+    assert.equal(h.sent.length,0);
+    assert.equal(h.stalled,false);
+  }
+});
+
+test("Hareket ve vuruşlar aynı sunucu görüntüsünü bildirir, geç görüntü skoru geri almaz", () => {
+  const g = onlineField();
+  for(const action of ["p","k","v","tk","s","c"]) {
+    g.sendQ(action,{t:4150});
+    assert.deepEqual(g.sent.at(-1).payload,{t:4150,rs:5,rv:2,seen:4100});
+  }
+  const end = g.view = {phase:"final",srv:6000,sc:[2,1]};
+  g.update(null,{view:{phase:"play",srv:5990,sc:[1,1]}});
+  assert.equal(g.view,end);
+});
+
+test("Kamera sınırında kolu veya ayağı görünen futbolcu çizimde kalır", () => {
+  const g = field(), bone = new Float32Array(16), a = {W:[bone]};
+  let skipped = 0;
+  for (const asp of [320/568,390/844,1,568/320,844/390]) {
+    const fy = 1 / Math.tan((asp<1.2?0.95:0.56)/2), fx = fy / asp;
+    const m = new Float32Array(16);
+    m[0]=fx; m[5]=fy; m[11]=-1;
+    const padX=1.65*Math.hypot(fx,1),padY=1.65*Math.hypot(fy,1);
+    for(let i=0;i<240;i++){
+      const depth = 3+i/10;
+      for(const side of [-1,1]){
+        bone[12]=side*depth/fx; bone[13]=0; bone[14]=-depth;
+        const visible=()=>g.inFrame(a,m,padX,padY);
+        assert.ok(visible());
+        bone[12]+=side*1.6;
+        assert.ok(visible());
+        bone[12]+=side*4;
+        if(!visible())skipped++;
+        bone[12]=0; bone[13]=side*(depth/fy+1.6);
+        assert.ok(visible());
+      }
+    }
+  }
+  assert.equal(skipped,2400);
 });

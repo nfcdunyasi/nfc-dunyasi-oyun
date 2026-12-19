@@ -1630,6 +1630,11 @@ const STYLE_HS = `
 #ky.hs .hint{margin-top:8px;text-align:center;font-weight:700;opacity:.7}
 @media (max-aspect-ratio:1/1){#ky.hs .sb{top:calc(env(safe-area-inset-top,0px) + 58px)}#ky.hs canvas.radar{display:none!important}}
 @media (max-height:360px){#ky.hs .ab.p{width:90px;height:90px}#ky.hs .ab.s{width:68px;height:68px;right:98px}#ky.hs .ab.t{width:56px;height:56px;bottom:100px;right:8px}#ky.hs .ab.u{width:56px;height:56px;bottom:82px;right:84px}#ky.hs .btns{height:166px}#ky.hs canvas.radar{width:110px;height:70px}#ky.hs .gmsg .gl{font-size:70px}}
+#ky.hs .hs-link{position:absolute;z-index:22;top:calc(env(safe-area-inset-top,0px) + 54px);left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:9px;width:max-content;max-width:90%;padding:9px 14px;box-sizing:border-box;border-radius:14px;color:#fff;background:#091a2df2;border:1px solid #ffffff33;box-shadow:0 3px 12px #02142744;font-size:13px;font-weight:800;pointer-events:none}
+#ky.hs .hs-link::before{content:'';width:9px;height:9px;border-radius:50%;background:#ffcb62;box-shadow:0 0 0 4px #ffcb6224}
+#ky.hs .hs-link[hidden]{display:none}
+#ky.hs.stalled :is(.btns,.joyh,.feed,.drill){opacity:.38;pointer-events:none}
+@media(max-aspect-ratio:1/1){#ky.hs .hs-link{top:calc(env(safe-area-inset-top,0px) + 108px)}}
 #ky.hs .hs-foot .train{font:inherit;font-size:14px;font-weight:900;border:2px solid var(--ink);border-radius:13px;background:#dcf9ed;min-height:42px;padding:5px 12px;color:#075844}
 #ky.hs .hs-foot:has(.train) .kb{width:auto;flex:1}
 #ky.hs .drill{position:absolute;top:calc(8px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;max-width:760px;width:calc(100% - 28px - env(safe-area-inset-left) - env(safe-area-inset-right));gap:7px;align-items:center;border-radius:15px;box-sizing:border-box;padding:7px 9px;background:#091a2df2;color:#fff;z-index:19;text-align:left;box-shadow:0 3px 12px #02142744}
@@ -2952,6 +2957,7 @@ class Ath {
 }
 
 /* ============================ oyun ============================ */
+const LINK_TIMEOUT = 1200;
 const KICKS = { shot: 1, pass: 0.45, lob: 0.7, clear: 0.8, parry: 0, catch: 0 };
 class Game {
   constructor(ctx) {
@@ -2991,6 +2997,8 @@ class Game {
     this.frameAvg = 16;
     this.panelKey = '';
     this.sendT = 0;
+    this.stalled = false;
+    this.lastStateAt = 0;
     this.lastBeep = 99;
     this.snd = new HSnd();
     this.mats = { a: M.make(), b: M.make(), c: M.make(), V: M.make(), P: M.make(), VP: M.make() };
@@ -3066,6 +3074,7 @@ class Game {
         <button type="button" aria-label="Tekrarı geç">Geç ▸▸</button></div>
       <button type="button" class="skip-goal" aria-label="Gol sevincini ve tekrarı geç" hidden>Geç ▸▸</button>
       <div class="next-ko"></div>
+      <div class="hs-link" role="status" hidden>Bağlantı bekleniyor…</div>
       <div class="drill" hidden>
         <button data-train="exit">Maça dön</button>
         <div role="status" aria-live="polite"><strong></strong><span></span></div>
@@ -3095,7 +3104,7 @@ class Game {
     document.body.appendChild(w);
     const q = (s) => w.querySelector(s);
     this.el = {
-      drill: q('.drill'), edge: q('.edge'), settings: q('.hs-controls'), passRing: q('.s .pw'),
+      link: q('.hs-link'), drill: q('.drill'), edge: q('.edge'), settings: q('.hs-controls'), passRing: q('.s .pw'),
       wrap: w, cv: q('canvas'), focus: q('.ball-focus'), lbls: q('.lbls'), fx: q('.fx'), vig: q('.vig'), hud: q('.hud'), ex: q('.ex'), sb: q('.sb'), s0: q('.sc.s0'), s1: q('.sc.s1'), clk: q('.clk'),
       t0: q('.tn.t0'), t1: q('.tn.t1'), tip: q('.tip2'), radar: q('.radar'), ctlL: q('.ctlL'), joy: q('.joy'), knob: q('.joy i'), joyh: q('.joyh'), btns: q('.btns'),
       pb: q('.ab.p'), sbt: q('.ab.s'), tbt: q('.ab.t'), ubt: q('.ab.u'), gfx: q('.gfx'), pw: q('.ab.p .pw'), zn: q('.ab.p .zn'), ptag: q('.ptag'), gmsg: q('.gmsg'), intro: q('.intro'), lt2: q('.lt2'), msg: q('.headline'), replayName: q('.rpb b'), progress: q('.rpb i'), nextKO: q('.next-ko'), toastk: q('.event-text'), panel: q('.panel'),
@@ -3186,7 +3195,13 @@ class Game {
   }
   send(action, payload = {}) { try { this.ctx.send(action, payload); } catch { /* yok say */ } }
   sendQ(action, payload = {}) {
-    if (this.view?.drill) payload = { ...payload, drill: this.view.rs };
+    const v = this.view;
+    if (v?.phase === 'play' && action !== 'sync') {
+      if (this.stalled) return;
+      // Sunucu, bağlantı kuyruğunda kalan eski hamleyi maç ve kadro bilgisiyle ayırır.
+      if (v.srv != null && v.rs != null) payload = { ...payload, seen: v.srv, rs: v.rs, rv: v.rv };
+      if (v.drill) payload.drill = v.rs;
+    }
     try { if (this.ctx.sendQuiet) this.ctx.sendQuiet(action, payload); else this.ctx.send(action, payload); } catch { /* yok say */ }
   }
 
@@ -3240,7 +3255,7 @@ class Game {
     this.onDown = (e) => {
       if (e.target.closest('.panel.on, button, a, .em-pal, dialog')) return;
       if (this.rpOn) { this.skipReplay(); return; }
-      if (this.joy || !this.playing() || this.view.drill?.result || (this.view.sub !== 'live' && !this.setP())) return;
+      if (this.stalled || this.joy || !this.playing() || this.view.drill?.result || (this.view.sub !== 'live' && !this.setP())) return;
       const area = this.el.ctlL.getBoundingClientRect();
       const x = e.clientX - area.left, y = e.clientY - area.top;
       if ((this.lefty ? area.width - x : x) > area.width * 0.55) return;
@@ -3349,7 +3364,7 @@ class Game {
   setP() { const v = this.view; return !!v && (v.sub === 'ko' || v.sub === 'fk' || v.sub === 'pen'); }
   canAct() {
     const v = this.view;
-    if (!this.playing() || v.drill?.result || (v.sub !== 'live' && !this.setP())) return false;
+    if (this.stalled || !this.playing() || v.drill?.result || (v.sub !== 'live' && !this.setP())) return false;
     const now = this.srvNow();
     return !(this.me.trip > now) && !this.me.slide;
   }
@@ -3924,6 +3939,8 @@ class Game {
     if (root && root.dataset.hs !== '1') { root.dataset.hs = '1'; root.innerHTML = '<p class="py-16 text-center">⚽</p>'; }
     let v = ctx.view;
     const prev = this.view;
+    // Geç gelen bir görüntü skoru ve top yolunu geriye sarmasın.
+    if (v?.srv < prev?.srv && (v.phase === 'play' || prev?.phase === 'play')) return;
     // Kadrosuz paket yalnızca aynı maçın doğrulanmış kadrosuyla işlenir.
     if (v?.phase === 'play' && !v.T && v.rv != null) {
       if (!prev?.T || prev.rv !== v.rv || prev.startAt !== v.startAt) return;
@@ -3937,7 +3954,10 @@ class Game {
     if (prev && prev.phase !== 'play' && v.phase === 'play') this.evSeen = 0;
     this.surface = v.surface || 0;
     if (v.drill || prev?.drill) this.syncDrill(v, prev);
-    if (v.phase === 'play') this.ingest(v);
+    // Oda bilgisi güncellenirken son oyun paketi tekrar çizilebilir.
+    // Bu çizim tek başına bağlantının geri geldiğini göstermez.
+    if (v.phase === 'play' && this.lastPacket !== ctx.view) this.ingest(v);
+    this.lastPacket = ctx.view;
     if (!prev || prev.phase !== v.phase) this.onPhase(prev, v);
     const intro = v.phase === 'play' && v.sub === 'intro';
     const goal = v.phase === 'play' && v.sub === 'goal';
@@ -4046,15 +4066,56 @@ class Game {
     }
     this.rtt = rtt;
   }
+  setStalled(value) {
+    if (this.stalled === value) return;
+    this.stalled = value;
+    this.el.link.hidden = !value;
+    this.el.wrap.classList.toggle('stalled', value);
+    this.syncTries = 0;
+    this.syncNext = 0;
+    if (value) {
+      this.onBlur();
+      this.me.wind = this.pred = null;
+      this.me.vx = this.me.vz = 0;
+    }
+  }
+  checkLink(now) {
+    const v = this.view;
+    if (v?.phase !== 'play' || v.drill?.result || now - this.lastStateAt < LINK_TIMEOUT) return;
+    this.setStalled(true);
+    // Sonuçta sunucu döngüsü durur. Son paket kaçtıysa durumu yeniden iste.
+    if (now >= this.syncNext && this.syncTries < 4) {
+      this.syncNext = now + 1200 * (2 ** this.syncTries++);
+      this.sendQ('sync');
+    }
+  }
   ingest(v) {
+    const now = performance.now();
+    const gap = this.stalled || (this.lastStateAt && now - this.lastStateAt >= LINK_TIMEOUT);
+    this.setStalled(false);
     this.syncClock(v);
-    this.lastStateAt = performance.now();
+    this.lastStateAt = now;
     // Bağlantı kesildiğinde yapay zekâ hareket etmiş olabilir. Eski konumu geri gönderme.
-    if (this.me.ctl && v.ctl === 0) {
+    if (gap || (this.me.ctl && v.ctl === 0)) {
       this.sentOnce = false; this.lastMove = null; this.tipShown = false;
       this.onBlur();
       this.me.slide = this.me.wind = this.me.skill = this.pred = null;
+      this.me.trip = this.me.noTouch = 0;
+      this.me.kickAt = this.me.airAt = -1e9;
+      const p = v.P?.[this.meI];
+      if (p) Object.assign(this.me, { x: p[0], z: p[1], f: p[2], vx: 0, vz: 0 });
       this.snaps.length = 0;
+      this.sendT = 0;
+      if (gap) {
+        this.endReplay();
+        this.ballT = this.leadIn = this.actSeg = this.drib = null;
+        this.ball.key = '';
+        this.ball.ox = this.ball.oy = this.ball.oz = 0;
+        this.ball.trail.length = 0;
+        this.evSeen = -1;
+        this.cam.init = false;
+        for (const e of this.ents) { e.rx = undefined; e.dive = e.savePlan = null; }
+      }
     }
     if (v.P) {
       this.snaps.push({ t: v.srv || this.srvNow(), P: v.P, sl: v.sl });
@@ -4284,6 +4345,10 @@ class Game {
   onPhase(prev, v) {
     // bekleme ve sonuç ekranında hafif müzik; maç sırasında yalnız saha sesi (düdük, top, seyirci)
     try { this.snd.music(v.phase === 'ready' || v.phase === 'final' ? 'idle' : null); } catch { /* yok say */ }
+    if (v.phase !== 'play') {
+      this.setStalled(false);
+      this.lastStateAt = 0;
+    }
     if (v.phase === 'ready') {
       this.sendQ('physics', { version: 3 });
       if (v.opt?.target != null && (v.T?.[v.me]?.[7] || 0) !== this.look) this.sendQ('look', { code: this.look });
@@ -4528,7 +4593,7 @@ class Game {
     const m = this.me;
     const [ix, iz] = this.inputVec();
     const active = m.ctl || this.sentOnce || Math.hypot(ix, iz) > 0.05 || this.press || this.mark || m.wind || m.slide || this.passHold || this.charge;
-    if (!active || performance.now() - this.lastStateAt > 1200) return;
+    if (!active || this.stalled || performance.now() - this.lastStateAt >= LINK_TIMEOUT) return;
     this.sendT += dt;
     if (this.sendT < 0.066) return;
     const r2 = (x) => Math.round(x * 100) / 100;
@@ -5213,11 +5278,17 @@ Object.assign(Game.prototype, {
     a.solve(dt);
   },
   entMesh(e) {
-    if (e.mm) return e.mm;
+    const lowQ = this.eco || this.q?.lv >= 4;
+    // İlk çizimden sonra kalite düşerse eski ayrıntılı modelleri tek karede yenileme.
+    if (e.mm) {
+      if (e.lowQ === lowQ || this.time < this.nextMeshAt) return e.mm;
+      this.freeEnt(e);
+      this.nextMeshAt = this.time + 0.15;
+    }
+    e.lowQ = lowQ;
     const kit0 = e.kp ? KEEPER[e.team] : TEAM[e.team];
     const st = masa().styleOf(e.c);
     const kit = Object.assign({}, kit0, { shortT: kit0.trim, sockT: kit0.trim });
-    const lowQ = !!(this.q && this.q.lv >= 4);
     const geo = athGeo({ skin: st.skin, hairS: st.hairS, hairC: st.hairC, kit, keeper: e.kp, glove: kit0.glove, boot: bootsOf(e.look, e.c, e.num), q: lowQ ? 0.7 : 1 });
     const cv = athCanvas({ kit, pattern: e.look >> 3, keeper: e.kp, team: e.team, num: e.num, name: String(e.n || '').replace(/\s*[\u{1F916}\u{1F9E4}]\s*$/u, ''), sponsor: (this.brand && this.brand.name) || 'NFC DÜNYASI', skin: st.skin, hairC: st.hairC, hairS: st.hairS, seed: e.c * 13 + e.num, hi: !lowQ });
     e.mm = this.athR.make(geo, cv);
@@ -5740,6 +5811,14 @@ Object.assign(Game.prototype, {
     m[12] = B.x; m[13] = Math.max(s, B.y); m[14] = B.z; m[15] = 1;
     return m;
   },
+  // Kalça merkezli küre, sıçrama ve kaleci uzanışında da tüm iskeleti kapsar.
+  // Yalnız renk geçişini ele. Dışarıdaki oyuncunun gölgesi sahaya düşebilir.
+  inFrame(a, m, padX, padY) {
+    const p = a.W[0], x = p[12], y = p[13], z = p[14];
+    const w = m[3] * x + m[7] * y + m[11] * z + m[15];
+    return Math.abs(m[0] * x + m[4] * y + m[8] * z + m[12]) <= w + padX &&
+      Math.abs(m[1] * x + m[5] * y + m[9] * z + m[13]) <= w + padY;
+  },
   // gölge geçişi ve ana çizimde ortak: karakterler + top + kaleler
   casters(D) {
     D(this.snowy() ? this.ballMS : this.ballM, this.ballMat(this.mats.c));
@@ -5825,9 +5904,16 @@ Object.assign(Game.prototype, {
       const R = this.athR, sc = tod.sunC, sd = tod.sunD;
       const fl = [[-sd[0], sd[1], sd[2]], [sd[0], sd[1], -sd[2]], [-sd[0], sd[1], -sd[2]]].map(norm3c);
       R.begin(F, tod, { l: fl, lc: [sc[0] * 0.3, sc[1] * 0.3, sc[2] * 0.3], rim: [0.55, 0.62, 0.78, 0.26], fogR: [fogA, fogB], sunC: [sc[0] * 0.82, sc[1] * 0.82, sc[2] * 0.82] });
-      this.ents.forEach((e) => { if (e.av && e.rx !== undefined) R.draw(this.entMesh(e), e.av); });
-      if (this.ref && v.phase === 'play') R.draw(this.ref.mm, this.ref.a);
-      if (this.fans && !this.eco && (this.q?.lv ?? 0) < 3) for (const f of this.fans) if ((both || f.s !== (c.side || 1)) && !f.a.fresh) R.draw(f.mm, f.a);
+      const padX = 1.65 * Math.hypot(1, mt.P[0]), padY = 1.65 * Math.hypot(1, mt.P[5]);
+      for (const e of this.ents) {
+        if (e.av && e.rx !== undefined && this.inFrame(e.av, mt.VP, padX, padY)) R.draw(this.entMesh(e), e.av);
+      }
+      if (this.ref && v.phase === 'play' && this.inFrame(this.ref.a, mt.VP, padX, padY)) R.draw(this.ref.mm, this.ref.a);
+      if (this.fans && !this.eco && (this.q?.lv ?? 0) < 3) {
+        for (const f of this.fans) {
+          if ((both || f.s !== (c.side || 1)) && !f.a.fresh && this.inFrame(f.a, mt.VP, padX, padY)) R.draw(f.mm, f.a);
+        }
+      }
       R.end();
     }
     if (W.crowd.length && this.tex.crowd) {
@@ -6401,6 +6487,8 @@ Object.assign(Game.prototype, {
     try {
       this.vw = this.el.wrap.clientWidth;
       this.vh = this.el.wrap.clientHeight;
+      this.checkLink(performance.now());
+      if (this.stalled) return;
       this.stepPred();
       this.stepMe(dt);
       this.stepContact(dt);
@@ -6415,12 +6503,20 @@ Object.assign(Game.prototype, {
       this.recFrame();
       const rpOn = this.stepReplay();
       if (rpOn !== this.rpOn) { this.rpOn = rpOn; this.el.wrap.classList.toggle('rpl', rpOn); }
-      if (!window.__hsNoDraw) this.draw();
+      // Lobi ve sonuç panelinin ardındaki sahne için tam maç hızında çizim gerekmez.
+      if (!window.__hsNoDraw && (this.view?.phase === 'play' || !this.lastDraw || now - this.lastDraw >= 100 ||
+          this.drawWidth !== this.vw || this.drawHeight !== this.vh)) {
+        this.draw();
+        this.lastDraw = now; this.drawWidth = this.vw; this.drawHeight = this.vh;
+      }
       if (rpOn) this.restoreLive();
       this.labels();
       this.hud(dt);
       this.emo.frame((pid) => this.emoAnchor(pid), (pid) => this.emoName(pid));
-      autoRes(this, raw);
+      // Uzun bir duraklama sekme değişimi olabilir. Sürekli 250 ms'yi aşan
+      // çizimler ise kalite ayarından tümüyle kaçmasın.
+      this.slowFrames = !document.hidden && raw > 0.25 && raw < 1.5 ? (this.slowFrames || 0) + 1 : 0;
+      autoRes(this, this.slowFrames >= 3 ? 0.24 : raw);
     } catch (e) {
       if (!this.errLogged) { this.errLogged = true; console.error('[halisaha]', e); }
     }
