@@ -13,7 +13,7 @@ function part(a, b, text = src) {
 }
 
 // Gerçek tribün ve çit modellerini üret. Yalnız WebGL yükleme ve çizim çağrılarını taklit et.
-const { HS, MB, M, envModel, standModel, fenceModel, staticMesh, drawStatic, drawEnvironment } =
+const { HS, MB, M, turfGrid, envModel, standModel, fenceModel, staticMesh, drawStatic, drawEnvironment } =
   Function("clamp", "upload", "drawMesh", "detailOn", [
     part("const M = {", "/* ============================ WebGL", engine),
     part("const hexRGB =", "\n", engine), part("const C = (h,", "\n", engine),
@@ -23,7 +23,7 @@ const { HS, MB, M, envModel, standModel, fenceModel, staticMesh, drawStatic, dra
     part("const KY_R =", "\n"),
     part("const { HX, HZ, GW, GH, GD,", "// tribün seyircileri:"),
     "const ONE = [], ONE_M = [];",
-    "return { HS, MB, M, envModel, standModel, fenceModel, staticMesh, drawStatic, drawEnvironment };"
+    "return { HS, MB, M, turfGrid, envModel, standModel, fenceModel, staticMesh, drawStatic, drawEnvironment };"
   ].join("\n"))((v, a, b) => Math.min(b, Math.max(a, v)),
     (_, d, kind) => ({ b: d, n: d.length / 10, kind }),
     (calls, r) => calls.push([r.o, r.n]),
@@ -107,5 +107,33 @@ test("Kale ve tribün açılarında yalnızca tümüyle kadraj dışındaki üç
       }
     }
     assert.ok(culled > 0 && shown > 0);
+  }
+});
+
+test("Çim karelerinde üçgen yönü ve şerit sınırı korunur, kale içleri kapanır", () => {
+  for (const seed of [7, 103]) {
+    const { mb, ix } = turfGrid(seed), d = mb.d;
+    assert.equal(d.length / 10, 10 * 5 * 26 + 8);
+    assert.ok(d.every(Number.isFinite));
+    assert.ok(ix instanceof Uint16Array);
+    assert.equal(ix.length, 1002 * 6);
+    assert.equal(new Set(ix).size, d.length / 10);
+    const at = (k, a) => d[ix[k] * 10 + a];
+    for (let i = 0; i < ix.length; i += 3) {
+      const dx = k => at(i + k, 0) - at(i, 0);
+      const dz = k => at(i + k, 2) - at(i, 2);
+      assert.ok(dz(1) * dx(2) - dx(1) * dz(2) > 0);
+      if (i < 6000) {
+        const stripe = Math.floor(i / 600);
+        for (let j = i; j < i + 3; j++) assert.equal(Math.floor(ix[j] / 130), stripe);
+      } else {
+        assert.ok(Math.abs(at(i, 0)) >= HS.HX);
+        assert.equal(Math.abs(at(i, 2)), HS.GW / 2 + 0.05);
+      }
+    }
+    // Aynı konumdaki iki şeridin farklı çim rengi ortak bir köşede erimemeli.
+    const r = 10 * (12 * 5 + 4), l = 10 * (12 * 5 + 130);
+    assert.deepEqual(d.slice(r, r + 6), d.slice(l, l + 6));
+    assert.notDeepEqual(d.slice(r + 6, r + 9), d.slice(l + 6, l + 9));
   }
 });

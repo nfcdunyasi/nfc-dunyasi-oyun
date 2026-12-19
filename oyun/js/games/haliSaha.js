@@ -537,7 +537,7 @@ function rimPath(inset = 0, step = 0.5) {
 }
 const inMouth = (x, z, tol = 0.05) => Math.abs(Math.abs(x) - HX) < tol && Math.abs(z) < GW / 2 + PR * 0.5;
 
-function turfModel(mb, seed) {
+function turfGrid(seed) {
   const C0 = hexRGB('#227c48'), C1 = hexRGB('#1a683e'), W = hexRGB('#638648'), D = hexRGB('#0b352d');
   const wear = (x, z) => {
     // kale önleri ve orta nokta biraz aşınmış (açık), kenarlar koyu
@@ -566,23 +566,60 @@ function turfModel(mb, seed) {
     }
     return [x, z];
   };
-  const up = [0, 1, 0];
-  const SW = 4;   // şerit genişliği
+  // Şerit içinde komşu karelerin ışığı ve rengi aynı köşeyi paylaşır.
+  // İki şerit arasındaki keskin renk geçişi için sınır köşelerini ayrı tut.
+  const mb = new MB(), ix = [], up = [0, 1, 0], SW = 4;
+  const quad = (a, b, c, d) => ix.push(a, b, c, a, c, d);
   for (let s = 0; s < (2 * HX) / SW; s++) {
     const x0 = -HX + s * SW, base = s % 2 ? C1 : C0;
-    for (let i = 0; i < SW; i++) {
-      for (let j = 0; j < 2 * HZ; j++) {
-        const xa = x0 + i, xb = xa + 1, za = -HZ + j, zb = za + 1;
-        const p = [fitP(xa, za), fitP(xb, za), fitP(xb, zb), fitP(xa, zb)];
-        mb.quadN([p[0][0], 0, p[0][1]], [p[3][0], 0, p[3][1]], [p[2][0], 0, p[2][1]], [p[1][0], 0, p[1][1]], up, up, up, up, col(p[0][0], p[0][1], base), col(p[3][0], p[3][1], base), col(p[2][0], p[2][1], base), col(p[1][0], p[1][1], base));
+    for (let j = 0; j <= 2 * HZ; j++) {
+      for (let i = 0; i <= SW; i++) {
+        const [x, z] = fitP(x0 + i, -HZ + j);
+        const k = mb.d.length / 10;
+        mb.vtx([x, 0, z], up, col(x, z, base));
+        if (i && j) quad(k - SW - 2, k - 1, k, k - SW - 1);
       }
     }
   }
-  // kalelerin içi
   for (const s of [-1, 1]) {
-    const x0 = s * HX, x1 = s * (HX + GD + 0.05);
-    mb.quadN([Math.min(x0, x1), 0, -GW / 2 - 0.05], [Math.min(x0, x1), 0, GW / 2 + 0.05], [Math.max(x0, x1), 0, GW / 2 + 0.05], [Math.max(x0, x1), 0, -GW / 2 - 0.05], up, up, up, up, rgba(D, -0.1));
+    const k = mb.d.length / 10, z = GW / 2 + 0.05;
+    for (const x of [s * HX, s * (HX + GD + 0.05)]) {
+      mb.vtx([x, 0, -z], up, rgba(D, -0.1));
+      mb.vtx([x, 0, z], up, rgba(D, -0.1));
+    }
+    if (s > 0) quad(k, k + 1, k + 3, k + 2);
+    else quad(k + 2, k + 3, k + 1, k);
   }
+  return { mb, ix: new Uint16Array(ix) };
+}
+
+function buildTurf(X, seed) {
+  const { mb, ix } = turfGrid(seed), gl = X.gl;
+  const mesh = mb.build(X);
+  mesh.ib = gl.createBuffer();
+  mesh.count = ix.length;
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ib);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, ix, gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
+  return mesh;
+}
+
+function drawTurf(X, mesh) {
+  const gl = X.gl;
+  gl.bindBuffer(gl.ARRAY_BUFFER, mesh.b);
+  // MB lit düzeni: konum, normal, renk. Hem özel çim hem yedek ışık programı.
+  for (let i = 0; i < 3; i++) {
+    gl.enableVertexAttribArray(i);
+    gl.vertexAttribPointer(i, i === 2 ? 4 : 3, gl.FLOAT, false, 40, i * 12);
+  }
+  X.lastBuf = mesh.b;
+  const u = X.cur.u;
+  gl.uniformMatrix4fv(u.uM, false, ONE_M);
+  if (u.uTint) gl.uniform3fv(u.uTint, ONE3);
+  if (u.uGlow) gl.uniform1f(u.uGlow, 1);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ib);
+  gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
 }
 // saha çizgileri (beyaz şerit): futsal tarzı ceza yayı, orta yuvarlak, noktalar
 function linesModel(mb) {
@@ -1853,7 +1890,7 @@ const STYLE_HS = `
  #ky.hs .hsr .grid{grid-template-columns:minmax(0,1fr)}
  #ky.hs .hs-foot .kb{font-size:13px}
  #ky.hs .hs-foot .cd{font-size:12px;gap:4px}
- #ky.hs .joyh{left:14px;width:84px;height:84px}
+ #ky.hs .joyh{left:14px;width:clamp(58px,calc(100% - 38px - 191px * var(--pad,1)),84px);height:auto;aspect-ratio:1}
  #ky.hs.lefty .joyh{right:14px;left:auto}
 }
 `;
@@ -2043,11 +2080,12 @@ function frontZ(G, S) {
   };
 }
 // o: { skin, hairS, hairC, kit: { hex, trim, short, shortT, sock, sockT }, keeper, glove, boot: [ana, şerit], q, casual }
-function athGeo(o, far = false) {
+function athGeo(o, far = false, distant = false) {
   const mb = new SkinMB();
-  const q = o.q || 1, ST = far ? 12 : q >= 1 ? 32 : 24, SL = far ? 8 : q >= 1 ? 16 : 12;
+  const q = o.q || 1, ST = distant ? 8 : far ? 12 : q >= 1 ? 32 : 24, SL = far ? 8 : q >= 1 ? 16 : 12;
+  const limbSides = distant ? 6 : SL;
   // Uzakta yalnız silueti, eklem ağırlıklarını ve renk sınırlarını belirleyen halkalar.
-  // Gövdenin UV dikişi, kramponun tabanı ve eldivenin ucu iki modelde de aynı yerde.
+  // Gövdenin UV dikişi, kramponun tabanı ve eldivenin ucu her ölçekte aynı yerde.
   const profile = (rings, indices) => far ? indices.map(i => rings[i]) : rings;
   const K = C(o.skin, -2.06), K2 = rgba(mixh(o.skin, '#5a3020', 0.14), -2.03), KW = [1, 1, 1, -2.06], KTIP = rgba(mixh(o.skin, '#d0605a', 0.08), -2.1);
   const kit = o.kit, keeper = !!o.keeper;
@@ -2064,7 +2102,7 @@ function athGeo(o, far = false) {
     [1.415, 0.19, 0.11, 0.1, 0.86, -0.004], [1.45, 0.176, 0.096, 0.09, 0.9, -0.008], [1.478, 0.143, 0.08, 0.079, 0.95, -0.012], [1.5, 0.099, 0.07, 0.07, 1, -0.015],
     [1.515, 0.075, 0.064, 0.069, 1, -0.016], [1.526, 0.069, 0.061, 0.068, 1, -0.016]].map(([y, ax, af, ab, e, cz]) => ({ y, cx: 0, cz, ax, af, ab, e }));
   const yT = 1.526, yB = 0.93;
-  const tl = loftY(profile(TOR, [0, 2, 4, 6, 8, 10, 12, 13]), ST, (i, k, p, r) => ({ c: WT, uv: UVW, b: r.y < 1.07 ? [BN.pel, BN.spi, sst(0.95, 1.09, r.y)] : [BN.spi, BN.che, sst(1.1, 1.34, r.y)] }));
+  const tl = loftY(profile(TOR, distant ? [0, 2, 4, 6, 9, 13] : [0, 2, 4, 6, 8, 10, 12, 13]), ST, (i, k, p, r) => ({ c: WT, uv: UVW, b: r.y < 1.07 ? [BN.pel, BN.spi, sst(0.95, 1.09, r.y)] : [BN.spi, BN.che, sst(1.1, 1.34, r.y)] }));
   tl.G.forEach((row, i) => { const us = arcU(row.map((qq) => qq.p), ST); row.forEach((qq, k) => { qq.uv = [us[k], ((yT - qq.p[1]) / (yT - yB)) * 0.5]; }); });
   mb.grid(tl.G, tl.cen);
   // şort gövdesi (kalça)
@@ -2081,8 +2119,8 @@ function athGeo(o, far = false) {
   const LC = o.casual ? { S: SH, Q: SH, K: SH, T: SH, O: SH } : { S: SH, Q: SHT, K, T: SOT, O: SO };
   for (let j = 0; j < 2; j++) {
     const s = j ? 1 : -1;
-    const rings = profile(LEG, [0, 2, 4, 5, 6, 8, 10, 12, 14, 15, 16, 17, 18, 20, 22, 24]).map(([y, r, ff, fb, dz, cc]) => ({ y, cx: s * (y > 0.72 ? 0.092 + 0.012 * sst(0.99, 0.74, y) : 0.095), cz: dz, ax: r, af: r * ff, ab: r * fb, e: 1, cc }));
-    const lg = loftY(rings, SL, (i, k, p, r) => {
+    const rings = profile(LEG, distant ? [0, 2, 4, 6, 8, 10, 12, 14, 16, 17, 19, 22, 24] : [0, 2, 4, 5, 6, 8, 10, 12, 14, 15, 16, 17, 18, 20, 22, 24]).map(([y, r, ff, fb, dz, cc]) => ({ y, cx: s * (y > 0.72 ? 0.092 + 0.012 * sst(0.99, 0.74, y) : 0.095), cz: dz, ax: r, af: r * ff, ab: r * fb, e: 1, cc }));
+    const lg = loftY(rings, limbSides, (i, k, p, r) => {
       const y = r.y;
       const b = y > 0.86 ? [BN.pel, BN.th[j], sst(0.995, 0.84, y)] : y > 0.6 ? b1(BN.th[j]) : y >= 0.46 ? [BN.th[j], BN.sh[j], sst(0.6, 0.47, y)] : y > 0.11 ? b1(BN.sh[j]) : [BN.sh[j], BN.ft[j], sst(0.11, 0.05, y)];
       return { c: LC[r.cc], uv: UVW, b };
@@ -2108,12 +2146,12 @@ function athGeo(o, far = false) {
   const AC = { J, R: JT, K };
   for (let j = 0; j < 2; j++) {
     const s = j ? 1 : -1;
-    const rings = profile(ARM, [0, 2, 4, 6, 7, 8, 10, 12, 13, 14, 17, 18]).map(([y, r, dx, cc]) => {
+    const rings = profile(ARM, distant ? [0, 3, 4, 6, 8, 10, 12, 13, 14, 17, 18] : [0, 2, 4, 6, 7, 8, 10, 12, 13, 14, 17, 18]).map(([y, r, dx, cc]) => {
       let col = cc, rr = r;
       if (keeper && y < 1.3) { col = y < 0.945 && y > 0.925 ? 'R' : 'J'; rr = r + 0.006; }
       return { y, cx: s * (0.185 + dx), cz: -0.015 + (y < 1.25 ? 0.003 : 0), ax: rr * 0.93, af: rr, ab: rr * 1.02, e: 1, cc: col };
     });
-    const ar = loftY(rings, SL, (i, k, p, r) => {
+    const ar = loftY(rings, limbSides, (i, k, p, r) => {
       const y = r.y;
       const b = y > 1.4 ? [BN.che, BN.ua[j], sst(1.49, 1.4, y)] : y > 1.215 ? b1(BN.ua[j]) : y >= 1.1 ? [BN.ua[j], BN.fa[j], sst(1.215, 1.1, y)] : y > 0.94 ? b1(BN.fa[j]) : [BN.fa[j], BN.hd[j], sst(0.94, 0.89, y)];
       return { c: AC[r.cc], uv: UVW, b };
@@ -2132,11 +2170,11 @@ function athGeo(o, far = false) {
   // boyun: biraz kalın, arkası enseye doğru dolgun
   const NECK = [[1.455, 0.063, -0.021], [1.49, 0.061, -0.02], [1.53, 0.0585, -0.017], [1.57, 0.057, -0.013], [1.605, 0.056, -0.009], [1.632, 0.052, -0.005]]
     .map(([y, r, cz]) => ({ y, cx: 0, cz, ax: r, af: r * 0.9, ab: r * 1.07, e: 1 }));
-  const nk = loftY(profile(NECK, [0, 2, 5]), SL, (i, k, p, r) => ({ c: K, uv: UVW, b: [BN.che, BN.head, sst(1.49, 1.6, r.y)] }));
+  const nk = loftY(profile(NECK, [0, 2, 5]), limbSides, (i, k, p, r) => ({ c: K, uv: UVW, b: [BN.che, BN.head, sst(1.49, 1.6, r.y)] }));
   mb.grid(nk.G, nk.cen);
   // baş: profil tablosu sık halkalara yeniden örneklenir, yüz hatları yer değiştirmeyle yontulur (çene, elmacık, kaş, dudak)
-  const HST = far ? 12 : q >= 1 ? 48 : 32;
-  const HR = headRings(far ? 9 : q >= 1 ? 30 : 17);
+  const HST = distant ? 8 : far ? 12 : q >= 1 ? 48 : 32;
+  const HR = headRings(distant ? 7 : far ? 9 : q >= 1 ? 30 : 17);
   const hd = loftY(HR, HST, () => ({ c: K, uv: UVW, b: b1(BN.head) }));
   sculptHead(hd.G, hd.cen, HST);
   const HN = gridN(hd.G, hd.cen);
@@ -2422,16 +2460,18 @@ class AthR {
   }
   make(model, cv) {
     // Forma dokusu ve iskelet ortak. Her ayrıntı düzeyini ilk ihtiyaçta bir kez yükle.
-    return { model, tex: cv ? makeTexture(this.X, cv) : null, near: null, far: null, small: false };
+    return { model, tex: cv ? makeTexture(this.X, cv) : null, near: null, far: null, distant: null, small: false, tiny: false };
   }
   mesh(actor, a) {
     const p = a.W[0], m = this.vp;
     const depth = m[3] * p[12] + m[7] * p[13] + m[11] * p[14] + m[15];
     // Yaklaşırken 96, uzaklaşırken 78 çizim pikseli. Sınırda ileri geri geçme.
     actor.small = depth <= 0 || this.playerPixels < depth * (actor.small ? 96 : 78);
-    const key = actor.small ? 'far' : 'near';
+    // Geniş açıda 44 pikselin altındaki oyuncular. Eşik çevresinde model değişimini sınırla.
+    actor.tiny = actor.small && actor.model.q < 1 && this.X.shdOff && depth > 0 && this.playerPixels < depth * (actor.tiny ? 54 : 44);
+    const key = actor.tiny ? 'distant' : actor.small ? 'far' : 'near';
     if (actor[key]) return actor[key];
-    const geo = athGeo(actor.model, actor.small);
+    const geo = athGeo(actor.model, actor.small, actor.tiny);
     const gl = this.X.gl;
     const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(geo.v), gl.STATIC_DRAW);
     const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(geo.ix), gl.STATIC_DRAW);
@@ -2443,7 +2483,7 @@ class AthR {
     if (!m) return;
     const gl = this.X.gl;
     if (gl.isContextLost()) return;
-    for (const mesh of [m.near, m.far]) {
+    for (const mesh of [m.near, m.far, m.distant]) {
       if (mesh) { gl.deleteBuffer(mesh.vb); gl.deleteBuffer(mesh.ib); }
     }
     if (m.tex) gl.deleteTexture(m.tex);
@@ -5540,7 +5580,7 @@ Object.assign(Game.prototype, {
     this.freeWorld();
     const glow = [];
     const W = { seed };
-    W.turf = mk((mb) => turfModel(mb, seed));
+    W.turf = buildTurf(X, seed);
     W.lines = mk(linesModel);
     W.boardsT = null;
     { const a = new MB(), t = new MB('tex'); boardsModel(a, t); W.boardsL = a.build(X); W.boardsT = t.build(X); }
@@ -5661,6 +5701,7 @@ Object.assign(Game.prototype, {
     const W = this.W;
     if (!W || !this.X || this.X.gl.isContextLost()) { this.W = null; return; }
     const X = this.X;
+    X.gl.deleteBuffer(W.turf.ib);
     [W.turf, W.lines, W.boardsL, W.boardsT, ...W.fence.map((f) => f.L), ...W.fence.map((f) => f.N), ...W.goalF, ...W.goalN, W.masts, W.env, W.sign, W.cones, W.ring, W.disk, W.chev, W.arrow, W.card, ...(W.stand || []).map((st) => st.m)].forEach((m) => freeMesh(X, m));
     (W.crowd || []).forEach((cw) => X.gl.deleteBuffer(cw.b));
     this.W = null;
@@ -6148,7 +6189,9 @@ Object.assign(Game.prototype, {
     if (!c.init) { c.tx = tx; c.tz = tz; c.d = want; c.init = true; }
     const k = 1 - Math.exp(-dt * (4 + wide * 1.5));
     c.tx += (tx - c.tx) * k; c.tz += (tz - c.tz) * k;
-    let minimum = 0, radarMin = 0;
+    let minimum = 0, hudMin = 0;
+    // Gol ve penaltı kamerasına geçişte kaymayı da açıyla birlikte söndür.
+    if (asp > 1 || !pl || debug) c.shiftY = 0;
     if (pl && !debug && v0.sub !== 'goal' && v0.sub !== 'pen') {
       // Kamera uzayında bir noktanın yatay ve düşey sınırlar için gerektirdiği mesafe.
       const tan = Math.tan(c.fov / 2);
@@ -6160,18 +6203,34 @@ Object.assign(Game.prototype, {
         c.radarDepth = this.vh - radar.offsetTop;
       }
       const reserved = c.radarDepth || (this.vh <= 360 || this.vw <= 720 ? 65 : 80);
-      const bottom = narrow ? 0.62 : clamp(1 - 2 * (reserved + 8) / this.vh, 0.38, 0.62);
+      let upper = 0.69, bottom = narrow ? 0.62 : clamp(1 - 2 * (reserved + 8) / this.vh, 0.38, 0.62);
+      // Dikey ekranda oyun alanının merkezi, skor ile dokunmatik tuşlar arasındadır.
+      // CSS güvenli alanlarını yalnız boyut değiştiğinde oku. Solak düzende de yükseklik aynı.
+      if (asp <= 1) {
+        if (c.safeW !== this.vw || c.safeH !== this.vh) {
+          c.safeW = this.vw; c.safeH = this.vh;
+          c.padBase = this.el?.btns ? parseFloat(getComputedStyle(this.el.btns).bottom) || 16 : 16;
+          c.scoreTop = this.el?.sb ? parseFloat(getComputedStyle(this.el.sb).top) || 58 : 58;
+        }
+        const padHeight = (drill ? 102 : this.vh <= 360 ? 156 : 178) * (this.padScale || 1);
+        const foot = c.padBase + Math.max(padHeight, 128) + 12;
+        const head = c.scoreTop + 70;
+        c.shiftY = clamp((foot - head) / this.vh, 0, 0.28);
+        upper = clamp(1 - 2 * head / this.vh - c.shiftY, 0.28, upper);
+        bottom = clamp(1 - 2 * foot / this.vh + c.shiftY, 0.28, 0.72);
+      }
       const fit = (x, y, z) => {
         const u = s * (x - c.tx), v = s * (z - c.tz), h = y - ly;
         const up = cs * h - sn * v;
         const depth = cs * v + sn * h;
-        // Hızlı pasta yumuşatma, topu mini haritanın altına taşımasın.
-        if (!narrow && up < 0) radarMin = Math.max(radarMin, depth - up / (tan * bottom));
+        // Açılmayı yumuşatırken yatayda radarı, dikeyde skoru ve tuşları geçme.
+        const vertical = depth + Math.abs(up) / (tan * (up > 0 ? upper : bottom));
+        if (asp <= 1 || (!narrow && up < 0)) hudMin = Math.max(hudMin, vertical);
         // Tuşların üstündeki boş alanda eski genişliği koru. Radarın üstünde pay bırak.
         const rise = up / (Math.max(1, Math.max(want, c.d) - depth) * tan);
         const risk = clamp(1 + (top - rise) / 0.26, 0, 1);
         const side = hand * u > 0 && !narrow ? lerp(0.84, clearX, risk) : 0.84;
-        return depth + Math.max(Math.abs(u) / (asp * side), Math.abs(up) / (up > 0 ? 0.69 : bottom)) / tan;
+        return Math.max(depth + Math.abs(u) / (asp * side * tan), vertical);
       };
       minimum = Math.max(fit(m.x, 0, m.z), fit(m.x, 2.25, m.z), fit(B.x, B.y, B.z));
       if (partner) {
@@ -6184,7 +6243,7 @@ Object.assign(Game.prototype, {
     }
     c.d += (want - c.d) * (1 - Math.exp(-dt * (want > c.d ? 7 : 1.8)));
     // Hareketli hedef kenara ulaşmadan son güvenlik payını kullan.
-    c.d = Math.max(c.d, minimum * 0.93, radarMin);
+    c.d = Math.max(c.d, minimum * 0.93, hudMin);
     c.ex = c.lx = c.tx;
     c.ly = ly; c.ey = ly + c.d * sn;
     c.lz = c.tz; c.ez = c.tz + s * c.d * cs;
@@ -6302,6 +6361,8 @@ Object.assign(Game.prototype, {
     const jx = (Math.random() - 0.5) * sh, jy = (Math.random() - 0.5) * sh;
     this.fov = this.rpOn ? (asp < 1.2 ? 0.9 : 0.6) : c.fov;
     M.persp(mt.P, this.fov, asp, 0.4, 420);
+    // Dünya, gölgeler ve oyuncu etiketleri aynı izdüşümde kalsın.
+    if (!this.rpOn && c.shiftY) mt.P[9] = -c.shiftY * (1 - (c.pk || 0)) * (1 - (c.ce || 0));
     M.look(mt.V, c.ex + jx, c.ey + jy, c.ez, c.lx + jx * 0.4, c.ly + jy * 0.4, c.lz);
     M.mul(mt.VP, mt.P, mt.V);
     // Renk ve gölge geçişinde aynı kamerayı ve gerçek çizim çözünürlüğünü kullan.
@@ -6334,12 +6395,12 @@ Object.assign(Game.prototype, {
       if (tu.uSnow) gl.uniform1f(tu.uSnow, snow ? 1 : 0);
       if (tu.uGrass && this.tex.grass) { gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, this.tex.grass); gl.uniform1i(tu.uGrass, 3); gl.activeTexture(gl.TEXTURE0); }
       detailOn(X, 0.24, 3.2, 3.2);
-      drawMesh(X, W.turf, ONE_M);
+      drawTurf(X, W.turf);
       useProg(X, X.lit, F, tod);
       if (X.lit.u.uFogR) gl.uniform2f(X.lit.u.uFogR, fogA, fogB);
     } else {
       detailOn(X, 0.2, 3.2, 3.2);
-      drawMesh(X, W.turf, ONE_M);
+      drawTurf(X, W.turf);
       detailOn(X, 0);
     }
     gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-1, -3);
@@ -6366,7 +6427,7 @@ Object.assign(Game.prototype, {
       const R = this.athR, sc = tod.sunC, sd = tod.sunD;
       const fl = [[-sd[0], sd[1], sd[2]], [sd[0], sd[1], -sd[2]], [-sd[0], sd[1], -sd[2]]].map(norm3c);
       R.begin(F, tod, { l: fl, lc: [sc[0] * 0.3, sc[1] * 0.3, sc[2] * 0.3], rim: [0.55, 0.62, 0.78, 0.26], fogR: [fogA, fogB], sunC: [sc[0] * 0.82, sc[1] * 0.82, sc[2] * 0.82] });
-      const padX = 1.65 * Math.hypot(1, mt.P[0]), padY = 1.65 * Math.hypot(1, mt.P[5]);
+      const padX = 1.65 * Math.hypot(1, mt.P[0]), padY = 1.65 * Math.hypot(1 + Math.abs(mt.P[9]), mt.P[5]);
       for (const e of this.ents) {
         if (e.av && e.rx !== undefined && this.inFrame(e.av, mt.VP, padX, padY)) R.draw(this.entMesh(e), e.av);
       }

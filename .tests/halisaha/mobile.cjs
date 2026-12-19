@@ -348,3 +348,35 @@ test("Gecikmiş rakip konumu birkaç kareye yayılır, yeni başlangıçta doğr
   g.stepEnts(0.1, 5000);
   assert.equal(e.rx, target);
 });
+
+test("Dikey kadrajda oyuncu ve top, skor ile büyük dokunmatik tuşlar arasında kalır", () => {
+  const poses = [
+    [390, 844, -16, -12, -7, 8, 1],
+    [320, 568, -8, -4, -13, -10, 1.14],
+    [375, 667, -16, -12, -3, 6, 1.14],
+    [320, 568, 0, 4, -3, -10, 1]
+  ];
+  for (const side of [1, -1]) for (const lefty of [true, false]) {
+    const sign = lefty ? -side : side;
+    const g = Object.assign(field(), { lefty, cam: { side } });
+    g.seg.own = -1;
+    for (const [vw, vh, x, z, bx, bz, padScale] of poses) {
+      Object.assign(g, { vw, vh, padScale, me: { x:x*sign, z:z*side },
+        ball: { x:bx*sign, y:0.17, z:bz*side } });
+      for (let frame = 0; frame < 20; frame++) {
+        g.stepCam(1/30);
+        const c = g.cam, sn = (c.ey-c.ly)/c.d, cs = (c.ez-c.tz)*side/c.d;
+        for (const [Z, y] of [[g.me.z,0], [g.me.z,2.12], [g.ball.z,0.17]]) {
+          const v = (Z-c.tz)*side, h = y-c.ly;
+          const depth = c.d-cs*v-sn*h;
+          const ny = (cs*h-sn*v)/(Math.tan(c.fov/2)*depth) + c.shiftY;
+          const pixel = vh * (1-ny) / 2;
+          assert.ok(pixel >= 115 && pixel <= vh-16-178*padScale-10, [vw, vh, pixel]);
+        }
+      }
+      Object.assign(g, { vw:vh, vh:vw });
+      g.stepCam(1/30);
+      assert.equal(g.cam.shiftY, 0);
+    }
+  }
+});

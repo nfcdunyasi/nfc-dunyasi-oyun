@@ -146,3 +146,49 @@ test("Kamera düzlemini kesen bölümler korunur, ardışık gruplar birleştiri
   assert.ok(!boxInFrame({ lo: [-1, 4, -2], hi: [0, 5, -1] }, m));
   assert.ok(boxInFrame({ lo: [-1, -1, -1], hi: [1, 1, 1] }, m));
 });
+
+test("En küçük model normal ve kaleci formalarında aynı kramponu ve eldiven erişimini korur", () => {
+  for (const keeper of [false, true]) for (const hair of ["short", "curly", "bun", "long", "bob", "buzz", "spiky"]) {
+    const opts = model(keeper, hair);
+    const far = athGeo(opts, true), tiny = athGeo(opts, true, true);
+    assert.ok(tiny.ix.length < far.ix.length * 0.75);
+    assert.ok(tiny.v.every(Number.isFinite));
+    assert.ok(tiny.ix.every(i => Number.isInteger(i) && i >= 0 && i < tiny.n));
+    for (const bone of [...BN.ft, ...BN.hd]) for (let axis = 0; axis < 3; axis++) {
+      assert.deepEqual(extent(tiny, bone, axis), extent(far, bone, axis));
+    }
+  }
+});
+
+test("Düşük ayarda 44–54 piksel aralığında ağ değişimi ve ek tampon yüklemesi yok", () => {
+  const buffers = new Set();
+  const r = Object.create(AthR.prototype);
+  r.X = { shdOff: true, gl: {
+    createBuffer() { const b = {}; buffers.add(b); return b; },
+    bindBuffer() {}, bufferData() {}, isContextLost() { return false; },
+    deleteBuffer(b) { assert.ok(buffers.delete(b)); }
+  }};
+  r.vp = new Float32Array(16);
+  r.vp[15] = 10;
+  const pose = { W: [new Float32Array(16)] };
+  const actor = r.make(model(true), null);
+  const at = size => { r.playerPixels = size * 10; return r.mesh(actor, pose); };
+  const far = at(50), tiny = at(43);
+  assert.ok(tiny.n < far.n);
+  for (let i = 0; i < 10; i++) {
+    assert.equal(at(53), tiny);
+    assert.equal(at(54), far);
+    assert.equal(at(44), far);
+    assert.equal(at(43), tiny);
+  }
+  assert.equal(buffers.size, 4);
+  r.X.shdOff = false;
+  assert.equal(at(30), far);
+  r.X.shdOff = true;
+  assert.equal(at(30), tiny);
+  const near = at(120);
+  assert.ok(near.n > far.n);
+  assert.equal(buffers.size, 6);
+  r.free(actor);
+  assert.equal(buffers.size, 0);
+});
