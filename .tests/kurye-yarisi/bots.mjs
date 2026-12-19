@@ -19,6 +19,7 @@ for (let seed=1;seed<=count;seed++) {
   for (let level=0;level<3;level++) {
     const team = practiceTeam(KY);
     const pair = team.start(seed,grid,level);
+    assert.deepEqual(pair.map(d=>d.style),['collector','acrobat']);
     for (const driver of pair) {
       driver.advance(track,85,5100);
       const {r} = driver;
@@ -43,3 +44,38 @@ const means = totals.map(t=>t/(count*2));
 assert.ok(means[0]>means[1]+1 && means[1]>means[2]+1);
 assert.ok(hits[0]>hits[1] && hits[1]>hits[2]);
 console.log('OK', count*6, 'finishes, mean seconds', means.map(t=>t.toFixed(2)), 'mean hits', hits.map(n=>n/(count*2)));
+
+// Match grid, attention, seed and skill. Only the preference differs.
+// Replaying just the controls through KY.step must reproduce the whole run.
+const samples=150;
+function measure(style) {
+  let items=0, jumps=0, ramps=0;
+  for (let seed=1;seed<=samples;seed++) {
+    const track=KY.track(seed), original=JSON.stringify(track);
+    const shadow=KY.runner(0);
+    const traced=courierBots({...KY,step(r,t,dt,input) {
+      const air=r.air;
+      assert.equal(dt,1/60);
+      assert.ok(!(input.l && input.r));
+      KY.step(shadow,t,dt,{...input});
+      shadow.ev.length=0;
+      KY.step(r,t,dt,input);
+      if (!air && r.air) {
+        if (r.vy>KY.JUMP_V) ramps++;
+        else jumps++;
+      }
+    }});
+    const d=traced.create(seed,1,.45,0,0,style);
+    d.advance(track,85,5100);
+    assert.ok(d.r.done);
+    assert.deepEqual(d.r,shadow);
+    assert.equal(JSON.stringify(track),original);
+    items+=d.r.items;
+  }
+  return {items,jumps,ramps};
+}
+const collector=measure('collector'), acrobat=measure('acrobat');
+assert.ok(collector.items>acrobat.items+samples*3);
+assert.ok(acrobat.ramps>collector.ramps+samples*.4);
+assert.ok(acrobat.jumps>collector.jumps+samples*.4);
+console.log('OK',samples,'paired races, input replay', {collector,acrobat});

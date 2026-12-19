@@ -196,10 +196,20 @@ def run(browser):
         g.panel();
         const labels = [...document.querySelectorAll('.ky-ready .chip')].map(e=>e.textContent);
         const showing = document.querySelector('.ky-ready .sub').textContent.endsWith('2 oyuncu · 1 bot');
+        human.kyStyle = 'collector';
+        bot.kyStyle = 'acrobat';
+        g.panel();
+        const styled = document.querySelectorAll('.ky-profile small');
+        bot.kyStyle = 'unknown';
+        g.panel();
+        const fallback = document.querySelectorAll('.ky-ready .chip')[2].textContent;
+        delete bot.kyStyle;
+        delete human.kyStyle;
         [human.n,bot.n] = names;
         delete bot.isBot;
         g.panel();
         return showing && labels[1] === 'Efe 🤖' && labels[2] === 'Ada · Bot'
+            && styled.length === 1 && styled[0].textContent === 'Akrobat' && fallback === labels[2]
             && document.querySelector('.ky-ready .sub').textContent.endsWith('3 kurye');
     }""")
     print('OK bot labels use room flags, not nicknames')

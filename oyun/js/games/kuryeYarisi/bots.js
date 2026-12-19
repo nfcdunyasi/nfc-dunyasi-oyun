@@ -17,18 +17,83 @@ export function courierBots(KY) {
     return limit(previous + limit(change, -.12, .09), -.32, .18);
   }
 
-  function create(seed, slot, level, lane, distance = 0) {
+  function create(seed, slot, level, lane, distance = 0, style = slot%2 ? 'collector' : 'acrobat') {
     const skill = limit(level, .1, .95);
     const random = KY.rng(seed ^ Math.imul(slot + 1, 0x9e3779b1));
     const r = KY.runner(lane, distance);
     const memory = {blind:{}};
+    const delay = .105 + (1-skill)*.17 + .2*Math.max(0, 1-skill/.42);
     let next = 0, direction = 0, lastChange = -1;
     const input = {l:0, r:0, j:0};
+    const first = [null,null,null], products = [0,0,0];
+
+    // Önce KY.bot görüş ve dikkat sınırlarını belirler. Karakter yalnızca
+    // görülen fırsatlarda tercih yapar. Her karar tek şerit veya zıplamadır.
+    function prefer(track, choice, focus) {
+      if (r.air || r.stun>0 || Math.abs(r.x-KY.laneX(r.lane))>.4) return;
+      const speed = Math.max(r.v,9);
+      const look = speed*(.45+.6*focus)+3;
+      first.fill(null);
+      for (let i=r.oi; i<track.obs.length; i++) {
+        const o=track.obs[i];
+        if (o.z-o.l-r.d>look) break;
+        if (memory.blind[o.id]!==false || r.hit.has(o.id) || o.z+o.l<r.d-.85) continue;
+        if (!first[o.lane] && o.k!=='pad') first[o.lane]=o;
+      }
+      const here=first[r.lane];
+      if (here && KY.SPEC[here.k].kind==='heavy') return;
+      let target=r.lane;
+      if (style==='collector') {
+        // Yakındaki ürün dizisini takip et. Kapalı şeritleri ve
+        // zıplamadan ulaşılamayan ürünleri hesaba katma.
+        if (choice.j || here?.k==='ramp') return;
+        products.fill(0);
+        for (let i=r.ii; i<track.items.length; i++) {
+          const item=track.items[i], gap=item.z-r.d, lane=item.lane;
+          if (gap>look) break;
+          if (gap<0 || item.y>1.6 || r.got.has(i) || first[lane]) continue;
+          const steps=Math.abs(lane-r.lane);
+          if (steps===2 && first[1]) continue;
+          if (gap+1.25<speed*steps*.16) continue;
+          products[lane]++;
+        }
+        let best=products[target];
+        for (let lane=0;lane<3;lane++) {
+          const score=products[lane]-.45*Math.abs(lane-r.lane);
+          if (score>best) { target=lane; best=score; }
+        }
+        // Acemi sürücü daha uzun bir sıra görünce yön değiştirir.
+        const minimum = skill<.35 ? 2.4 : skill<.65 ? 1.6 : 1;
+        if (best<(r.meter===KY.NEED-1 ? .5 : minimum)) return;
+      } else {
+        // Rampayı kullanırken otomobili aşacak hıza ve şerit
+        // değiştirecek mesafeye ihtiyaç var. Düşük hızda normal kaçış.
+        const ramp=first.find(o=>o?.k==='ramp');
+        if (ramp && r.v>=18 && Math.abs(ramp.lane-r.lane)<=1 &&
+            (ramp===here || ramp.z-ramp.l-r.d-.85>r.v*.19)) {
+          target=ramp.lane;
+          choice.j=0;
+        } else if (here && KY.SPEC[here.k].kind==='low' && r.turbo<=.5 && r.v>=12) {
+          // Arka teker de bariyeri inmeden geçebiliyorsa çizgiyi koru.
+          const gap=here.z-here.l-r.d-.85;
+          const root=Math.sqrt(KY.JUMP_V**2-2*KY.GRAV*here.h);
+          const start=(KY.JUMP_V-root)/KY.GRAV+.025;
+          const end=(KY.JUMP_V+root)/KY.GRAV-.025;
+          if (gap/r.v<start) return;
+          if ((gap+2*(here.l+.85))/r.v<=end) choice.j=1;
+          else if (gap/r.v>start+delay+.05) choice.j=0;
+          else return;
+        } else return;
+      }
+      choice.l=+(target<r.lane);
+      choice.r=+(target>r.lane);
+    }
 
     function decide(track) {
       // Ürün seçiminin keskin eşiklerini küçük dikkat farklılıklarıyla yumuşat.
       const focus = limit(skill + (random() - .5)*.12, .1, .95);
       const choice = KY.bot(r, track, memory, focus, random);
+      prefer(track,choice,focus);
       // Sağ-sol kararsızlığını azalt. Yakın araca karşı kaçış her zaman öncelikli.
       const turn = choice.r - choice.l;
       if (turn && turn === -direction && r.t - lastChange < .3) {
@@ -50,7 +115,6 @@ export function courierBots(KY) {
       }
       Object.assign(input, choice);
       // Tepki aralığı beceriye ve sürücüye bağlı, ekran yenileme hızına değil.
-      const delay = .105 + (1-skill)*.17 + .2*Math.max(0, 1-skill/.42);
       next = r.t + delay + (random()-.5)*.04;
     }
 
@@ -63,7 +127,7 @@ export function courierBots(KY) {
         steps++;
       }
     }
-    return {r, advance};
+    return {r, advance, style};
   }
   return {create, adjustment};
 }

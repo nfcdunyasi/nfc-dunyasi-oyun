@@ -5388,7 +5388,7 @@ class Game {
     this.hand = handLoad();
     w.classList.add('ky-courier', 'hand-' + this.hand);
     // Sadece Kurye'nin stil önbelleğini bu sürümle eşleştir.
-    w.dataset.kyVersion = '39';
+    w.dataset.kyVersion = '40';
     const arrow = (angle) => `<svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32" fill="currentColor">
       <path transform="rotate(${angle} 16 16)" d="M14 3a3 3 0 0 1 4 0l11 11a3 3 0 0 1-4 4l-6-6v15a3 3 0 0 1-6 0V12l-6 6a3 3 0 0 1-4-4Z"/>
     </svg>`;
@@ -6190,11 +6190,23 @@ class Game {
     </svg>`;
   }
 
+  // Yalnız oda tarafından bot olarak işaretlenen yarışçıya rol göster.
+  // Tarz bildirmeyen odalar aynı Bot etiketini kullanmaya devam eder.
+  botLabels(ctx) {
+    const labels=new Map();
+    for (const p of ctx.room?.players || []) {
+      if (!p.isBot) continue;
+      labels.set(p.id,p.kyStyle==='collector' ? 'Toplayıcı' :
+        p.kyStyle==='acrobat' ? 'Akrobat' : 'Bot');
+    }
+    return labels;
+  }
+
   resultCard(v, ctx) {
     const final = v.phase === 'final';
     const rows = (final ? v.scoreboard : v.results) || [];
     const mine = rows.find(r=>r.id===ctx.me);
-    const bots = new Set((ctx.room?.players || []).filter(p=>p.isBot).map(p=>p.id));
+    const bots = this.botLabels(ctx);
     const name = r => esc(bots.has(r.id) ? String(r.nickname).replace(/\s*🤖$/u,'') : r.nickname);
     const color = r => pcol(r.c ?? 0);
     const time = ms => (ms/1000).toFixed(2).replace('.',',')+' sn';
@@ -6224,7 +6236,7 @@ class Game {
     const lines = rows.map(r=>{
       const me = r.id===ctx.me;
       const pos = rank(r);
-      const tag = me ? 'Sen' : bots.has(r.id) ? 'Bot' : '';
+      const tag = me ? 'Sen' : bots.get(r.id) || '';
       return `<li class="ky-place${me ? ' ky-self' : ''}"${me ? ' aria-current="true"' : ''}>
         <strong>${pos}</strong><i style="background:${color(r)}"></i>
         <bdi>${name(r)}</bdi>${tag && r.nickname!==tag ? `<small>${tag}</small>` : ''}
@@ -6281,12 +6293,17 @@ class Game {
         // "Hemen başla" düğmesi son saniyelerde kartı yeniden çizmeden gizlenir (bkz. hud)
         const canGo = ctx.isHost && first;
         const fe = FOOD_EMOJI[this.food[0]];
-        const bots = new Set((ctx.room?.players || []).filter(p => p.isBot).map(p => p.id));
+        const bots = this.botLabels(ctx);
         const count = v.racers.filter(p => bots.has(p.id)).length;
         const lineup = count ? `${v.racers.length-count} oyuncu · ${count} bot` : `${v.racers.length} kurye`;
         const chips = v.racers.map(r => {
           const bot = bots.has(r.id);
           const name = bot ? r.n.replace(/\s*🤖$/u, '') : r.n;
+          const role = bots.get(r.id);
+          if (bot && role!=='Bot') {
+            const hint=role==='Toplayıcı' ? 'Ürün sıralarını takip eder' : 'Rampaları ve zıplamayı tercih eder';
+            return `<span class="chip ky-profile" title="${hint}" aria-label="${esc(name)} · ${role} bot. ${hint}"><i style="background:${pcol(r.c)}"></i>${esc(name)}<small>${role}</small></span>`;
+          }
           const label = bot ? ' · Bot' : r.id === ctx.me ? ' (sen)' : '';
           return `<span class="chip"><i style="background:${pcol(r.c)}"></i>${esc(name)}${label}</span>`;
         }).join('');

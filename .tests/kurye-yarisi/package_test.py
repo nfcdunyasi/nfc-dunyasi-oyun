@@ -34,6 +34,8 @@ def verify(path):
     before,links=body.split("      const style = document.createElement('link');")
     after=links[links.index('      w.appendChild(style);'):]
     assert before in html and after in html, 'Game differs from the checkout'
+    bots=GAME.with_suffix('').joinpath('bots.js').read_text()
+    assert re.sub(r'^export ','',bots,flags=re.M) in html, 'Practice drivers differ from the checkout'
     sheets,_=json.JSONDecoder().raw_decode(html.split('const localSheets=',1)[1])
     assert sheets=={f.stem:f.read_text() for f in GAME.with_suffix('').glob('*.css')}
     assert 'import.meta' not in html
@@ -62,6 +64,11 @@ def play(browser,data,version,preview):
     page.wait_for_selector(f'#ky.ky-courier[data-ky-version="{version}"] .ky-start button')
     assert page.title().endswith('· '+version) and page.locator('#ky style').count()==4
     assert page.locator('.chip').count()==3 and page.locator('[data-level]').count()==3
+    for level in [0,2,1]:
+        page.tap(f'[data-level="{level}"]')
+        assert page.evaluate('bots.map(b=>b.style)')==['collector','acrobat']
+        assert page.locator('.ky-profile small').all_text_contents()==['Toplayıcı','Akrobat']
+        assert page.locator('.ky-profile:visible').count()==2
     page.tap('[data-hand="2"]')
     assert page.locator('#ky.hand-2').count()==1
     page.tap('.ky-start button')
@@ -87,6 +94,7 @@ def play(browser,data,version,preview):
     page.evaluate('g.me.d=999.99')
     page.wait_for_selector('.ky-results .ky-again',timeout=60000)
     assert page.locator('.ky-place').count()==3
+    assert sorted(page.locator('.ky-place small').all_text_contents())==['Akrobat','Toplayıcı']
     page.tap('.ky-again')
     wait('g.view.round===2')
     assert not errors,errors
