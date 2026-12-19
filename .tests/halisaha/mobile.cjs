@@ -8,6 +8,7 @@ const { join } = require("node:path");
 const src = readFileSync(join(__dirname, "../../oyun/js/games/haliSaha.js"), "utf8");
 const part = (a, b) => src.slice(src.indexOf(a), src.indexOf(b, src.indexOf(a)));
 const tab = { hidden: false };
+const viewport = { __hsNoDraw: true };
 const Game = Function("window", "document", "clamp", "lerp", [
   "const requestAnimationFrame = () => 0, autoRes = () => {};",
   part("const TAU =", "\n"), part("const INTERP =", "\n"),
@@ -19,7 +20,7 @@ const Game = Function("window", "document", "clamp", "lerp", [
   part("class Game {", "function rotMul("),
   part("Object.assign(Game.prototype, {", "const ONE_M ="),
   "return Game;"
-].join("\n"))({__hsNoDraw:true}, tab, (x, min, max) => Math.min(max, Math.max(min, x)), (a, b, t) => a + (b - a) * t);
+].join("\n"))(viewport, tab, (x, min, max) => Math.min(max, Math.max(min, x)), (a, b, t) => a + (b - a) * t);
 
 function field() {
   const ring = { setAttribute() {} };
@@ -42,7 +43,7 @@ function timedControls(t) {
     windUp: (...args) => kicks.push(args),
   });
   const page = { addEventListener() {} };
-  for (const k of ["pb","sbt","ubt","tbt","wrap","take"]) {
+  for (const k of ["pb","sbt","ubt","tbt","wrap","take","retry"]) {
     g.el[k] = {
       addEventListener(name, fn) { this[name] = fn; },
       classList: { add() {}, remove() {} }, setPointerCapture() {}
@@ -326,7 +327,7 @@ function onlineField() {
     sent: [], snaps: [], cam: {}, stalled: false, lastStateAt: 100, rs: 5, snd: {}, ball: {trail: []},
     onBlur() { this.joy = null; this.charge = null; }
   });
-  Object.assign(g.el, { link: {hidden: true}, wrap: {classList: {toggle(){}}} });
+  Object.assign(g.el, { link: {hidden: true}, linkText: {}, retry: {hidden:true}, wrap: {classList: {toggle(){}}} });
   Object.assign(g.view, { srv: 4100, rs: 5, rv: 2 });
   return g;
 }
@@ -425,6 +426,56 @@ test("İletişim uzun süre yokken tekrar istekleri sınırlı, sonuç ve antren
     assert.equal(h.sent.length,0);
     assert.equal(h.stalled,false);
   }
+});
+
+test("Dört yanıtsız isteğin ardından elle yenileme, tek dokunuşla sadece durum ister", () => {
+  const g = onlineField();
+  for (const now of [1300, 2500, 4900, 9700, 10899]) {
+    g.checkLink(now);
+    assert.equal(g.el.retry.hidden, true);
+  }
+  assert.equal(g.sent.length,4);
+  g.checkLink(10900);
+  assert.equal(g.el.retry.hidden,false);
+  g.retrySync(10901);
+  g.retrySync(10902);
+  assert.equal(g.el.retry.hidden,true);
+  assert.equal(g.stalled,true);
+  assert.equal(g.canAct(),false);
+  assert.deepEqual(g.sent.slice(4),[{action:"sync",payload:{}}]);
+  g.checkLink(12101);
+  assert.equal(g.el.retry.hidden,false);
+  g.retrySync(12102);
+  assert.equal(g.sent.length,6);
+  g.ingest({srv:17000,rs:5,ctl:1,P:[[6,-3,1,2,1,0]]});
+  g.retrySync(15000);
+  assert.equal(g.sent.length,6);
+  assert.equal(g.stalled,false);
+  assert.equal(g.el.retry.hidden,true);
+  assert.equal(g.syncTries,0);
+  assert.equal(g.canAct(),true);
+});
+
+test("Yenileme maç bitince veya görüntü yokken kapalı, grafik geri yüklenince tekrar açılır", () => {
+  const g = onlineField();
+  for (const now of [1300, 2500, 4900, 9700, 11000]) g.checkLink(now);
+  g.lost = true;
+  g.syncInterruption();
+  g.checkLink(12500);
+  g.retrySync(12500);
+  assert.equal(g.el.retry.hidden,true);
+  assert.match(g.el.linkText.textContent,/Saha/);
+  g.lost = false;
+  g.syncInterruption();
+  g.checkLink(13000);
+  assert.equal(g.el.retry.hidden,false);
+  for (const view of [{phase:"ready"},{phase:"final"},{phase:"play",drill:{result:"goal"}}]) {
+    g.view=view;
+    g.retrySync(18000);
+  }
+  assert.equal(g.sent.length,4);
+  g.setStalled(false);
+  assert.equal(g.el.retry.hidden,true);
 });
 
 test("Hareket ve vuruşlar aynı sunucu görüntüsünü bildirir, geç görüntü skoru geri almaz", () => {
@@ -813,7 +864,7 @@ test("Tarayıcı çubuğu koşu ve pası kesmez, ekran dönüşü ve odak kaybı
     perf: { pause() {} }, snd: { syncMute() {} }, keys: new Set(), contactEvents: [],
   });
   const button = () => ({ addEventListener() {}, classList: { remove() {} }, style: {} });
-  for (const k of ["pb", "sbt", "tbt", "ubt", "wrap", "take", "joy"]) g.el[k] = button();
+  for (const k of ["pb", "sbt", "tbt", "ubt", "wrap", "take", "retry", "joy"]) g.el[k] = button();
   const bind = Function("window", "document", "return ({" +
     part("  bindInput() {", "  inputVec() {") + "}).bindInput")(viewport, { addEventListener() {} });
   bind.call(g);
@@ -871,18 +922,51 @@ test("Saha görüntüsü ve bağlantı farklı sırayla dönebilir, eski vuruş 
     assert.equal(g.joy, null);
     assert.equal(g.canAct(), false);
     assert.equal(g.canTakeControl(), false);
-    assert.match(g.el.link.textContent, /Saha/);
+    assert.match(g.el.linkText.textContent, /Saha/);
     g.setStalled(true);
     if (first === "network") g.setStalled(false);
     else { g.lost = false; g.syncInterruption(); }
     assert.equal(g.canAct(), false);
     assert.equal(g.el.link.hidden, false);
-    assert.match(g.el.link.textContent, first === "network" ? /Saha/ : /Bağlantı/);
+    assert.match(g.el.linkText.textContent, first === "network" ? /Saha/ : /Bağlantı/);
     g.lost = false;
     g.setStalled(false);
     g.syncInterruption();
     assert.equal(g.el.link.hidden, true);
     assert.ok(g.canAct());
+  }
+});
+
+test("Kesintide ekran dönerse duran saha yeni oranla bir kez çizilir, saat ve hareket ilerlemez", () => {
+  const g = runPitch(30);
+  const calls = [];
+  Object.assign(g, {
+    lastDraw: 2000, drawWidth: 844, drawHeight: 390,
+    stepCam: dt => calls.push(["camera",dt]), draw: () => calls.push([g.vw,g.vh]),
+    labels: () => calls.push("labels")
+  });
+  Object.assign(g.el.wrap, {clientWidth: 390, clientHeight: 844});
+  g.setStalled(true);
+  g.syncNext=Infinity;
+  const x=g.me.x, time=g.time;
+  g.sent.length=0;
+  try {
+    viewport.__hsNoDraw=false;
+    g.frame(2020);
+    g.frame(2040);
+    g.lost=true;
+    Object.assign(g.el.wrap, {clientWidth: 568, clientHeight: 320});
+    g.frame(2060);
+    assert.deepEqual(calls,[["camera",0],[390,844],"labels"]);
+    g.lost=false;
+    g.frame(2080);
+    assert.deepEqual(calls.slice(3),[["camera",0],[568,320],"labels"]);
+    assert.equal(g.me.x,x);
+    assert.equal(g.time,time);
+    assert.equal(g.sent.length,0);
+    assert.ok(!g.errLogged);
+  } finally {
+    viewport.__hsNoDraw=true;
   }
 });
 

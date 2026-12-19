@@ -2134,7 +2134,9 @@ const STYLE_HS = `
 @media (max-height:360px){#ky.hs .ab.p{width:90px;height:90px}#ky.hs .ab.s{width:68px;height:68px;right:98px}#ky.hs .ab.t{width:56px;height:56px;bottom:100px;right:8px}#ky.hs .ab.u{width:56px;height:56px;bottom:82px;right:84px}#ky.hs .btns{height:166px}#ky.hs canvas.radar{width:110px;height:70px}#ky.hs .gmsg .gl{font-size:70px}}
 #ky.hs .hs-link{position:absolute;z-index:22;top:calc(env(safe-area-inset-top,0px) + 54px);left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:9px;width:max-content;max-width:90%;padding:9px 14px;box-sizing:border-box;border-radius:14px;color:#fff;background:#091a2df2;border:1px solid #ffffff33;box-shadow:0 3px 12px #02142744;font-size:13px;font-weight:800;pointer-events:none}
 #ky.hs .hs-link::before{content:'';width:9px;height:9px;border-radius:50%;background:#ffcb62;box-shadow:0 0 0 4px #ffcb6224}
-#ky.hs .hs-link[hidden]{display:none}
+#ky.hs .hs-link button{flex:none;pointer-events:auto;touch-action:manipulation;font:inherit;min-height:44px;border:0;border-radius:10px;padding:6px 12px;color:#072332;background:#8cf0ca}
+#ky.hs .hs-link button:active{background:#dcf9ed}
+#ky.hs .hs-link[hidden],#ky.hs .hs-link button[hidden]{display:none}
 #ky.hs.no-field :is(.lbls,.ball-focus,.edge,.radar,.fx){visibility:hidden}
 #ky.hs.stalled :is(.btns,.joyh,.feed,.drill){opacity:.38;pointer-events:none}
 @media(max-aspect-ratio:1/1){#ky.hs .hs-link{top:calc(env(safe-area-inset-top,0px) + 108px)}}
@@ -3959,6 +3961,8 @@ class PitchDensity {
 }
 
 const LINK_TIMEOUT = 1200;
+// Son istekten bir yanıt süresi sonra elle yenilemeyi aç.
+const SYNC_DELAYS = [LINK_TIMEOUT, 2 * LINK_TIMEOUT, 4 * LINK_TIMEOUT, LINK_TIMEOUT];
 const REPLAY_RATE = 0.6;
 const KICKS = { shot: 1, pass: 0.45, lob: 0.7, clear: 0.8, parry: 0, catch: 0 };
 class Game {
@@ -4084,7 +4088,10 @@ class Game {
         <button type="button" aria-label="Tekrarı geç">Geç ▸▸</button></div>
       <button type="button" class="skip-goal" aria-label="Gol sevincini ve tekrarı geç" hidden>Geç ▸▸</button>
       <div class="next-ko"></div>
-      <div class="hs-link" role="status" hidden>Bağlantı bekleniyor…</div>
+      <div class="hs-link" hidden>
+        <span role="status">Bağlantı bekleniyor…</span>
+        <button type="button" hidden>Tekrar dene</button>
+      </div>
       <div class="drill" hidden>
         <button data-train="exit">Maça dön</button>
         <div role="status" aria-live="polite"><strong></strong><span></span></div>
@@ -4120,7 +4127,8 @@ class Game {
     document.body.appendChild(w);
     const q = (s) => w.querySelector(s);
     this.el = {
-      link: q('.hs-link'), take: q('.hs-take'), drill: q('.drill'), edge: q('.edge'), settings: q('.hs-controls'), passRing: q('.s .pw'),
+      link: q('.hs-link'), linkText: q('.hs-link span'), retry: q('.hs-link button'),
+      take: q('.hs-take'), drill: q('.drill'), edge: q('.edge'), settings: q('.hs-controls'), passRing: q('.s .pw'),
       wrap: w, cv: q('canvas'), focus: q('.ball-focus'), lbls: q('.lbls'), fx: q('.fx'), vig: q('.vig'), hud: q('.hud'), ex: q('.ex'), sb: q('.sb'), s0: q('.sc.s0'), s1: q('.sc.s1'), clk: q('.clk'),
       t0: q('.tn.t0'), t1: q('.tn.t1'), tip: q('.tip2'), radar: q('.radar'), ctlL: q('.ctlL'), joy: q('.joy'), knob: q('.joy i'), joyh: q('.joyh'), btns: q('.btns'),
       pb: q('.ab.p'), sbt: q('.ab.s'), tbt: q('.ab.t'), ubt: q('.ab.u'), gfx: q('.gfx'), pw: q('.ab.p .pw'), zn: q('.ab.p .zn'), ptag: q('.ptag'), gmsg: q('.gmsg'), intro: q('.intro'), lt2: q('.lt2'), msg: q('.headline'), replayName: q('.rpb b'), progress: q('.rpb i'), nextKO: q('.next-ko'), toastk: q('.event-text'), panel: q('.panel'),
@@ -4260,6 +4268,9 @@ class Game {
   bindInput() {
     const w = this.el.wrap, pb = this.el.pb, sb = this.el.sbt;
     this.el.take.addEventListener('click', () => this.takeControl());
+    this.onRetry = () => this.retrySync(performance.now());
+    this.el.retry.addEventListener('click', this.onRetry);
+    window.addEventListener('online', this.onRetry);
     // Her tuş yalnız kendi parmağını dinler. İptal edilen bir dokunuş vuruş üretmez.
     const active = new Map();
     const bind = (btn, start, release, cancel, move) => {
@@ -4398,6 +4409,7 @@ class Game {
       this.onBlur();
       // Sekme askıdayken geçen süre hız ve kalite ölçümüne girmesin.
       this.lastT = performance.now();
+      if (!document.hidden) this.retrySync(this.lastT);
     };
     document.addEventListener('visibilitychange', this.onVisibility);
     window.addEventListener('pagehide', this.onBlur);
@@ -5180,10 +5192,11 @@ class Game {
   syncInterruption() {
     const blocked = !!(this.stalled || this.lost);
     this.el.link.hidden = !blocked;
+    this.el.retry.hidden = true;
     this.el.wrap.classList.toggle('stalled', blocked);
     this.el.wrap.classList.toggle('no-field', !!this.lost);
     if (blocked) {
-      this.el.link.textContent = this.lost ? 'Saha görüntüsü yenileniyor…' : 'Bağlantı bekleniyor…';
+      this.el.linkText.textContent = this.lost ? 'Saha görüntüsü yenileniyor…' : 'Bağlantı bekleniyor…';
       this.onBlur();
       this.me.wind = this.pred = null;
       this.me.vx = this.me.vz = 0;
@@ -5194,10 +5207,24 @@ class Game {
     if (v?.phase !== 'play' || v.drill?.result || now - this.lastStateAt < LINK_TIMEOUT) return;
     this.setStalled(true);
     // Sonuçta sunucu döngüsü durur. Son paket kaçtıysa durumu yeniden iste.
-    if (now >= this.syncNext && this.syncTries < 4) {
-      this.syncNext = now + 1200 * (2 ** this.syncTries++);
+    if (now < this.syncNext) return;
+    if (this.syncTries < SYNC_DELAYS.length) {
+      this.syncNext = now + SYNC_DELAYS[this.syncTries++];
       this.sendQ('sync');
+    } else if (!this.lost && this.el.retry.hidden) {
+      this.el.linkText.textContent = 'Yanıt alınamadı';
+      this.el.retry.hidden = false;
     }
+  }
+  // Sonuç kaybolduysa maç saati artık yeni paket üretmez. Otomatik
+  // denemeler bitince dokunuş ve ağ dönüşü aynı bekleme süresini paylaşır.
+  retrySync(now) {
+    if (!this.stalled || this.syncTries < SYNC_DELAYS.length || now < this.syncNext || this.lost ||
+        document.hidden || this.dead || this.view?.phase !== 'play' || this.view.drill?.result) return;
+    this.syncNext = now + LINK_TIMEOUT;
+    this.el.retry.hidden = true;
+    this.el.linkText.textContent = 'Maç bilgisi alınıyor…';
+    this.sendQ('sync');
   }
   ingest(v) {
     const now = performance.now();
@@ -8529,12 +8556,24 @@ Object.assign(Game.prototype, {
     if (!(dt > 0)) dt = 0.016;
     const raw = dt;
     dt = Math.min(dt, 0.05);
-    this.time += dt;
     try {
       this.vw = this.el.wrap.clientWidth;
       this.vh = this.el.wrap.clientHeight;
       this.checkLink(performance.now());
-      if (this.stalled || this.lost) return;
+      if (this.lost) return;
+      if (this.stalled) {
+        // Boyut değişince eski kareyi esnetme. Son pozu yeni kamerayla
+        // bir kez çiz, hareketi ve maç ölçümlerini paket gelene dek durdur.
+        if (!window.__hsNoDraw && this.lastDraw && this.vw > 0 && this.vh > 0 &&
+            (this.drawWidth !== this.vw || this.drawHeight !== this.vh)) {
+          this.stepCam(0);
+          this.draw();
+          this.labels();
+          this.drawWidth = this.vw; this.drawHeight = this.vh;
+        }
+        return;
+      }
+      this.time += dt;
       // Efektlerin 50 ms sınırı düşük FPS'de futbolcuyu yavaşlatmasın.
       // Sekmeden veya bağlantı kesintisinden dönüşte eski girdiyi biriktirme.
       const motionDt = this.resetMotionClock || raw > 0.25
@@ -8627,7 +8666,7 @@ Object.assign(Game.prototype, {
     } catch (e) {
       this.lost = true;
       this.syncInterruption();
-      this.el.link.textContent = 'Saha açılamadı. Oyuna yeniden gir.';
+      this.el.linkText.textContent = 'Saha açılamadı. Oyuna yeniden gir.';
       console.warn('[halisaha] geri yükleme', e);
     }
   },
@@ -8643,6 +8682,7 @@ Object.assign(Game.prototype, {
     window.removeEventListener('keydown', this.onKey);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);
+    window.removeEventListener('online', this.onRetry);
     document.removeEventListener('visibilitychange', this.onVisibility);
     window.removeEventListener('pagehide', this.onBlur);
     window.removeEventListener('resize', this.onResize);
