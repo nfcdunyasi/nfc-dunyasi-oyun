@@ -5391,7 +5391,7 @@ class Game {
     this.hand = handLoad();
     w.classList.add('ky-courier', 'hand-' + this.hand);
     // Sadece Kurye'nin stil önbelleğini bu sürümle eşleştir.
-    w.dataset.kyVersion = '48';
+    w.dataset.kyVersion = '49';
     const arrow = (angle) => `<svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32" fill="currentColor">
       <path transform="rotate(${angle} 16 16)" d="M14 3a3 3 0 0 1 4 0l11 11a3 3 0 0 1-4 4l-6-6v15a3 3 0 0 1-6 0V12l-6 6a3 3 0 0 1-4-4Z"/>
     </svg>`;
@@ -5421,7 +5421,7 @@ class Game {
           </div>
         </div>
       </div>
-      <div class="note"></div><div class="toastk"></div><div class="tip"></div>
+      <div class="note" role="status"></div><div class="toastk"></div><div class="tip"></div>
       <div class="meter" style="display:none">
         <div class="ky-charge">
           <svg aria-hidden="true" viewBox="0 0 16 20" width="15" height="18" fill="currentColor"><path d="M7 0h8l-5 7h6L4 20l2-9H0z"/></svg>
@@ -5942,6 +5942,7 @@ class Game {
     this.lastBeep = 99;
     this.started = false;
     this.myServer = null;
+    this.roomSeenAt = null;
     this.flying = 0;
     this.spin = 0;
     this.impact = this.fall = null;
@@ -5953,21 +5954,49 @@ class Game {
     this.passI = 0;
     this.tipText = null;
     this.combo = null;
-    const mine = v.racers?.find((x) => x.id === this.ctx.me);
-    if (this.me && mine && v.phase !== 'ready') {
-      if (mine.f != null) { this.me.done = true; this.me.d = KY.LEN; this.me.ft = mine.f / 1000; this.finishMs = mine.f; this.finishWall = -1e9; }
-      else if (mine.d > 3) {
-        this.me.d = mine.d; this.me.lane = mine.l; this.me.x = KY.laneX(mine.l);
-        this.me.t = Math.max(0, (this.ctx.serverNow() - v.startAt) / 1000);
-        this.simT = this.me.t;
-        this.started = true;
-      }
-    }
+    if (this.me && mine0 && v.phase !== 'ready') this.resumeRider(v,mine0);
     this.cam.mode = '';
     this.camRoll = this.radK = this.shake = this.fovKick = 0;
   }
 
+  // Yalnızca oyunu yeniden kurarken odanın son kaydına dön. Açık bir
+  // yarışta gecikmiş konumlar yerel simülasyonu geri sarmamalı.
+  resumeRider(v,mine) {
+    const r = this.me;
+    r.items = mine.it ?? 0;
+    r.hits = mine.h ?? 0;
+    if (mine.f != null) {
+      r.done = true;
+      r.d = KY.LEN;
+      r.ft = mine.f / 1000;
+      this.finishMs = mine.f;
+      this.finishWall = -1e9;
+      return;
+    }
+    if (!(mine.d > 0)) return;
+    r.d = mine.d;
+    r.t = Math.max(0,(this.ctx.serverNow()-v.startAt)/1000);
+    this.simT = r.t;
+    this.started = true;
+    this.mark = Number(r.d>=500) + Number(r.d>=750);
+    const {items,obs} = this.track;
+    while (this.passI<obs.length && obs[this.passI].z<r.d) this.passI++;
+    // Oda tek tek ürün kimliklerini veya turbo süresini taşımaz.
+    // Başlangıçta üstünde olduğumuz ürünü ve küçük engeli tekrar tetikleme.
+    for (const item of items) {
+      if (item.z>r.d+1.25) break;
+      if (r.items && item.lane===r.lane && item.z>r.d-1.25) r.got.add(item.id);
+    }
+    for (const o of obs) {
+      if (o.z-o.l>r.d+.85) break;
+      if (o.lane!==r.lane || o.z+o.l<r.d-.85) continue;
+      const kind = KY.SPEC[o.k].kind;
+      if ((kind==='low' && r.hits) || kind==='pad' || kind==='ramp') r.hit.add(o.id);
+    }
+  }
+
   sample(v, now = performance.now()) {
+    this.roomSeenAt = now;
     const seen = new Set();
     v.racers.forEach((x) => {
       if (this.me && x.id === this.ctx.me) { this.myServer = x; return; }
@@ -11655,8 +11684,15 @@ class Game {
     // not
     let note = '';
     if (racing && !r && v.phase === 'race') note = '👀 Bu yarışı izliyorsun — sonraki yarışta sen de varsın!';
+    const delayed = !!r && !r.done && this.roomDelayed();
+    if (delayed) note = 'Oda bekleniyor…';
     this.showDelivery(r,v.phase);
-    if (note !== this.noteText) { this.noteText = note; this.el.note.textContent = note; this.el.note.classList.toggle('on', !!note); }
+    if (note !== this.noteText) {
+      this.noteText = note;
+      this.el.note.textContent = note;
+      this.el.note.classList.toggle('ky-sync',delayed);
+      this.el.note.classList.toggle('on',!!note);
+    }
     this.showCombo(racing ? r : null);
     const hideLabels = v.phase !== 'race';
     if (this.el.lbls.hidden !== hideLabels) this.el.lbls.hidden = hideLabels;
@@ -11741,7 +11777,7 @@ class Game {
     const w = this.vw, h = this.vh;
     const width = clamp(Math.floor(w*.28),94,128);
     const floor = h < 400 ? 88 : 100;
-    const alert = this.tipText || this.el.toastk.classList.contains('on');
+    const alert = this.tipText || this.noteText || this.el.toastk.classList.contains('on');
     let rear = null;
     for (let i=0; i<st.length; i++) {
       const g = this.ghosts.get(st[i].id);
@@ -11812,13 +11848,22 @@ class Game {
   }
 
   /* ---------- ağ ---------- */
+  roomDelayed(now = performance.now()) {
+    return !this.ctx.practiceStep && !!this.ctx.room?.code && this.view?.phase==='race' &&
+      this.roomSeenAt != null && now-this.roomSeenAt>2500;
+  }
+
   net(sNow) {
     const v = this.view;
     const r = this.me;
     if (!r || !v || (v.phase !== 'ready' && v.phase !== 'race') || sNow < v.startAt || !this.started) return;
     if (r.done && this.myServer?.f != null) return;
     const t = performance.now();
-    const gap = r.done ? 300 : 140;
+    // Oda sessizken biriken eski konumları sınırla. Teslimatı sunucu
+    // onaylayana kadar normal sıklıkta yeniden bildir.
+    const delayed = this.roomDelayed(t);
+    if (delayed && sNow >= v.endsAt) return;
+    const gap = r.done ? 300 : delayed ? 1000 : 140;
     if (t - this.lastSend < gap) return;
     this.lastSend = t;
     const p = { d: Math.round(r.d * 10) / 10, l: r.lane, a: r.air ? 1 : 0, tb: r.turbo > 0 ? 1 : 0, h: r.hits, it: r.items };

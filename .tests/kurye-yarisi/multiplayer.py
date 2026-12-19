@@ -80,6 +80,9 @@ def run(browser, code):
 
     host=join('Ece',390,844)
     guest=join('Efe',844,390)
+    assert host.evaluate(Path(__file__).with_name('reconnect.js').read_text())
+    close_game(host,'kurye-yarisi')
+    print('OK restored counters, overlapping items and obstacles, lost finish, retries and timeout')
     def relay(ms=0,paint=True):
         frames=server.evaluate('ms=>snapshot(ms)',ms)
         messages=[]

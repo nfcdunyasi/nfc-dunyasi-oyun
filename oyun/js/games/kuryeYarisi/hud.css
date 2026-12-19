@@ -295,3 +295,17 @@
   border-color: #062b36;
   font-size: clamp(13px, 3.7vw, 17px);
 }
+
+/* Oda gecikirse uyarı sürücünün ve yönlendirmelerin dışında kalsın. */
+#ky.ky-courier .note.ky-sync {
+  top: calc(env(safe-area-inset-top, 0px) + clamp(134px, 20vh + 52px, 148px));
+  left: calc(env(safe-area-inset-left, 0px) + 12px);
+  transform: none;
+  width: max-content;
+  color: #ffdb72;
+  border: 1px solid #ffdb72;
+  background: #171229;
+  font-size: 12px;
+  padding: 4px 8px;
+}
+#ky.ky-courier .note.ky-sync + .toastk { display: none; }
