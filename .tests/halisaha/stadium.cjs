@@ -13,7 +13,7 @@ function part(a, b, text = src) {
 }
 
 // Gerçek tribün ve çit modellerini üret. Yalnız WebGL yükleme ve çizim çağrılarını taklit et.
-const { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, envModel, environmentMesh, standModel, fenceModel, goalFrameModel, lightMastModel, staticMesh, surfaceDrawExtension, drawStatic, drawEnvironment, groundFillsView, crowdVerts, crowdMesh, bindCrowd, quadBlocks, quadMesh, visibleQuads, ContactShadows, goalNetModel, GOAL_NET_BOUNDS } =
+const { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, envModel, environmentMesh, standModel, fenceModel, goalFrameModel, lightMastModel, staticMesh, surfaceDrawExtension, drawStatic, drawEnvironment, groundFillsView, crowdVerts, crowdMesh, bindCrowd, quadBlocks, quadMesh, visibleQuads, drawFenceNet, ContactShadows, goalNetModel, GOAL_NET_BOUNDS } =
   Function("clamp", "upload", "drawMesh", "detailOn", [
     part("const M = {", "/* ============================ WebGL", engine),
     part("const hexRGB =", "\n", engine), part("const C = (h,", "\n", engine),
@@ -23,7 +23,7 @@ const { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, en
     part("function crowdVerts(", "// sabit tohumlu rastgele"), part("const KY_R =", "\n"),
     part("const { HX, HZ, GW, GH, GD,", "// tribün seyircileri:"),
     "const ONE = [], ONE_M = [];",
-    "return { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, envModel, environmentMesh, standModel, fenceModel, goalFrameModel, lightMastModel, staticMesh, surfaceDrawExtension, drawStatic, drawEnvironment, groundFillsView, crowdVerts, crowdMesh, bindCrowd, quadBlocks, quadMesh, visibleQuads, ContactShadows, goalNetModel, GOAL_NET_BOUNDS };"
+    "return { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, envModel, environmentMesh, standModel, fenceModel, goalFrameModel, lightMastModel, staticMesh, surfaceDrawExtension, drawStatic, drawEnvironment, groundFillsView, crowdVerts, crowdMesh, bindCrowd, quadBlocks, quadMesh, visibleQuads, drawFenceNet, ContactShadows, goalNetModel, GOAL_NET_BOUNDS };"
   ].join("\n"))((v, a, b) => Math.min(b, Math.max(a, v)),
     (_, d, kind) => ({ b: d, n: d.length / ({lit: 10, tex: 8, un: 7})[kind], kind }),
     (calls, r) => calls.push([r.o, r.n]),
@@ -186,6 +186,41 @@ test("Yalnız kale ortası kadrajdaysa iki yan direk elenir ve enine çubuklar k
   }
 });
 
+test("Çoklu çizimde üst korkuluk elenirken alttaki ray, direkler ve file korunur", () => {
+  const vp=M.make(), P=M.make(), V=M.make();
+  // Aynı yükseklikteki kamera 3,6 m'deki rayı görür, üst ray kadrajın üstünde kalır.
+  M.persp(P,0.30,2.16,0.4,420);
+  const triangles = mesh => {
+    const list=[];
+    for (let i=0;i<mesh.b.length;i+=30) list.push(mesh.b.slice(i,i+30).join(","));
+    return list.sort();
+  };
+  for (const side of [-1,0,1]) {
+    const make = layered => {
+      const net=new MB("tex");
+      const mesh=staticMesh(null,(mb,split)=>fenceModel(mb,net,side,split,layered),false,layered ? 12 : 48);
+      return {mesh,net};
+    };
+    const base=make(false), grouped=make(true);
+    assert.deepEqual(grouped.net.d,base.net.d);
+    assert.deepEqual(triangles(grouped.mesh),triangles(base.mesh));
+    const {parts}=grouped.mesh;
+    assert.ok(parts.some(p=>p.lo[1]>6));
+    assert.ok(parts.some(p=>p.lo[1]>3 && p.hi[1]<4));
+    for (const sign of side ? [side] : [-1,1]) {
+      M.look(V,side?0:sign*10,3.6,0,side?0:sign*20,3.6,side*12);
+      M.mul(vp,P,V);
+      const count = mesh => {
+        const calls=[];
+        drawStatic(calls,mesh,vp);
+        return calls.reduce((sum,[,n])=>sum+n,0);
+      };
+      const n=count(grouped.mesh);
+      assert.ok(n>0 && n<count(base.mesh));
+    }
+  }
+});
+
 test("Kale ve tribün açılarında yalnızca tümüyle kadraj dışındaki üçgenler atlanır", () => {
   const meshes = [staticMesh(null, (mb, split) => envModel(mb, new MB("tex"), 29, split))];
   for (const side of [-1, 1]) {
@@ -193,7 +228,9 @@ test("Kale ve tribün açılarında yalnızca tümüyle kadraj dışındaki üç
     meshes.push(staticMesh(null, (mb, split) => standModel(mb, side, 48, split)));
   }
   for (const side of [-1, 0, 1]) {
-    meshes.push(staticMesh(null, (mb, split) => fenceModel(mb, new MB("tex"), side, split)));
+    for (const layered of [false,true]) {
+      meshes.push(staticMesh(null, (mb, split) => fenceModel(mb, new MB("tex"), side, split, layered)));
+    }
   }
   for (const mesh of meshes) {
     let culled = 0, shown = 0;
@@ -979,6 +1016,53 @@ function stadiumContext(multi) {
   };
   return {gl,surfaceDraw,calls,pointers};
 }
+
+test("Kafes filesinin iki kale arasındaki boşluğu, sırası, saydamlığı ve indeks başlangıcı korunur", () => {
+  const build=Function("X","W","MB","staticMesh","quadMesh","fenceModel",
+    part("    W.fence = ", "    W.goalF = "));
+  const X=stadiumContext(true), W={};
+  build(X,W,MB,staticMesh,quadMesh,fenceModel);
+  const P=M.make(), V=M.make(), vp=M.make();
+  M.persp(P,0.56,0.5,0.4,420);
+  let tint,alpha,partial=false;
+  X.cur={u:{uTint:1,uAlpha:2}};
+  X.gl.uniformMatrix4fv=()=>{};
+  X.gl.uniform1f=(_,a)=>{alpha=a;};
+  X.gl.uniform3fv=(_,v)=>{tint=[...v];};
+  for (const {sd,N} of W.fence) {
+    const raw=new MB("tex");
+    fenceModel(new MB(),raw,sd,()=>{});
+    assert.ok(N.ib && N.n<N.count);
+    assert.equal(N.count,raw.d.length/8);
+    const ix=N.ib.data;
+    for (let i=0;i<ix.length;i++) for (let k=0;k<8;k++) {
+      assert.ok(N.b[ix[i]*8+k] === Math.fround(raw.d[i*8+k]));
+    }
+    if (!sd) {
+      // Karşılıklı kaleler tek sınır kutusunda birleşirse bu açı yanlışlıkla file çizer.
+      M.look(V,0,2,0,0,2,12);
+      M.mul(vp,P,V);
+      drawFenceNet(X,N,vp);
+      assert.deepEqual(X.calls,[]);
+    }
+    for (const x of [-18,-9,0,9,18]) {
+      M.look(V,x,2,0,x,2,(sd||1)*12);
+      M.mul(vp,P,V);
+      X.calls.length=0;
+      drawFenceNet(X,N,vp);
+      const expected=visibleQuads(N,vp);
+      assert.deepEqual(X.calls,expected?[[N.range.o,N.range.n]]:[]);
+      if (expected) {
+        assert.equal(X.gl.ib,null);
+        assert.equal(alpha,0.55);
+        assert.deepEqual(tint,[0.85,1,0.9]);
+        partial ||= N.range.o>0 && N.range.o+N.range.n>N.n;
+      }
+    }
+    X.calls.length=0;
+  }
+  assert.ok(partial);
+});
 
 test("Pano indeksleri dokunun iki kenarını ve aydınlatılmış kaplamayı korur", () => {
   const a = new MB(), b = new MB("tex"), X = stadiumContext(true);

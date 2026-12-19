@@ -627,7 +627,7 @@ function buildIndexed(X, { mb, ix }) {
   return mesh;
 }
 
-function bindSurface(X, mesh, model, glow, alpha = 1) {
+function bindSurface(X, mesh, model, glow, alpha = 1, tint) {
   const gl = X.gl;
   gl.bindBuffer(gl.ARRAY_BUFFER, mesh.b);
   // Konum ve normalden sonra dokulu panoda iki UV, diğerlerinde dört renk bileşeni.
@@ -640,15 +640,16 @@ function bindSurface(X, mesh, model, glow, alpha = 1) {
   const u = X.cur.u;
   gl.uniformMatrix4fv(u.uM, false, model);
   if (u.uAlpha) gl.uniform1f(u.uAlpha, alpha);
-  if (u.uTint) gl.uniform3fv(u.uTint, ONE3);
+  if (u.uTint) gl.uniform3fv(u.uTint, tint || ONE3);
   if (u.uGlow) gl.uniform1f(u.uGlow, glow);
   if (mesh.ib) gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ib);
 }
 
-function drawIndexed(X, mesh, model = ONE_M, alpha = 1) {
+function drawIndexed(X, mesh, model = ONE_M, alpha = 1, tint, range) {
   const gl = X.gl;
-  bindSurface(X, mesh, model, 1, alpha);
-  gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
+  bindSurface(X, mesh, model, 1, alpha, tint);
+  gl.drawElements(gl.TRIANGLES, range ? range.n : mesh.count, gl.UNSIGNED_SHORT,
+    range ? range.o * Uint16Array.BYTES_PER_ELEMENT : 0);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
 }
 // saha çizgileri (beyaz şerit): futsal tarzı ceza yayı, orta yuvarlak, noktalar
@@ -717,37 +718,56 @@ function boardsModel(mbL, mbT) {
 }
 // kafes: direkler, korkuluklar; file ayrı (saydam doku). Kale üstünde file devam eder.
 const FENCE_H = 6.2;
-function fenceModel(mb, mbN, side, split) {
+function fenceModel(mb, mbN, side, split, layered = false) {
   // side: 0 = uzun kenarlar hariç her şey (uçlar ve köşeler), ±1 = o uzun kenar (z işaretine göre)
   const P = rimPath(-0.08, 0.5);
   const post = C('#22382c', -0.35), rail = C('#2a4535', -0.35);
   // Direk zemine oturur. Yalnız üst kapak ve yan yüzler görünür.
   const addPost = (x, z) => mb.cyl(x, 0, z, 0.06, FENCE_H, 0.05, 8, post, post, 't');
+  const heights = [FENCE_H - 0.04, 3.6];
+  const addRail = (i, y) => {
+    const [x0, z0] = P[i], [x1, z1, nx, nz] = P[i + 1];
+    mb.quad([x0, y - 0.04, z0], [x1, y - 0.04, z1], [x1, y + 0.04, z1], [x0, y + 0.04, z0],
+      rail, [(x0 + x1) / 2 - nx, y, (z0 + z1) / 2 - nz]);
+  };
+  // Çoklu çizimde her kenarın raylarını yüksekliklerine göre grupla.
+  // Böylece direğin altı görünse bile üst ray kadrajdan çıkabilir.
+  let railStart = -1;
+  const finishRails = end => {
+    if (railStart < 0) return;
+    for (const y of heights) {
+      for (let i = railStart; i < end; i++) addRail(i, y);
+      split(12);
+    }
+    railStart = -1;
+  };
   let acc = 0, last = -99, nextBlock = 0;
   for (let i = 0; i < P.length - 1; i++) {
-    const [x0, z0] = P[i], [x1, z1, nx1, nz1] = P[i + 1];
+    const [x0, z0] = P[i], [x1, z1] = P[i + 1];
     const L = Math.hypot(x1 - x0, z1 - z0);
     const mz0 = (z0 + z1) / 2, mx0 = (x0 + x1) / 2;
     const long = Math.abs(mz0) > HZ - 0.5 && Math.abs(mx0) < HX - CR + 0.01;
     const mine = side === 0 ? !long : long && Math.sign(mz0) === side;
-    if (!mine) { acc += L; continue; }
-    // Kafesin uzun ve kısa kenarlarını kamera sınaması için parçalara ayır.
-    if (acc >= nextBlock) { split(12); nextBlock = acc + 8; }
+    if (!mine) { finishRails(i); acc += L; continue; }
+    if (layered) {
+      if (railStart < 0) railStart = i;
+    } else if (acc >= nextBlock) { split(12); nextBlock = acc + 8; }
     // kale ağzına (ve direklerin hemen yanına) kafes direği dikilmez; ağzın iki yanına ayrıca dikilir
     const nearMouth = Math.abs(Math.abs(x0) - HX) < 0.4 && Math.abs(z0) < GW / 2 + 0.5;
     if ((acc - last >= 3.4 || i === 0) && !nearMouth) {
       last = acc;
       addPost(x0, z0);
+      if (layered) split();
     }
-    // korkuluklar (üstte ve ortada)
-    const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
-    for (const y of [FENCE_H - 0.04, 3.6]) mb.quad([x0, y - 0.04, z0], [x1, y - 0.04, z1], [x1, y + 0.04, z1], [x0, y + 0.04, z0], rail, [mx - nx1, y, mz - nz1]);
+    // Tekli çizimde ek komut açmamak için eski çevre sırasını koru.
+    if (!layered) for (const y of heights) addRail(i, y);
     // file: panonun üstünden tepeye; kale ağzının üstünde üst direkten tepeye
-    const y0 = inMouth(mx, mz, 0.2) ? GH + 0.04 : BOARD_H;
+    const y0 = inMouth(mx0, mz0, 0.2) ? GH + 0.04 : BOARD_H;
     const u0 = acc / 0.9, u1 = (acc + L) / 0.9;
     mbN.tquad([x0, y0, z0], [x1, y0, z1], [x1, FENCE_H, z1], [x0, FENCE_H, z0], u0, 0, u1, (FENCE_H - y0) / 0.9);
     acc += L;
   }
+  finishRails(P.length - 1);
   if (side === 0) for (const s of [-1, 1]) {
     split(12);
     for (const zs of [-1, 1]) addPost(s * (HX + 0.08), zs * (GW / 2 + 0.55));
@@ -1038,6 +1058,15 @@ function visibleQuads(mesh, vp, limit = mesh.count ?? mesh.n) {
   mesh.range.o = first;
   mesh.range.n = end - first;
   return true;
+}
+
+// Saydam filede üçgen sırasını koru. Görünen aralık, paylaşılan köşeler
+// sıkıştırıldıktan sonra da özgün indeks dizisinin içinde kalır.
+const FENCE_TINT = [0.85, 1, 0.9];
+function drawFenceNet(X, net, vp) {
+  if (!visibleQuads(net, vp)) return;
+  if (net.ib) drawIndexed(X, net, ONE_M, 0.55, FENCE_TINT, net.range);
+  else drawMesh(X, net.range, ONE_M, FENCE_TINT, 0.55);
 }
 
 // Mobilde gölge disklerini aynı sırayla, tek dinamik tampon yüklemesiyle çiz.
@@ -6816,8 +6845,11 @@ Object.assign(Game.prototype, {
     }
     W.fence = [-1, 0, 1].map(sd => {
       const net = new MB('tex');
-      const L = staticMesh(X, (mb, split) => fenceModel(mb, net, sd, split), true, 48);
-      return { L, N: quadMesh(X, net, 8), sd };
+      const layered = !!X.surfaceDraw;
+      const L = staticMesh(X, (mb, split) => fenceModel(mb, net, sd, split, layered), true, layered ? 12 : 48);
+      // Her kale arkasında 58 file dilimi var. İkişer dilimlik kutular
+      // bir kalenin sonuyla diğerinin başını aynı sınıra almaz.
+      return { L, N: quadMesh(X, net, 8, sd ? 4 : 2, 0, true), sd };
     });
     // Çoklu çizim yoksa görünen ilk ve son çubuk arasını tek çağrıda tut.
     W.goalF = [-1, 1].map(s => staticMesh(X,
@@ -8060,9 +8092,7 @@ Object.assign(Game.prototype, {
     gl.uniform4f(uHit, 0, 0, 0, 0);
     gl.bindTexture(gl.TEXTURE_2D, this.tex.fence);
     for (const f of W.fence) {
-      if ((both || f.sd !== c.side) && visibleQuads(f.N, mt.VP, f.N.n)) {
-        drawMesh(X, f.N.range, ONE_M, [0.85, 1, 0.9], 0.55);
-      }
+      if (both || f.sd !== c.side) drawFenceNet(X, f.N, mt.VP);
     }
     gl.bindTexture(gl.TEXTURE_2D, this.tex.gnet);
     const netTime = this.rpOn && this.rp ? this.rp.time : this.time;
