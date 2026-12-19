@@ -82,3 +82,19 @@
   #ky.ky-courier .ky-ready .how div { font-size: 12px; gap: 4px; }
   #ky.ky-courier .ky-ready .ky-goal { display: none; }
 }
+#ky.ky-courier .ky-ready .tt:has(.ky-target) { line-height: 1.4; }
+#ky.ky-courier .ky-ready .ky-target {
+  order: 1;
+  flex: none;
+  border-radius: 8px;
+  padding: 5px 7px;
+  font: 800 12px/1.15 system-ui,sans-serif;
+  letter-spacing: 0;
+  background: #16373b;
+  color: #84fbd1;
+  white-space: nowrap;
+}
+@media (max-width: 380px), (orientation: landscape) and (max-height: 520px) {
+  #ky.ky-courier .ky-ready .tt:has(.ky-target) { font-size: 20px; gap: 5px; }
+  #ky.ky-courier .ky-ready .ky-target { font-size: 11px; padding: 4px 5px; }
+}

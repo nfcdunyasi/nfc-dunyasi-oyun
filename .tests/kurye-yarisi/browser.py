@@ -289,10 +289,13 @@ def run(browser):
     print('OK rain, tunnel boundaries, motion preference, spray, thunder and weather reset')
     assert page.evaluate(Path(__file__).with_name('delivery.js').read_text())
     print('OK finish line, room confirmation, reconnect counts, camera and spectator')
+    records = Path(__file__).with_name('records.js').read_text()
     podium = Path(__file__).with_name('podium.js').read_text()
     for width, height in [(320,568), (568,320), (390,844), (1024,768), (768,1024)]:
         page.set_viewport_size({'width': width, 'height': height})
         assert page.evaluate(podium)
+        assert page.evaluate(records)
+    print('OK personal best, three badges, blocked storage, reload, spectators and viewport bounds')
     print('OK podium, 12 players, ties, unfinished races, spectator, countdown and host controls')
     close_game(page, 'kurye-yarisi')
     assert not errors, errors

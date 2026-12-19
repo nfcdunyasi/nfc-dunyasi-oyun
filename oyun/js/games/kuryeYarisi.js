@@ -5341,6 +5341,14 @@ class Game {
     this.cam = { x: 0, y: 6, z: 8, tx: 0, ty: 1, tz: -10, mode: '', blend: 1, lift: 0, px: 0, py: 0, pz: 0, ptx: 0, pty: 0, ptz: 0 };
     this.place = 0;
     this.panelKey = '';
+    this.recordKey = 'kuryeYarisi:personal:v1';
+    this.personal = {};
+    this.goals = [
+      { id:'gold', name:'Birincilik', earned:r=>r.place===1 },
+      { id:'clean', name:'0 çarpma', earned:r=>r.h===0 },
+      { id:'collect', name:'40+ ürün', earned:r=>r.it>=40 },
+    ];
+    this.readPersonal();
     this.lastBeep = 99;
     this.snd = new Snd();
     this.mats = { a: M.make(), b: M.make(), c: M.make(), sky: M.make(), V: M.make(), P: M.make(), VP: M.make() };
@@ -5946,6 +5954,68 @@ class Game {
     this.snd.tone(1175,t+.12,.17,'sine',.095,null,.006,0,a.out);
   }
 
+  // Sonuç süresi oda tarafından milisaniye cinsinden bildirilir.
+  validTime(ms) {
+    return Number.isInteger(ms) && ms >= KY.MIN_TIME*1000 && ms <= 85000;
+  }
+
+  readPersonal() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(this.recordKey));
+      if (this.validTime(saved?.ms)) {
+        this.personal.ms = Math.min(saved.ms, this.personal.ms ?? Infinity);
+        for (const goal of this.goals) {
+          if (saved[goal.id] === true) this.personal[goal.id] = true;
+        }
+      }
+    } catch { /* Depolama kapalıysa oturumdaki dereceler kalır. */ }
+  }
+
+  saveDelivery(v, row) {
+    this.newBadges = [];
+    this.recordLabel = '';
+    if (!row || v.racing === false || !this.validTime(row.t) ||
+        this.ctx.room?.players?.some(p => p.id === row.id && p.isBot)) return;
+    // Başka bir sekmenin daha iyi derecesini veya rozetlerini koru.
+    this.readPersonal();
+    const prev = this.personal.ms;
+    if (prev == null || row.t < prev) {
+      this.personal.ms = row.t;
+      this.recordLabel = prev == null ? 'İlk derecen' : 'Yeni rekor!';
+    }
+    for (const goal of this.goals) {
+      if (!this.personal[goal.id] && goal.earned(row)) {
+        this.personal[goal.id] = true;
+        this.newBadges.push(goal.id);
+      }
+    }
+    if (!this.recordLabel && !this.newBadges.length) return;
+    try {
+      localStorage.setItem(this.recordKey,JSON.stringify(this.personal));
+    } catch { /* Kotası dolu tarayıcıda da yarış devam eder. */ }
+  }
+
+  recordTime() {
+    return (this.personal.ms/1000).toFixed(3).replace('.',',')+' sn';
+  }
+
+  personalCard(final) {
+    if (!this.personal.ms) return '';
+    const count = this.goals.filter(g=>this.personal[g.id]).length;
+    const badges = this.goals.map(g=>{
+      const earned = this.personal[g.id];
+      const fresh = !final && this.newBadges?.includes(g.id);
+      const state = fresh ? 'Yeni rozet' : earned ? 'Kazanıldı' : 'Hedef';
+      return `<span class="ky-badge${earned ? ' earned' : ''}${fresh ? ' fresh' : ''}" role="img" aria-label="${state} · ${g.name}">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m12 2 3.2 6.5 7.2 1-5.2 5 1.2 7.2-6.4-3.4-6.4 3.4 1.2-7.2-5.2-5 7.2-1Z"/></svg>${g.name}</span>`;
+    }).join('');
+    return `<section class="ky-personal" aria-label="Kişisel rekor ve rozetler">
+      <div class="ky-pb"><strong>${!final && this.recordLabel || 'Kişisel rekor'}</strong>
+        <b>${this.recordTime()}</b><span>${count}/${this.goals.length} rozet</span></div>
+      <div class="ky-badges">${badges}</div>
+    </section>`;
+  }
+
   onPhase(prev, v) {
     const p = v.phase;
     if (p === 'ready') {
@@ -5958,6 +6028,7 @@ class Game {
       this.stopRideAudio();
       this.snd.music('calm');
       const me = v.results?.find((r) => r.id === this.ctx.me);
+      this.saveDelivery(v,me);
       if (me?.place === 1 && me.t) setTimeout(() => this.snd.fx('win'), 300);
     } else if (p === 'final') {
       this.msg('');
@@ -6053,6 +6124,7 @@ class Game {
       </div>
       <div class="ky-ledger">
         ${recap}
+        ${mine ? this.personalCard(final) : ''}
         <ol class="ky-order" aria-label="${final ? 'Toplam puanlar' : 'Süreler ve kazanılan puanlar'}" tabindex="0">${lines}</ol>
         <div class="ky-actions">${actions}</div>
       </div>
@@ -6091,7 +6163,8 @@ class Game {
         const layout = [['r', 'Sağ el'], ['l', 'Sol el'], ['2', 'İki el']].map(([h, label]) =>
           `<button type="button" data-hand="${h}" aria-pressed="${h === this.hand}" class="${h === this.hand ? 'on' : ''}">${label}</button>`).join('');
         html = `<div class="card ky-ready">
-          <div class="tt">Kurye Yarışı</div>
+          <div class="tt">Kurye Yarışı${v.racing && this.personal.ms ?
+            `<span class="ky-target">Rekor ${this.recordTime()}</span>` : ''}</div>
           <div class="sub">Yarış ${v.round}/${v.rounds} · ${weather} · ${lineup}</div>
           <div class="ky-goal">${this.brand.slug === 'nfc' ? 'Siparişi' : esc(this.brand.name) + ' siparişini'} ilk teslim eden kazanır!</div>
           ${first && v.racing ? `<div class="how">

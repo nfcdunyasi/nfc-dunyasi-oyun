@@ -247,3 +247,64 @@
   #ky.ky-courier .ky-results { display: block; overflow-y: auto; touch-action: pan-y; }
   #ky.ky-courier .ky-stage { width: 100%; }
 }
+
+/* Üç rozet hedefi ve bu tarayıcıdaki en iyi teslimat. */
+#ky.ky-courier .ky-personal {
+  flex: none;
+  display: grid;
+  gap: 5px;
+  padding: 8px;
+  border-radius: 13px;
+  background: #16373b;
+  color: #f5fffa;
+  font-size: 13px;
+  font-weight: 750;
+}
+#ky.ky-courier .ky-pb {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 0 3px;
+}
+#ky.ky-courier .ky-pb b { font-size: 16px; color: #84fbd1; }
+#ky.ky-courier .ky-pb span { margin-left: auto; color: #ffd975; }
+#ky.ky-courier .ky-badges {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0,1fr));
+  gap: 5px;
+}
+#ky.ky-courier .ky-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px 0;
+  border-radius: 7px;
+  background: #294b50;
+  color: #e4f5f5;
+  white-space: nowrap;
+  font-size: 12px;
+}
+#ky.ky-courier .ky-badge svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+#ky.ky-courier .ky-badge.earned { color: #281e18; background: #ffe6a3; }
+#ky.ky-courier .ky-badge.earned svg { fill: #ffb318; }
+#ky.ky-courier .ky-badge.fresh { background: #ffda41; }
+@media (prefers-reduced-motion:no-preference) {
+  #ky.ky-courier .ky-badge.fresh svg { animation: kyMedal .55s .3s ease-out; }
+}
+@keyframes kyMedal {
+  50% { transform: scale(1.35) rotate(18deg); }
+}
+@media (max-width: 400px), (max-height: 560px) {
+  #ky.ky-courier .ky-personal { padding: 5px; gap: 4px; font-size: 12px; }
+  #ky.ky-courier .ky-pb b { font-size: 14px; }
+  #ky.ky-courier .ky-badge { font-size: 11px; gap: 3px; }
+  #ky.ky-courier .ky-badge svg { width: 13px; height: 13px; }
+}
