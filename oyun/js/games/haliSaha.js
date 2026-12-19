@@ -627,7 +627,7 @@ function drawIndexed(X, mesh, model = ONE_M) {
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
 }
 // saha çizgileri (beyaz şerit): futsal tarzı ceza yayı, orta yuvarlak, noktalar
-function linesModel(mb) {
+function linesModel(mb, split) {
   const Wc = C('#f3f6f0', -0.2), w = 0.07, y = 0.006;
   const up = [0, 1, 0];
   const ribbon = (pts) => {
@@ -640,9 +640,11 @@ function linesModel(mb) {
   const arcP = (cx, cz, r, a0, a1, n = 24) => Array.from({ length: n + 1 }, (_, i) => { const a = a0 + (a1 - a0) * (i / n); return [cx + Math.cos(a) * r, cz + Math.sin(a) * r]; });
   // dış çizgi (duvardan 0,35 m içeride)
   ribbon(rimPath(0.35, 1).map((p) => [p[0], p[1]]));
+  split(12);
   ribbon([[0, -HZ + 0.35], [0, HZ - 0.35]]);
   ribbon(arcP(0, 0, CC, 0, TAU, 48));
   mb.disc(0, y + 0.001, 0, 0.16, 0.16, 16, Wc);
+  split(16);
   for (const s of [-1, 1]) {
     const gx = s * (HX - 0.35);
     // ceza yayı: direklerden çeyrek daireler + düz çizgi
@@ -652,6 +654,7 @@ function linesModel(mb) {
     ribbon(pts);
     mb.disc(s * (HX - 6), y + 0.001, 0, 0.13, 0.13, 14, Wc);
     mb.disc(s * (HX - 10), y + 0.001, 0, 0.11, 0.11, 14, Wc);
+    split(16);
   }
 }
 // kenar panoları: iç yüz reklam (dokulu), üst kapak ve dış yüz (düz)
@@ -704,7 +707,7 @@ function fenceModel(mb, mbN, side, split) {
     const mine = side === 0 ? !long : long && Math.sign(mz0) === side;
     if (!mine) { acc += L; continue; }
     // Kafesin uzun ve kısa kenarlarını kamera sınaması için parçalara ayır.
-    if (acc >= nextBlock) { split(); nextBlock = acc + 8; }
+    if (acc >= nextBlock) { split(12); nextBlock = acc + 8; }
     // kale ağzına (ve direklerin hemen yanına) kafes direği dikilmez; ağzın iki yanına ayrıca dikilir
     const nearMouth = Math.abs(Math.abs(x0) - HX) < 0.4 && Math.abs(z0) < GW / 2 + 0.5;
     if ((acc - last >= 3.4 || i === 0) && !nearMouth) {
@@ -721,7 +724,7 @@ function fenceModel(mb, mbN, side, split) {
     acc += L;
   }
   if (side === 0) for (const s of [-1, 1]) {
-    split();
+    split(12);
     for (const zs of [-1, 1]) addPost(s * (HX + 0.08), zs * (GW / 2 + 0.55));
   }
 }
@@ -848,21 +851,28 @@ function indexStatic(mb) {
 
 // Sabit, aydınlatılan nesneler aynı WebGL tamponunda kalır. Dünya konumundaki
 // köşelerden her grubun sınırlarını sadece saha oluşturulurken hesapla.
-function staticMesh(X, fill, indexed = false) {
+function staticMesh(X, fill, indexed = false, gapTriangles = 0) {
   const mb = new MB(), parts = [];
   let start = 0;
-  function split() {
-    const d = mb.d, end = d.length;
-    if (end === start) return;
+  function bounds(first, end) {
+    const d = mb.d;
     const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
     // MB lit düzeni her köşe için konum, normal ve renk içerir.
-    for (let i = start; i < end; i += 10) {
+    for (let i = first; i < end; i += 10) {
       for (let k = 0; k < 3; k++) {
         lo[k] = Math.min(lo[k], d[i + k]);
         hi[k] = Math.max(hi[k], d[i + k]);
       }
     }
-    parts.push({ lo, hi, first: start / 10, end: end / 10 });
+    return { lo, hi, first: first / 10, end: end / 10 };
+  }
+  // Uzun şeritleri ve tribün sıralarını, görünen aralığı daraltabilmek
+  // için küçük üçgen gruplarına ayır. Tampon ve üçgen sırası değişmez.
+  function split(triangles) {
+    const end = mb.d.length;
+    if (end === start) return;
+    const stride = triangles > 0 ? triangles * 3 * 10 : end - start;
+    for (let i = start; i < end; i += stride) parts.push(bounds(i, Math.min(i + stride, end)));
     start = end;
   }
   fill(mb, split);
@@ -870,6 +880,7 @@ function staticMesh(X, fill, indexed = false) {
   const packed = indexed && indexStatic(mb);
   const mesh = packed ? buildIndexed(X, packed) : mb.build(X);
   mesh.parts = parts;
+  mesh.maxGap = gapTriangles * 3;
   mesh.range = { b: mesh.b, kind: mesh.kind, o: 0, n: 0 };
   return mesh;
 }
@@ -910,9 +921,10 @@ function quadBlocks(data, stride, crowd = false, group = 16) {
   return parts;
 }
 
-function quadMesh(X, mb, stride, group) {
+function quadMesh(X, mb, stride, group, gapTriangles = 0) {
   const mesh = mb.build(X);
   mesh.parts = quadBlocks(mb.d, stride, false, group);
+  mesh.maxGap = gapTriangles * 3;
   mesh.range = { b: mesh.b, kind: mesh.kind, o: 0, n: 0 };
   return mesh;
 }
@@ -961,16 +973,15 @@ class ContactShadows {
 }
 
 function drawStatic(X, mesh, vp, glow = 1) {
-  // Ardışık görünür grupları tek çağrıda gönder. Gölge çizimi tam ağı kullanır.
-  const { parts, range } = mesh;
+  // Küçük boşluklarda ek çağrı açma. Sınır, indeksli ve düz tamponlarda
+  // ilk köşeden itibaren sayılır. Saydam yüzler bu yolu kullanmaz.
+  const { parts, range, maxGap = 0 } = mesh;
   let gl = null;
   range.n = 0;
   for (let i = 0; i <= parts.length; i++) {
     const part = parts[i];
-    if (part && boxInFrame(part, vp)) {
-      if (!range.n) range.o = part.first;
-      range.n = part.end - range.o;
-    } else if (range.n) {
+    if (part && !boxInFrame(part, vp)) continue;
+    if (range.n && (!part || part.first > range.o + range.n + maxGap)) {
       if (mesh.ib) {
         // Aynı tribünün ayrı görünür bölümleri için tamponu bir kez bağla.
         if (!gl) { bindIndexed(X, mesh, ONE_M, glow); gl = X.gl; }
@@ -978,15 +989,19 @@ function drawStatic(X, mesh, vp, glow = 1) {
       } else drawMesh(X, range, ONE_M, ONE, 1, glow);
       range.n = 0;
     }
+    if (part) {
+      if (!range.n) range.o = part.first;
+      range.n = part.end - range.o;
+    }
   }
   if (gl) gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
 }
 
-function drawPitchLines(X, mesh) {
+function drawPitchLines(X, mesh, vp) {
   const gl = X.gl;
   gl.enable(gl.POLYGON_OFFSET_FILL);
   gl.polygonOffset(-1, -3);
-  drawMesh(X, mesh, ONE_M);
+  drawStatic(X, mesh, vp);
   gl.disable(gl.POLYGON_OFFSET_FILL);
 }
 
@@ -1052,7 +1067,7 @@ function envModel(mb, mbT, seed, split) {
     const [x0, z0, nx0, nz0] = P[i], [x1, z1, nx1, nz1] = P[i + 1];
     mb.quadN([x0, 0.01, z0], [x1, 0.01, z1], [x1 - nx1 * 2.6, 0.01, z1 - nz1 * 2.6], [x0 - nx0 * 2.6, 0.01, z0 - nz0 * 2.6], up, up, up, up, pave);
   }
-  split();
+  split(12);
   // Cephe önce derinlik yazsın. Pencere ve panoların örttüğü
   // taşıyıcı duvarı daha sonra çizerek piksel yükünü azalt.
   // Kale arkasındaki camlı kulüp katı, oyuncu tüneli ve kafese asılı skor ekranı.
@@ -1079,7 +1094,7 @@ function envModel(mb, mbT, seed, split) {
     mb.box(x - 0.13, 3.98, -3.88, x + 0.13, 6.10, 3.88, dark);
     const face = x - s * 0.17;
     mbT.tquad([face, 4.1, -s * 3.76], [face, 4.1, s * 3.76], [face, 5.98, s * 3.76], [face, 5.98, -s * 3.76], 0, 0, 1, 1, [x, 4, 0]);
-    split();
+    split(12);
   }
   // uzak apartmanlar (ışıklı pencereler)
   for (let i = 0; i < 46; i++) {
@@ -1164,7 +1179,8 @@ function standModel(mb, s, seed, split) {
   // koltuklar: her sırada 0,58 m arayla, merdiven boşlukları hariç; tribün yarısına göre renk blokları
   const SEAT = [C('#d8382e', -0.35), C('#2f6fe3', -0.35), C('#e9e9e4', -0.35), C('#f2c230', -0.35)];
   // Kamera alt basamakları görürken üst sıralar kadraj dışında kalabilir.
-  // Aynı bölümün sıralarını art arda tut, görünenleri tek çağrıda çiz.
+  // Bir sıra soldan sağa, sonraki sağdan sola. Kamera kaleye gidince
+  // kadraj dışında kalan iki sıra ucu aynı boşlukta birleşir.
   const seats = [[]];
   for (let x = -ST_X + 0.45; x < ST_X - 0.3; x += 0.58) {
     const block = seats[seats.length - 1];
@@ -1172,8 +1188,9 @@ function standModel(mb, s, seed, split) {
       if (block.length) seats.push([]);
     } else block.push(x);
   }
-  for (const block of seats) for (let r = 0; r < ST_N; r++) {
-    split();
+  const reversed = seats.slice().reverse().map(block => block.slice().reverse());
+  for (let r = 0; r < ST_N; r++) for (const block of r % 2 ? reversed : seats) {
+    split(8);
     const { z1, y } = stRow(r), zb = z1 - 0.16;
     for (const x of block) {
       const col = x < -4 ? SEAT[(r + 7) % 9 === 0 ? 2 : 0] : x > 4 ? SEAT[(r + 3) % 9 === 0 ? 2 : 1] : SEAT[r % 3 === 0 ? 3 : 2];
@@ -1182,7 +1199,7 @@ function standModel(mb, s, seed, split) {
       mb.quad([xa, y + 0.42, zf(zb - 0.36)], [xb, y + 0.42, zf(zb - 0.36)], [xb, y + 0.42, zf(zb)], [xa, y + 0.42, zf(zb)], shade(col, 0.85), [x, y - 2, zf(zb)]);
     }
   }
-  split();
+  split(8);
   // merdiven boşlukları: sarı kenarlı açık şerit
   for (const ax of ST_AISLE) for (let r = 0; r < ST_N; r++) {
     const { z0, z1, y } = stRow(r);
@@ -1201,7 +1218,7 @@ function standModel(mb, s, seed, split) {
     const [, y, z] = flagBase(x, r, s);
     mb.cyl(x, y - 1.25, z, 0.035, 2.58, 0.026, 5, C('#d0deef', 0));
   }
-  split();
+  split(12);
   // Öne yükselen çatı, takım renklerinde alın, kafes kiriş ve projektör sıraları.
   const zR0 = ST_Z0 + 0.9, yF = yR + 0.55, th = 0.32;
   mb.quad([-ST_X - 0.6, yR, zf(zB + 0.2)], [ST_X + 0.6, yR, zf(zB + 0.2)], [ST_X + 0.6, yF, zf(zR0)], [-ST_X - 0.6, yF, zf(zR0)], roofC, [0, yR - 5, zf((zB + zR0) / 2)]);
@@ -6465,16 +6482,18 @@ Object.assign(Game.prototype, {
     const glow = [];
     const W = { seed };
     W.turf = buildIndexed(X, turfGrid(seed));
-    W.lines = mk(linesModel);
+    // Görünmeyen aralıklar zeminde 42, tribün ve çevre panolarında 48
+    // üçgene kadar tek çağrıda kalır. Daha geniş boşlukları atla.
+    W.lines = staticMesh(X, linesModel, false, 42);
     {
       const a = new MB(), t = new MB('tex');
       boardsModel(a, t);
-      W.boardsL = quadMesh(X, a, 10, 12); // dört pano, her birinde üç kaplama yüzü
-      W.boardsT = quadMesh(X, t, 8, 4);
+      W.boardsL = quadMesh(X, a, 10, 6, 48); // iki pano, her birinde üç kaplama yüzü
+      W.boardsT = quadMesh(X, t, 8, 2, 16);
     }
     W.fence = [-1, 0, 1].map(sd => {
       const net = new MB('tex');
-      const L = staticMesh(X, (mb, split) => fenceModel(mb, net, sd, split), true);
+      const L = staticMesh(X, (mb, split) => fenceModel(mb, net, sd, split), true, 48);
       return { L, N: quadMesh(X, net, 8), sd };
     });
     W.goalF = [-1, 1].map(s => staticMesh(X, mb => goalFrameModel(mb, s)));
@@ -6486,10 +6505,10 @@ Object.assign(Game.prototype, {
       }
     });
     const sign = new MB('tex');
-    W.env = staticMesh(X, (mb, split) => envModel(mb, sign, seed, split));
+    W.env = staticMesh(X, (mb, split) => envModel(mb, sign, seed, split), false, 42);
     W.sign = quadMesh(X, sign, 8, 1);
     // tribünler (iki uzun kenar; yalnız kameranın karşısındaki çizilir) + seyirciler
-    W.stand = [-1, 1].map((sd) => ({ sd, m: staticMesh(X, (mb, split) => standModel(mb, sd, seed, split), true) }));
+    W.stand = [-1, 1].map((sd) => ({ sd, m: staticMesh(X, (mb, split) => standModel(mb, sd, seed, split), true, 48) }));
     {
       const gl = X.gl;
       W.crowd = [-1, 1].map((sd) => {
@@ -7524,7 +7543,7 @@ Object.assign(Game.prototype, {
       detailOn(X, 0);
     }
     if (!env) {
-      drawPitchLines(X, W.lines);
+      drawPitchLines(X, W.lines, mt.VP);
       drawEnvironment(X, W.env, mt.VP);
     }
     drawIndexed(X, snow ? this.ballMS : this.ballM, this.ballMat(mt.c, replay?.ball));
@@ -7532,7 +7551,7 @@ Object.assign(Game.prototype, {
       useProg(X, this.arenaProg, F, tod);
       gl.uniform2f(this.arenaProg.u.uFogR, fogA, fogB);
     }
-    if (visibleQuads(W.boardsL, mt.VP)) drawMesh(X, W.boardsL.range, ONE_M);
+    drawStatic(X, W.boardsL, mt.VP);
     const both = (c.ce || 0) > 0.02;
     detailOn(X, 0.16, 0.7, 0.7);
     for (const st of W.stand) if (both || st.sd !== c.side) drawStatic(X, st.m, mt.VP, 1.4);
@@ -7598,7 +7617,7 @@ Object.assign(Game.prototype, {
       if (adsVisible) {
         gl.uniform1f(X.tex.u.uSelf, 0.55);
         gl.bindTexture(gl.TEXTURE_2D, this.tex.ads);
-        drawMesh(X, W.boardsT.range, ONE_M);
+        drawStatic(X, W.boardsT, mt.VP);
       }
       // scoreKey yüklenen son dokuyu tutar. Pano geri döndüğü ilk karede saati yakalar.
       if (signVisible) {
@@ -7620,7 +7639,7 @@ Object.assign(Game.prototype, {
       if (lateGrass) this.drawGrass(turf, F, tod, fogA, fogB, c.side, snow, distant, mid);
       useProg(X, env, F, tod);
       gl.uniform2f(env.u.uFogR, fogA, fogB);
-      drawPitchLines(X, W.lines);
+      drawPitchLines(X, W.lines, mt.VP);
       drawEnvironment(X, W.env, mt.VP, (replay || lateGrass) && this.compactField());
     }
     gl.depthMask(false);

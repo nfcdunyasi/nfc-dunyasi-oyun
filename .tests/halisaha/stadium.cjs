@@ -13,7 +13,7 @@ function part(a, b, text = src) {
 }
 
 // Gerçek tribün ve çit modellerini üret. Yalnız WebGL yükleme ve çizim çağrılarını taklit et.
-const { HS, MB, M, turfGrid, envModel, standModel, fenceModel, lightMastModel, staticMesh, drawStatic, drawEnvironment, groundFillsView, crowdVerts, quadBlocks, quadMesh, visibleQuads, ContactShadows, goalNetModel, GOAL_NET_BOUNDS } =
+const { HS, MB, M, turfGrid, linesModel, boardsModel, envModel, standModel, fenceModel, lightMastModel, staticMesh, drawStatic, drawEnvironment, groundFillsView, crowdVerts, quadBlocks, quadMesh, visibleQuads, ContactShadows, goalNetModel, GOAL_NET_BOUNDS } =
   Function("clamp", "upload", "drawMesh", "detailOn", [
     part("const M = {", "/* ============================ WebGL", engine),
     part("const hexRGB =", "\n", engine), part("const C = (h,", "\n", engine),
@@ -23,7 +23,7 @@ const { HS, MB, M, turfGrid, envModel, standModel, fenceModel, lightMastModel, s
     part("function crowdVerts(", "// sabit tohumlu rastgele"), part("const KY_R =", "\n"),
     part("const { HX, HZ, GW, GH, GD,", "// tribün seyircileri:"),
     "const ONE = [], ONE_M = [];",
-    "return { HS, MB, M, turfGrid, envModel, standModel, fenceModel, lightMastModel, staticMesh, drawStatic, drawEnvironment, groundFillsView, crowdVerts, quadBlocks, quadMesh, visibleQuads, ContactShadows, goalNetModel, GOAL_NET_BOUNDS };"
+    "return { HS, MB, M, turfGrid, linesModel, boardsModel, envModel, standModel, fenceModel, lightMastModel, staticMesh, drawStatic, drawEnvironment, groundFillsView, crowdVerts, quadBlocks, quadMesh, visibleQuads, ContactShadows, goalNetModel, GOAL_NET_BOUNDS };"
   ].join("\n"))((v, a, b) => Math.min(b, Math.max(a, v)),
     (_, d, kind) => ({ b: d, n: d.length / ({lit: 10, tex: 8, un: 7})[kind], kind }),
     (calls, r) => calls.push([r.o, r.n]),
@@ -96,8 +96,8 @@ test("Tribün ve çit köşeleri paylaşılırken renk, normal, üçgen sırası
     ...[-1,0,1].map(s=>(mb,split)=>fenceModel(mb,new MB("tex"),s,split))
   ];
   let multiple=false;
-  for (const fill of models) {
-    const raw=staticMesh(null,fill), mesh=staticMesh(X,fill,true);
+  for (const fill of models) for (const gap of [0,48]) {
+    const raw=staticMesh(null,fill,false,gap), mesh=staticMesh(X,fill,true,gap);
     const ix=mesh.ib.data;
     assert.ok(ix instanceof Uint16Array);
     assert.equal(mesh.count,raw.n);
@@ -618,6 +618,67 @@ test("Saha kamerası görünmeyen projektör kasasını ve üst koltuk sıralar�
           return dot(3)+s*dot(axis) < 0;
         });
         assert.ok([0,1].some(axis => outside(axis, 1) || outside(axis, -1)));
+      }
+    }
+  }
+});
+
+test("Görünen gruplar arasındaki küçük boşluklar birleştirilir, ilk ve son gizli üçgenler atlanır", () => {
+  const vp = M.make();
+  vp[0] = vp[5] = vp[10] = vp[15] = 1;
+  const fill = (mb, split) => {
+    for (const x of [8, 0, 8, 8, 0, 8, 8, 8, 0, 8]) {
+      for (const [u,v] of [[0,0],[0.5,0],[0,0.5]]) mb.d.push(x+u,v,0,0,0,1,1,1,1,1);
+    }
+    split(1);
+  };
+  const mesh = staticMesh(null, fill, false, 2), calls = [];
+  drawStatic(calls, mesh, vp);
+  assert.deepEqual(calls, [[3,12],[24,3]]);
+  vp[12] = -30;
+  drawStatic(calls, mesh, vp);
+  assert.equal(calls.length, 2);
+  vp[12] = 0;
+  drawStatic(calls, staticMesh(null, fill), vp);
+  assert.deepEqual(calls.slice(2), [[3,3],[12,3],[24,3]]);
+});
+
+test("Dikey ve yatay kamerada çizgi, pano ve tribün üçgenleri yalnız ortak bir dış düzlemde elenir", () => {
+  const lit = new MB(), tex = new MB("tex");
+  boardsModel(lit, tex);
+  const lines = staticMesh(null, linesModel, false, 42);
+  const boards = quadMesh(null, lit, 10, 6, 48);
+  const ads = quadMesh(null, tex, 8, 2, 16);
+  const P = M.make(), V = M.make(), vp = M.make();
+  for (const side of [-1,1]) {
+    const stand = staticMesh(null, (mb,split) => standModel(mb,-side,48,split), false, 48);
+    for (const aspect of [390/844,844/390]) for (const x of [-16,0,16]) {
+      M.persp(P, 0.56, aspect, 0.4, 420);
+      M.look(V, x, 11.63, side*14.9, x, 0, -side*2.05);
+      M.mul(vp, P, V);
+      for (const mesh of [lines,boards,ads,stand]) {
+        const calls = [];
+        if (mesh === ads) {
+          if (visibleQuads(mesh,vp)) drawStatic(calls,mesh,vp);
+        } else drawStatic(calls, mesh, vp);
+        let end = 0, kept = 0;
+        const sent = new Uint8Array(mesh.n), stride = mesh === ads ? 8 : 10;
+        for (const [first,n] of calls) {
+          assert.ok(first>=end && n>0 && first+n<=mesh.n);
+          assert.equal(first%3+n%3, 0);
+          sent.fill(1, first, first+n);
+          kept += n;
+          end = first+n;
+        }
+        assert.ok(kept>0 && kept<mesh.n);
+        for (let i=0; i<mesh.n; i+=3) if (!sent[i]) {
+          const outside = (axis, sign) => [i,i+1,i+2].every(j => {
+            const o = j*stride, d = mesh.b;
+            const dot = k => vp[k]*d[o]+vp[k+4]*d[o+1]+vp[k+8]*d[o+2]+vp[k+12];
+            return dot(3)+sign*dot(axis) < 0;
+          });
+          assert.ok([0,1].some(axis => outside(axis,1) || outside(axis,-1)));
+        }
       }
     }
   }
