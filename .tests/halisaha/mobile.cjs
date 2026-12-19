@@ -204,6 +204,26 @@ function onlineField() {
   return g;
 }
 
+test("Duran top ilk karede işaretin üstünde, oyuncular yeni dizilişte başlar", () => {
+  for (const sub of ["pen","fk"]) {
+    const g = onlineField();
+    g.lastStateAt = performance.now();
+    g.snaps.push({t:3900, P:[[17,0,0,0,0,0]]});
+    g.ents[0].rx = 17;
+    Object.assign(g.ball, {key:"1|0", x:17, y:1, z:-1, ox:2, oy:1, oz:-1, trail:[[17,1,-1]]});
+    const sp = {x:14.5, z:sub==="pen" ? 0 : 3};
+    g.ingest({...g.view, sub, sp, rs:6, ctl:1, P:[[13.8,sp.z,0,0,0,0]]});
+    assert.deepEqual(g.snaps.map(s=>s.t),[4100]);
+    assert.equal(g.ents[0].rx,undefined);
+    const b = g.ball;
+    assert.deepEqual([b.x,b.z,b.ox,b.oy,b.oz,b.trail.length,b.key],[sp.x,sp.z,0,0,0,0,""]);
+    b.trail.push([b.x,b.y,b.z]);
+    g.ingest({...g.view, sub, sp, rs:6, ctl:1, srv:4180, P:[[13.8,sp.z,0,0,0,0]]});
+    assert.deepEqual(g.snaps.map(s=>s.t),[4100,4180]);
+    assert.equal(b.trail.length,1);
+  }
+});
+
 test("Botu devralırken güncel konum bir kez gider, onay gelmeden başarı gösterilmez", () => {
   const g = onlineField(), tips = [];
   g.inputVec = () => [0,0];

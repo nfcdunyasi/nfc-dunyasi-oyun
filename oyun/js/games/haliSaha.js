@@ -4887,6 +4887,14 @@ class Game {
       }
     }
     if (v.P) {
+      // Duran top yeni bir dizilişle başlar. Faul konumundan işarete
+      // kaydırmak hem ilk vuruşu hem de kaydın başını yanlış gösterir.
+      if (v.rs !== this.rs && v.sp && (v.sub === 'pen' || v.sub === 'fk')) {
+        this.snaps.length = 0;
+        for (const e of this.ents) e.rx = undefined;
+        Object.assign(this.ball, { key: '', x: v.sp.x, y: BR, z: v.sp.z, ox: 0, oy: 0, oz: 0 });
+        this.ball.trail.length = 0;
+      }
       this.snaps.push({ t: v.srv || this.srvNow(), P: v.P, sl: v.sl });
       if (this.snaps.length > 24) this.snaps.shift();
     }
@@ -6684,9 +6692,18 @@ Object.assign(Game.prototype, {
   recFrame() {
     const v = this.view, now = performance.now();
     if ((this.rp && this.rp.frames) || !v || v.phase !== 'play') return;
-    if (!(v.sub === 'live' || v.sub === 'ko' || (v.sub === 'goal' && now - (this.goalAt || 0) < 700))) return;
+    // Yakın duran toplarda uçuş tek başına tekrar için çok kısa kalabilir.
+    if (!(v.sub === 'live' || this.setP() || (v.sub === 'goal' && now - (this.goalAt || 0) < 700))) return;
     const R = this.rec || (this.rec = []);
+    // Yeni dizilişe geçildiğinde faul öncesinin pozlarını araya karıştırma.
+    if (this.recRs !== v.rs) {
+      this.recRs = v.rs;
+      R.length = 0;
+    }
     if (R.length && now - R[R.length - 1].t < 26) return;
+    // Bağlantı sonradan geldiyse kısa bir parçayı tam vuruş sayma.
+    const fromSpot = !R.length && (v.sub === 'pen' || v.sub === 'fk') &&
+      this.seg?.k === v.sub && Math.abs(this.srvNow() - this.seg.t0) <= 250;
     // Süresi geçen örneği yeniden kullan. Oynatılan kayıt bu kuyruktan ayrıdır.
     const n = this.ents.length;
     const old = R.length && now - R[0].t > 3600 ? R.shift() : null;
@@ -6702,7 +6719,7 @@ Object.assign(Game.prototype, {
     if (this.ref) { const a = this.ref.a; rf = old?.rf || new Float32Array(42); rf[0] = a.x; rf[1] = a.z; rf[2] = a.yaw; rf[3] = a.ground; rf[4] = a.air; rf.set(a.p, 5); }
     const b = old?.b || new Float32Array(12);
     b[0] = B.x; b[1] = B.y; b[2] = B.z; b.set(B.R, 3);
-    R.push({ t: now, time: this.time, E, rf, b });
+    R.push({ t: now, time: this.time, E, rf, b, fromSpot });
     while (R.length > 2 && now - R[0].t > 3600) R.shift();
   },
   startReplay(team) {
@@ -6737,8 +6754,13 @@ Object.assign(Game.prototype, {
       const F = (this.rec || []).filter((f) => f.t >= rp.g - 2100 && f.t <= rp.g + 500);
       this.rec = [];
       // Düşük kare hızında da ara pozları hesapla. Uzun kesinti veya eksik gol anını gösterme.
-      if (F.length < 6 || F[0].t > rp.g - 800 || F[F.length - 1].t < rp.g - 150 ||
-          F.some((f, i) => i > 0 && f.t - F[i - 1].t > 650)) { this.rp = null; return false; }
+      // İlk dokunuşla atılan penaltı 800 ms'den kısa sürebilir. Yalnız
+      // hazırlığı, vuruşu ve golü kapsayan kesintisiz kısa kaydı oynat.
+      const brief = F.length > 0 && F[0].t > rp.g - 800;
+      const complete = !brief || (F[0].fromSpot && rp.strike?.at > F[0].t &&
+        rp.strike.at <= rp.g && F[F.length - 1].t >= rp.g);
+      if (F.length < 6 || !complete || F[F.length - 1].t < rp.g - 150 ||
+          F.some((f, i) => i > 0 && f.t - F[i - 1].t > (brief ? 180 : 650))) { this.rp = null; return false; }
       rp.frames = F; rp.t0 = F[0].t; rp.t1 = F[F.length - 1].t;
       rp.gx = Math.sign(F[F.length - 1].b[0]) || 1;
       // Canlı animasyonun eklem açıları ve kamera takibi tekrar sırasında da sürer.

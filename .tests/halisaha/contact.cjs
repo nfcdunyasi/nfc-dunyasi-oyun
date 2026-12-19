@@ -171,3 +171,82 @@ test("Kayıt dizisi yeniden kullanılırken kayıp oyuncunun eski pozu geçersiz
   assert.equal(g.rec[0].b,first.b);
   assert.equal(g.rec[0].b[0],8);
 });
+
+function deadBallReplay(kind, { gap = false, quick = false, late = false } = {}) {
+  const goal = performance.now() - 750;
+  const sounds = [];
+  const g = Object.assign(Object.create(Game.prototype), {
+    ents:[], cam:{side:1}, view:{phase:"play",sub:"live",rs:2}, goalAt:performance.now(),
+    ball:{x:-10,y:HS.BR,z:0,R:new Float32Array(9)}, netHits:[],
+    el:{progress:{style:{}}}, snd:{fx(k){ sounds.push(k); }},
+    pitchFx(k){ sounds.push(k); }
+  });
+  function sample(t,x) {
+    g.ball.x = x;
+    g.time = t / 1000;
+    g.recFrame();
+    if (g.rec?.at(-1)?.time === g.time) g.rec.at(-1).t = goal + t;
+  }
+  sample(-2080,-10);
+  g.view.rs++;
+  g.view.sub = kind;
+  g.seg = {k:kind,t0:1000};
+  g.srvNow = () => late ? 2000 : 1040;
+  for (let t=quick ? -600 : -1880; t < -250; t+=50) {
+    if (!gap || (quick ? t === -600 : t < -1200) || t > -400) sample(t,14.5);
+  }
+  g.view.sub = "live";
+  for (let t=-250; t<0; t+=50) sample(t,14.5+(t+250)*0.022);
+  g.view.sub = "goal";
+  g.lastStrike = {at:goal-250,fx:"kick",power:1};
+  g.startReplay(0);
+  for (let t=0; t<=450; t+=50) sample(t,20.2);
+  if (g.rp) Object.assign(g.rp,{g:goal,at:performance.now()-10});
+  return {g,goal,sounds};
+}
+
+for (const kind of ["pen","fk"]) {
+  test(kind+" • 250 ms'de gelen gol hazırlıktan başlar, faul öncesine atlamaz", () => {
+    const {g,goal,sounds}=deadBallReplay(kind);
+    assert.equal(g.stepReplay(),true);
+    assert.equal(g.rp.t0,goal-1880);
+    assert.equal(g.rp.ball.x,14.5);
+    assert.deepEqual(sounds,["replay"]);
+    g.rpOn=true;
+    g.rp.at=performance.now()-1700/0.6;
+    assert.equal(g.stepReplay(),true);
+    assert.ok(g.rp.ball.x>14.5);
+    assert.equal(g.stepReplay(),true);
+    assert.deepEqual(sounds,["replay","kick"]);
+    g.rp.at=performance.now()-4000;
+    assert.equal(g.stepReplay(),false);
+    assert.equal(g.rp,null);
+    assert.equal(g.snd.replaying,false);
+  });
+}
+
+test("Penaltı hazırlığı sırasında uzun bir kesinti varsa eksik tekrar oynatılmaz", () => {
+  const {g,sounds}=deadBallReplay("pen",{gap:true});
+  assert.equal(g.stepReplay(),false);
+  assert.equal(g.rp,null);
+  assert.deepEqual(sounds,[]);
+});
+
+test("İlk dokunuşta gol olan kısa penaltı başından sonuna kayıtlıysa oynatılır", () => {
+  const {g,goal}=deadBallReplay("pen",{quick:true});
+  assert.equal(g.stepReplay(),true);
+  assert.equal(g.rp.t0,goal-600);
+  assert.equal(g.rp.ball.x,14.5);
+});
+
+test("Kısa kayıtta geç katılma, eksik vuruş veya ara boşluk varsa tekrar açılmaz", () => {
+  for (const cause of ["late","strike","gap","live","end"]) {
+    const {g,goal,sounds}=deadBallReplay(cause==="live"?"live":"pen",
+      {quick:true,late:cause==="late",gap:cause==="gap"});
+    if (cause==="strike") g.rp.strike=null;
+    if (cause==="end") g.rec=g.rec.filter(f=>f.t<goal);
+    assert.equal(g.stepReplay(),false,cause);
+    assert.equal(g.rp,null);
+    assert.deepEqual(sounds,[]);
+  }
+});
