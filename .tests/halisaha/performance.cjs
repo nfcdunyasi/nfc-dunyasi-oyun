@@ -633,6 +633,67 @@ function measuredPitch(w = 844, h = 390, target = 1.1) {
   return { q, width, feed, recover };
 }
 
+test("Kale önünde ölçüme yayılan yoğun takılmalarda ikinci ölçüm beklenmez", () => {
+  // Yağmurlu 5'e 5 maçlardan birer tam ölçüm. İkinci ölçümü beklemek
+  // her iki kayıtta da 53 kare daha aynı boyutta kalmaya yol açıyordu.
+  const samples = [
+    [
+      33.3, 33.3, 16.7, 50, 16.7, 33.3, 33.4, 16.6, 16.7, 33.3, 50, 16.7, 33.3,
+      16.6, 33.4, 16.7, 33.4, 16.6, 33.3, 33.4, 16.6, 16.6, 33.4, 16.7, 33.3, 16.7,
+      16.6, 33.4, 33.3, 16.7, 33.3, 16.7, 33.3, 16.7, 16.6, 33.3, 33.4, 66.6, 50,
+      50, 33.4, 50, 33.3, 16.7, 16.7, 33.3, 16.7, 33.3, 33.3, 16.6, 16.7, 50,
+      16.7
+    ],
+    [
+      33.3, 16.6, 66.7, 33.3, 50, 33.4, 66.6, 50, 116.7, 100, 66.7, 33.2, 16.8,
+      33.3, 16.6, 33.4, 16.7, 16.6, 33.3, 16.7, 33.3, 16.7, 33.3, 16.7, 16.7, 16.6,
+      16.6, 33.4, 16.7, 16.7, 16.6, 16.7, 33.3, 16.6, 33.4, 33.3, 33.3, 33.4, 16.7,
+      50, 49.9, 33.4, 33.4, 33.3, 33.3
+    ],
+  ];
+  for (const frames of samples) {
+    const { q, width, feed } = measuredPitch();
+    for (const ms of frames.slice(0,-1)) feed(1,ms);
+    assert.equal(width(),608);
+    feed(1,frames.at(-1));
+    assert.equal(width(),519);
+    assert.equal(q.frames,0);
+    feed(75,20);
+    assert.equal(width(),608);
+  }
+});
+
+test("Kısa takılma kümesi veya sınırdaki 30 FPS son çözünürlük kademesini açmaz", () => {
+  for (const groups of [
+    // Aynı beş takılma yalnız başta, ortada veya sonda.
+    [[5,50],[25,34],[20,20]], [[20,20],[5,50],[25,34]], [[20,20],[25,34],[5,50]],
+    // Uzun beklemenin kendi süresi takılmaları yayılmış gibi göstermesin.
+    [[4,50],[16,31],[4,20],[1,400],[10,20],[4,31]],
+    [[1,400],[34,33]], [[45,33.4]], [[22,33],[1,50],[22,33]],
+    // Dört takılma veya %10 altı sıklık.
+    [[2,50],[25,34],[21,22],[2,50]], [[3,50],[25,34],[25,16],[2,50]]
+  ]) {
+    const { q, width, feed } = measuredPitch();
+    for (const [n,ms] of groups) feed(n,ms);
+    assert.equal(width(),608, JSON.stringify(groups));
+    assert.equal(q.frames,0);
+  }
+});
+
+test("Kesintiden önceki takılma yeni ölçüme taşınmaz, ara boyuttan tek kademe inilir", () => {
+  const { q, width, feed, recover } = measuredPitch();
+  feed(1,50); feed(28,33);
+  q.step(17,false,true);
+  feed(20,20); feed(25,34); feed(5,50);
+  assert.equal(width(),608);
+  recover();
+  assert.equal(width(),675);
+  feed(3,50); feed(37,33); feed(3,50);
+  assert.equal(width(),608);
+  q.step(17,true,false);
+  assert.equal(width(),928);
+});
+
 test("Ağır başlangıçtan sonra 608 ile 760 arasında çözünürlüğü sınar, yeterli hızda tam kademeye çıkar", () => {
   const { width, feed, recover } = measuredPitch();
   assert.equal(width(),608);

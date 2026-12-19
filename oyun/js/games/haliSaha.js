@@ -3728,6 +3728,7 @@ class PitchDensity {
     this.fromMid = this.waitForStable = this.wasBusy = this.riseStall = false;
     this.midStep = this.midRecovery = this.canStep = false;
     this.holdDetail = false;
+    this.firstDropEnd = this.lastDropStart = 0;
     this.elapsed = this.frames = this.nearLimit = this.overBudget = this.drops = this.slow = this.fast = 0;
     this.opening = true;
     this.introLate = this.probes = this.late = this.probeTime = 0;
@@ -3817,7 +3818,11 @@ class PitchDensity {
     this.frames++;
     if (ms > 25) this.nearLimit++;
     if (ms > 33.3 + 1e-6) this.overBudget++;
-    if (ms > 42) this.drops++;
+    if (ms > 42) {
+      if (!this.drops) this.firstDropEnd = this.elapsed;
+      this.lastDropStart = this.elapsed - ms;
+      this.drops++;
+    }
     if (this.frames < 10) return;
     const mean = this.elapsed / this.frames;
     const saturated = (this.level < 2 || this.midStep) && mean > 25 && this.nearLimit * 2 > this.frames;
@@ -3866,10 +3871,17 @@ class PitchDensity {
     // sürüyor ve zaman bütçesi aşılıyorsa ikinci kez aynı boyutu seçme.
     const stillBusy = this.waitForStable && midBusy;
     const rollback = this.riseChecks > 0 && (uneven || saturated || stillBusy || worsening);
+    // 0,72'de ağır yük ölçümün tamamına yayılıyorsa 1,5 sn daha bekleme.
+    // İlk ve son takılmanın kendi sürelerini aralığa katma. Sabit düşük
+    // FPS ile karıştırmamak için en az %10 hızlı kare de arıyoruz.
+    const sustainedDrops = this.level === 2 && !this.midStep && mean > 27 &&
+      this.nearLimit * 2 > this.frames && this.nearLimit * 10 <= this.frames * 9 &&
+      this.drops >= 5 && this.drops * 10 >= this.frames &&
+      this.lastDropStart - this.firstDropEnd >= 750;
     this.riseChecks = headroom ? 0 : Math.max(0, this.riseChecks - 1);
     const quickRise = !busy && mean <= 20 && this.drops === 0 && !this.waitForStable && !this.midRecovery;
     this.fast = mean < 25 && headroom ? this.fast + 1 : 0;
-    if (this.level < 3 && (rollback || mean > (this.level < 2 ? 42 : 50) || this.slow >= 2)) {
+    if (this.level < 3 && (rollback || sustainedDrops || mean > (this.level < 2 ? 42 : 50) || this.slow >= 2)) {
       this.waitForStable = rollback || this.midStep;
       this.holdDetail = false;
       if (!this.midStep) this.level++;
