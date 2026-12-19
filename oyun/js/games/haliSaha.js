@@ -847,6 +847,25 @@ function drawEnvironment(X, mesh, vp) {
   detailOn(X, 0);
 }
 
+const ASPHALT_HALF = 120, ASPHALT_Y = -0.02;
+// Dört köşe ışını da asfalt ve çimin kapladığı alan içindeyse aradaki
+// bütün pikseller zemine düşer. Dikey kamera kayması P[9]'a dahildir.
+function groundFillsView(V, P, x, y, z) {
+  for (let i = 0; i < 4; i++) {
+    const u = ((i & 1 ? 1 : -1) + P[8]) / P[0];
+    const v = ((i & 2 ? 1 : -1) + P[9]) / P[5];
+    const dx = V[0] * u + V[1] * v - V[2];
+    const dy = V[4] * u + V[5] * v - V[6];
+    const dz = V[8] * u + V[9] * v - V[10];
+    // Yatay bakışta, kırpma düzlemlerinde ve dış kenarda pay bırak.
+    if (!(dy < 0 && dx * dx + dz * dz < 36 * dy * dy)) return false;
+    const t = (ASPHALT_Y - y) / dy;
+    if (!(t > 1 && t < 400 && Math.abs(x + t * dx) < ASPHALT_HALF - 1 &&
+          Math.abs(z + t * dz) < ASPHALT_HALF - 1)) return false;
+  }
+  return true;
+}
+
 function envModel(mb, mbT, seed, split) {
   const R = KY_R(seed);
   const asph = C('#2c3038'), curb = C('#8e96a1'), pave = C('#4a4f58');
@@ -924,8 +943,8 @@ function envModel(mb, mbT, seed, split) {
   // En geniş yüzeyi sona bırak. Bina ve kaldırımın arkasındaki asfaltı derinlik testi eler.
   // Çimin altını boyama. İç köşeler kavisli sınırın içinde kalsın.
   // Ortak köşeli dört yamuk, asfaltın dış çevresini boşluksuz kaplar.
-  const rect = (a, b) => [[-a, -0.02, -b], [-a, -0.02, b], [a, -0.02, b], [a, -0.02, -b]];
-  const outside = rect(120, 120), inside = rect(HX - CR * 0.4, HZ - CR * 0.4);
+  const rect = (a, b) => [[-a, ASPHALT_Y, -b], [-a, ASPHALT_Y, b], [a, ASPHALT_Y, b], [a, ASPHALT_Y, -b]];
+  const outside = rect(ASPHALT_HALF, ASPHALT_HALF), inside = rect(HX - CR * 0.4, HZ - CR * 0.4);
   for (let i = 0; i < 4; i++) {
     const j = (i + 1) % 4;
     mb.quadN(outside[i], outside[j], inside[j], inside[i], up, up, up, up, asph);
@@ -2469,10 +2488,19 @@ class AthR {
   mesh(actor, a) {
     const p = a.W[0], m = this.vp;
     const depth = m[3] * p[12] + m[7] * p[13] + m[11] * p[14] + m[15];
-    // Yaklaşırken 96, uzaklaşırken 78 çizim pikseli. Sınırda ileri geri geçme.
-    actor.small = depth <= 0 || this.playerPixels < depth * (actor.small ? 96 : 78);
-    // Geniş açıda 44 pikselin altındaki oyuncular. Eşik çevresinde model değişimini sınırla.
-    actor.tiny = actor.small && actor.model.q < 1 && this.X.shdOff && depth > 0 && this.playerPixels < depth * (actor.tiny ? 54 : 44);
+    // Ölçü, 3B tamponda oyuncunun yaklaşık boyu. Saha görünümünde küçük
+    // kalan yüzleri yakın çekim ağıyla çizme. İki yönde ayrı eşikler
+    // kullanarak kamera sınırda gezinirken modelin titremesini önle.
+    const low = actor.model.q < 1 && this.X.shdOff;
+    const field = low && this.fieldView;
+    if (actor.field !== field) {
+      actor.field = field;
+      actor.small = actor.tiny = false;
+    }
+    const fullAt = field ? (actor.small ? 128 : 108) : (actor.small ? 96 : 78);
+    const mediumAt = field ? (actor.tiny ? 68 : 58) : (actor.tiny ? 54 : 44);
+    actor.small = depth <= 0 || this.playerPixels < depth * fullAt;
+    actor.tiny = actor.small && low && depth > 0 && this.playerPixels < depth * mediumAt;
     const key = actor.tiny ? 'distant' : actor.small ? 'far' : 'near';
     return this.prepare(actor, key);
   }
@@ -4976,8 +5004,12 @@ class Game {
     const [ix, iz] = this.inputVec();
     const active = m.ctl || this.sentOnce || Math.hypot(ix, iz) > 0.05 || this.press || this.mark || m.wind || m.slide || this.passHold || this.charge;
     if ((!active && !taking) || this.stalled || performance.now() - this.lastStateAt >= LINK_TIMEOUT) return;
+    // Saniyede 15 konum. Örneğin 16 FPS'de iki kare 125 ms sürer.
+    // Artan süreyi silmek gönderimi saniyede 8 konuma düşürürdü.
+    const period = 1 / 15;
+    const waiting = this.sendT >= period;
     this.sendT += dt;
-    if (!taking && this.sendT < 0.066) return;
+    if (!taking && this.sendT + 1e-9 < period) return;
     const r2 = (x) => Math.round(x * 100) / 100;
     const flags = taking ? 0 : (m.slide ? 1 : 0) | (m.wind ? 2 | (m.wind.kind !== 'pass' ? 4 : 0) : 0) | (m.ks ? 8 : 0);
     const d = [r2(m.x), r2(m.z), r2(m.f), r2(m.vx), r2(m.vz), flags];
@@ -4985,7 +5017,9 @@ class Game {
     // Hareketsizken bağlantıyı ve saat ölçümünü canlı tut. İlk hareketi geciktirme.
     if (!taking && !flags && !d[3] && !d[4] && prev && prev.rv === rv && prev.rs === this.view.rs &&
         c >= prev.c && c - prev.c < 400 && d.every((x, i) => x === prev.d[i])) return;
-    this.sendT = 0;
+    // Hareketsiz beklemeyi, uzun kareyi veya kontrol devrini telafi etme.
+    // Her karede en fazla bir kez, yalnız güncel konumu gönder.
+    this.sendT = taking || waiting || dt >= period ? 0 : Math.max(0, this.sendT - period);
     if (!m.ctl && !this.sentOnce) this.takeAt = performance.now();
     this.sentOnce = true;
     this.lastMove = { d, c, rv, rs: this.view.rs };
@@ -6543,6 +6577,9 @@ Object.assign(Game.prototype, {
     // Renk ve gölge geçişinde aynı kamerayı ve gerçek çizim çözünürlüğünü kullan.
     this.athR.vp = mt.VP;
     this.athR.playerPixels = 1.8 * Hp * mt.P[5] * 0.5;
+    this.athR.fieldView = this.q?.lv === 6 && v.phase === 'play' && !this.rpOn &&
+      v.sub !== 'pen' && v.sub !== 'goal' && !(c.pk > 0.02 || c.ce > 0.02) &&
+      Math.hypot(c.ex - c.lx, c.ey - c.ly, c.ez - c.lz) >= 10;
     const sun = norm3c(tod.sunD);
     const moon = tod.stars ? norm3c([-0.35 * c.side, 0.42, -0.85 * c.side]) : [0, -1, 0];
     const rain = this.rainy(), snow = this.snowy();
@@ -6556,7 +6593,9 @@ Object.assign(Game.prototype, {
     gl.clearColor(F.fog[0], F.fog[1], F.fog[2], 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
-    drawSky(X, F, tod);
+    if (!this.athR.fieldView || !groundFillsView(mt.V, mt.P, c.ex + jx, c.ey + jy, c.ez)) {
+      drawSky(X, F, tod);
+    }
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
     useProg(X, X.lit, F, tod);
     const fogA = rain ? 48 : snow ? 38 : 70, fogB = rain ? 160 : snow ? 150 : 210;

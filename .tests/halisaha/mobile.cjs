@@ -360,6 +360,43 @@ function runPitch(fps, own = false, stopAt = Infinity) {
   return g;
 }
 
+test("Koşu konumu 15 FPS üstünde de saniyede 15 kez, daha yavaşta kare başına bir kez gider", () => {
+  for (const fps of [10, 12, 15, 16, 17, 20, 24, 30, 32, 37, 45, 48, 60, 90, 120]) {
+    const g = runPitch(fps);
+    const moves = g.sent.filter(p => p.action === "p");
+    assert.equal(moves.length, 2 * Math.min(15, fps), fps + " FPS");
+    assert.equal(moves.at(-1).payload.d[0], Math.round(g.me.x * 100) / 100);
+  }
+});
+
+test("Düzensiz karelerde gönderim kaymaz, duruştan sonra ilk adım beklemez ve paket birikmez", () => {
+  const g = onlineField();
+  g.sendT = 0;
+  g.lastStateAt = performance.now();
+  g.inputVec = () => [0, 0];
+  Object.assign(g.me, { ctl: 1, x: 0, z: 0, f: 0, vx: 5, vz: 0 });
+  let t = 0;
+  for (let i = 0; i < 12; i++) for (const ms of [20, 45, 60, 25, 50]) {
+    t += ms;
+    g.me.x = t / 200;
+    g.net(ms / 1000);
+    assert.equal(g.sent.length, Math.floor(t * 15 / 1000));
+  }
+  g.me.vx = 0;
+  g.net(0.07);
+  const n = g.sent.length;
+  for (let i = 0; i < 18; i++) g.net(0.016);
+  assert.equal(g.sent.length, n);
+  g.me.vx = 5;
+  g.net(0.016);
+  assert.equal(g.sent.length, n + 1);
+  g.net(0.016);
+  assert.equal(g.sent.length, n + 1);
+  g.net(0.6);
+  g.net(0.016);
+  assert.equal(g.sent.length, n + 2);
+});
+
 test("Çizim yavaşlasa da her uzun karede yalnız bir güncel hareket gönderilir", () => {
   const g = runPitch(10);
   const x = g.me.x;

@@ -192,3 +192,37 @@ test("Düşük ayarda 44–54 piksel aralığında ağ değişimi ve ek tampon y
   r.free(actor);
   assert.equal(buffers.size, 0);
 });
+
+test("En düşük saha ayarında kamera yaklaşırken ağlar sabit kalır, tekrarda yüz ayrıntısı geri gelir", () => {
+  const r = Object.create(AthR.prototype);
+  r.vp = new Float32Array(16);
+  r.vp[15] = 10;
+  r.X = { shdOff: true };
+  r.prepare = (_, key) => key;
+  const pose = { W: [new Float32Array(16)] };
+  const player = r.make(model(false), null);
+  const at = px => { r.playerPixels = px * 10; return r.mesh(player, pose); };
+  r.fieldView = true;
+  assert.equal(at(88), "far");
+  for (let i = 0; i < 10; i++) {
+    assert.equal(at(127), "far");
+    assert.equal(at(128), "near");
+    assert.equal(at(108), "near");
+    assert.equal(at(107), "far");
+    assert.equal(at(58), "far");
+    assert.equal(at(57), "distant");
+    assert.equal(at(67), "distant");
+    assert.equal(at(68), "far");
+  }
+  assert.equal(at(88), "far");
+  r.fieldView = false;
+  assert.equal(at(88), "near");
+  r.fieldView = true;
+  assert.equal(at(50), "distant");
+  r.X.shdOff = false;
+  assert.equal(at(50), "far");
+  r.X.shdOff = true;
+  const detailed = r.make(model(true, "long", 1), null);
+  r.playerPixels = 880;
+  assert.equal(r.mesh(detailed, pose), "near");
+});

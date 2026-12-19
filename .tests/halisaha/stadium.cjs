@@ -13,7 +13,7 @@ function part(a, b, text = src) {
 }
 
 // Gerçek tribün ve çit modellerini üret. Yalnız WebGL yükleme ve çizim çağrılarını taklit et.
-const { HS, MB, M, turfGrid, envModel, standModel, fenceModel, staticMesh, drawStatic, drawEnvironment } =
+const { HS, MB, M, turfGrid, envModel, standModel, fenceModel, staticMesh, drawStatic, drawEnvironment, groundFillsView } =
   Function("clamp", "upload", "drawMesh", "detailOn", [
     part("const M = {", "/* ============================ WebGL", engine),
     part("const hexRGB =", "\n", engine), part("const C = (h,", "\n", engine),
@@ -23,7 +23,7 @@ const { HS, MB, M, turfGrid, envModel, standModel, fenceModel, staticMesh, drawS
     part("const KY_R =", "\n"),
     part("const { HX, HZ, GW, GH, GD,", "// tribün seyircileri:"),
     "const ONE = [], ONE_M = [];",
-    "return { HS, MB, M, turfGrid, envModel, standModel, fenceModel, staticMesh, drawStatic, drawEnvironment };"
+    "return { HS, MB, M, turfGrid, envModel, standModel, fenceModel, staticMesh, drawStatic, drawEnvironment, groundFillsView };"
   ].join("\n"))((v, a, b) => Math.min(b, Math.max(a, v)),
     (_, d, kind) => ({ b: d, n: d.length / 10, kind }),
     (calls, r) => calls.push([r.o, r.n]),
@@ -136,4 +136,26 @@ test("Çim karelerinde üçgen yönü ve şerit sınırı korunur, kale içleri 
     assert.deepEqual(d.slice(r, r + 6), d.slice(l, l + 6));
     assert.notDeepEqual(d.slice(r + 6, r + 9), d.slice(l + 6, l + 9));
   }
+});
+
+test("Gökyüzü yalnızca dört köşe ışını da zeminin içinde kaldığında elenir", () => {
+  const V = new Float32Array(16), P = new Float32Array(16);
+  const covered = (x, y, z, pitch, shift = 0, aspect = 2.16, side = 1) => {
+    M.look(V, x, y, z, x, y - Math.sin(pitch), z - side * Math.cos(pitch));
+    M.persp(P, 0.56, aspect, 0.4, 420);
+    P[9] = shift;
+    return groundFillsView(V, P, x, y, z);
+  };
+  for (const side of [-1, 1]) {
+    assert.equal(covered(15, 10, 18 * side, 0.56, 0, 2.16, side), true);
+    assert.equal(covered(0, 10, 16, 0.56, 0.06, 0.46, side), true);
+    assert.equal(covered(0, 10, 16, 0.56, 0.7, 0.46, side), false);
+    assert.equal(covered(0, 10, 16, 0.15, 0, 2.16, side), false);
+    assert.equal(covered(0, 10, -109 * side, 0.56, 0, 2.16, side), false);
+    assert.equal(covered(110 * side, 10, 16, 0.56), false);
+  }
+  assert.equal(covered(0, 0.1, 0, 0.7), false);
+  assert.equal(covered(0, -1, 0, 0.7), false);
+  assert.equal(covered(0, 450, 0, 1.4), false);
+  assert.equal(covered(0, 8, 0, NaN), false);
 });
