@@ -2670,7 +2670,7 @@ function skinBounds(vertices) {
 
 // Kaba küreyi geçen, kalçası kadraj dışında kalan oyuncularda eldiven,
 // ayak veya kafa görünüyorsa modeli koru. Gölge geçişine uygulanmaz.
-function skinInFrame(a, vp, boxes) {
+function skinInFrame(a, vp, boxes, padding = 0) {
   const hip = a.W[0], m = a.S;
   for (let axis = 0; axis < 2; axis++) {
     for (let s = -1; s <= 1; s += 2) {
@@ -2684,7 +2684,8 @@ function skinInFrame(a, vp, boxes) {
         const dy = x * m[i + 4] + y * m[i + 5] + z * m[i + 6];
         const dz = x * m[i + 8] + y * m[i + 9] + z * m[i + 10];
         const d = x * m[i + 12] + y * m[i + 13] + z * m[i + 14] + w;
-        if (d + dx * boxes[j + (dx < 0 ? 0 : 3)] + dy * boxes[j + (dy < 0 ? 1 : 4)] +
+        const extra = padding ? padding * (Math.abs(dx) + Math.abs(dy) + Math.abs(dz)) : 0;
+        if (d + extra + dx * boxes[j + (dx < 0 ? 0 : 3)] + dy * boxes[j + (dy < 0 ? 1 : 4)] +
             dz * boxes[j + (dz < 0 ? 2 : 5)] >= 0) { inside = true; break; }
       }
       if (!inside) return false;
@@ -2719,7 +2720,7 @@ class AthR {
     // Forma dokusu ve iskelet ortak. Her ayrıntı düzeyini ilk ihtiyaçta bir kez yükle.
     return { model, tex: cv ? makeTexture(this.X, cv) : null, near: null, replay: null, far: null, distant: null, small: false, tiny: false };
   }
-  mesh(actor, a) {
+  mesh(actor, a, clip = false) {
     const p = a.W[0], m = this.vp;
     const depth = m[3] * p[12] + m[7] * p[13] + m[11] * p[14] + m[15];
     // Ölçü, 3B tamponda oyuncunun yaklaşık boyu. Saha görünümünde küçük
@@ -2740,6 +2741,10 @@ class AthR {
     actor.useReplay = low && this.compactReplay && !actor.small &&
       this.playerPixels < depth * replayDetailAt(actor.useReplay);
     const key = actor.tiny ? 'distant' : actor.small ? 'far' : actor.useReplay ? 'replay' : 'near';
+    // Tekrar ağı henüz yoksa aynı iskeletin ayrıntılı modelini kullan.
+    // Kesitlerin örnekleme farkına her eksende bir cm pay bırak.
+    if (clip && key === 'replay' && !actor.replay && actor.near?.bounds &&
+        !skinInFrame(a, this.vp, actor.near.bounds, 0.01)) return null;
     return this.prepare(actor, key);
   }
   prepare(actor, key) {
@@ -2832,8 +2837,8 @@ class AthR {
     gl.activeTexture(gl.TEXTURE0); gl.uniform1i(u.uTex, 0);
   }
   draw(actor, a, tint) {
-    const m = this.mesh(actor, a);
-    if (m.bounds && !skinInFrame(a, this.vp, m.bounds)) return;
+    const m = this.mesh(actor, a, true);
+    if (!m || (m.bounds && !skinInFrame(a, this.vp, m.bounds))) return;
     const program = (actor.small || actor.useReplay) && this.X.shdOff && this.fast ? this.fast : this.P;
     this.use(program);
     const gl = this.X.gl, u = program.u;
@@ -3669,6 +3674,7 @@ class PitchDensity {
 }
 
 const LINK_TIMEOUT = 1200;
+const REPLAY_RATE = 0.6;
 const KICKS = { shot: 1, pass: 0.45, lob: 0.7, clear: 0.8, parry: 0, catch: 0 };
 class Game {
   constructor(ctx) {
@@ -6345,6 +6351,14 @@ Object.assign(Game.prototype, {
     // işaretler
     W.ring = mk((mb) => { const N = 40; for (let i = 0; i < N; i++) { const a0 = (i / N) * TAU, a1 = ((i + 1) / N) * TAU; const P = (a, r) => [Math.cos(a) * r, 0, Math.sin(a) * r]; mb.quad(P(a0, 0.72), P(a1, 0.72), P(a1, 0.9), P(a0, 0.9), [1, 1, 1, 0.9]); } }, 'un');
     W.disk = mk((mb) => mb.disc(0, 0, 0, 1, 1, 28, [1, 1, 1, 0.5], [1, 1, 1, 0]), 'un');
+    W.ballHint = mk(mb => {
+      // Açık ve koyu formalar için iki ince, iç içe kenar.
+      mb.disc(0, 0, 0, 0.68, 0.68, 24, [1, 1, 0.9, 0.34], [1, 1, 0.9, 0.14]);
+      const point = (i, r) => [r * Math.cos(i * TAU / 24), 0, r * Math.sin(i * TAU / 24)];
+      for (const [a, b, color] of [[0.68, 0.91, [1, 1, 0.87, 0.94]], [0.91, 1.08, [0.02, 0.09, 0.14, 0.82]]]) {
+        for (let i = 0; i < 24; i++) mb.quad(point(i, a), point(i + 1, a), point(i + 1, b), point(i, b), color);
+      }
+    }, 'un');
     W.chev = mk((mb) => { mb.tri([-0.34, 0.42, 0], [0.34, 0.42, 0], [0, 0, 0], [1, 1, 1, 1]); }, 'un');
     W.card = mk((mb) => { mb.tri([-0.045, 0, 0], [0.045, 0, 0], [0.045, 0.125, 0], [1, 1, 1, 1]); mb.tri([-0.045, 0, 0], [0.045, 0.125, 0], [-0.045, 0.125, 0], [1, 1, 1, 1]); }, 'un');
     W.arrow = mk((mb) => { mb.quad([-0.07, 0, 0], [0.07, 0, 0], [0.07, 0, 1], [-0.07, 0, 1], [1, 1, 1, 0.85]); mb.tri([-0.22, 0, 1], [0.22, 0, 1], [0, 0, 1.38], [1, 1, 1, 0.95]); }, 'un');
@@ -6415,7 +6429,7 @@ Object.assign(Game.prototype, {
     if (!W || !this.X || this.X.gl.isContextLost()) { this.W = null; return; }
     const X = this.X;
     X.gl.deleteBuffer(W.turf.ib);
-    [W.turf, W.lines, W.boardsL, W.boardsT, ...W.fence.map((f) => f.L), ...W.fence.map((f) => f.N), ...W.goalF, ...W.goalN, W.masts, W.env, W.sign, W.cones, W.wideCones, W.ring, W.disk, W.chev, W.arrow, W.card, ...(W.stand || []).map((st) => st.m)].forEach((m) => freeMesh(X, m));
+    [W.turf, W.lines, W.boardsL, W.boardsT, ...W.fence.map((f) => f.L), ...W.fence.map((f) => f.N), ...W.goalF, ...W.goalN, W.masts, W.env, W.sign, W.cones, W.wideCones, W.ring, W.disk, W.ballHint, W.chev, W.arrow, W.card, ...(W.stand || []).map((st) => st.m)].forEach((m) => freeMesh(X, m));
     (W.crowd || []).forEach((cw) => X.gl.deleteBuffer(cw.b));
     this.W = null;
   },
@@ -6534,6 +6548,13 @@ Object.assign(Game.prototype, {
   replayFov(aspect) {
     return aspect < 1.2 ? 0.9 : 0.6;
   },
+  // Kayıt ve oynatım aynı takip hızını kullansın. Süre ağır çekimde geçen ms.
+  trackReplayBall(target, x, y, z, ms) {
+    const k = 1 - Math.pow(0.8, ms * 0.03);
+    target[0] += (x - target[0]) * k;
+    target[1] += (Math.max(0.6, y) - target[1]) * k;
+    target[2] += (z - target[2]) * k;
+  },
   // Klip boyunca topa bakan kamerada kalçanın derinliğinden boyu kestir.
   // Tahmin yalnız ön yükleme içindir. Çizimde son sözü kemik matrisi söyler.
   replayCandidates(rp, width, height) {
@@ -6541,11 +6562,14 @@ Object.assign(Game.prototype, {
     const pixels = 0.9 * height / tan, ids = new Set(), eye = { side: rp.cam.side };
     // Uzaktan yaklaşan oyuncuda ilk karedeki eşiği tekrar kullanma.
     // Hakem için ilk yuva, futbolcular için sonraki yuvalar ayrılır.
-    const small = new Uint8Array(rp.poses.length + 1);
+    const small = new Uint8Array(rp.poses.length + 1), last = new Uint16Array(small.length);
     const span = Math.max(1, rp.t1 - rp.t0);
-    for (const { t, b, E, rf } of rp.frames) {
+    const first = rp.frames[0].b, target = [first[0], first[1], first[2]];
+    for (let k = 0; k < rp.frames.length; k++) {
+      const { t, b, E, rf } = rp.frames[k];
       this.replayEye(eye, rp.gx, (t - rp.t0) / span);
-      const vx = b[0] - eye.ex, vy = Math.max(0.6, b[1]) - eye.ey, vz = b[2] - eye.ez;
+      this.trackReplayBall(target, b[0], b[1], b[2], k ? (t - rp.frames[k - 1].t) / REPLAY_RATE : 1000 / 30);
+      const vx = target[0] - eye.ex, vy = target[1] - eye.ey, vz = target[2] - eye.ez;
       const length = Math.hypot(vx, vy, vz), flat = Math.hypot(vx, vz);
       for (let i = rf && rp.ref ? -1 : 0; i < rp.poses.length; i++) {
         if (ids.has(i)) continue;
@@ -6556,7 +6580,10 @@ Object.assign(Game.prototype, {
         const min = fullDetailAt(rp.poses[i]?.replayBackground, small[i + 1]);
         small[i + 1] = depth <= 0 || pixels < depth * min;
         if (small[i + 1] || pixels >= depth * replayDetailAt(false)) continue;
-        if (Math.abs(dx * vz - dz * vx) <= flat * (depth * aspect * tan + 0.5)) ids.add(i);
+        if (Math.abs(dx * vz - dz * vx) > flat * (depth * aspect * tan + 0.5)) continue;
+        // Tek örneklik sınır geçişini önceden yükleme. Çizim gerekirse yine hazırlar.
+        if (k && last[i + 1] === k) ids.add(i);
+        last[i + 1] = k + 1;
       }
     }
     return { width, height, ids };
@@ -6806,7 +6833,19 @@ Object.assign(Game.prototype, {
     if (this.ref) { const a = this.ref.a; rf = old?.rf || new Float32Array(42); rf[0] = a.x; rf[1] = a.z; rf[2] = a.yaw; rf[3] = a.ground; rf[4] = a.air; rf.set(a.p, 5); }
     const b = old?.b || new Float32Array(12);
     b[0] = B.x; b[1] = B.y; b[2] = B.z; b.set(B.R, 3);
-    R.push({ t: now, time: this.time, E, rf, b, fromSpot });
+    const path = this.actSeg || this.seg, prev = R[R.length - 1];
+    const frame = { t: now, time: this.time, E, rf, b, fromSpot, penalty: path?.k === 'pen' };
+    // Geç kalan ses canlıda atlanabilir. Tekrar için topun noktadan
+    // ayrıldığı anı sadece kesintisiz, doğrulanmış şut yolundan al.
+    if (prev?.penalty && now - prev.t <= 180 && path?.k === 'shot' && path.s) {
+      const [x, y, z, vx, vy, vz] = path.s;
+      const speed = Math.hypot(vx, vy, vz);
+      if (speed > 0 && Math.hypot(prev.b[0] - x, prev.b[2] - z) < 0.25) {
+        const elapsed = 1000 * Math.hypot(B.x - x, B.y - y, B.z - z) / speed;
+        frame.penaltyStrike = { at: Math.max(prev.t, now - elapsed), fx: 'kick', power: Math.min(1, speed / 28) };
+      }
+    }
+    R.push(frame);
     while (R.length > 2 && now - R[0].t > 3600) R.shift();
   },
   startReplay(team) {
@@ -6840,6 +6879,9 @@ Object.assign(Game.prototype, {
       if (now < rp.g + 600) return false;
       const F = (this.rec || []).filter((f) => f.t >= rp.g - 2100 && f.t <= rp.g + 500);
       this.rec = [];
+      if (!rp.strike || rp.strike.at < F[0]?.t) {
+        rp.strike = F.find(f => f.penaltyStrike)?.penaltyStrike;
+      }
       // Düşük kare hızında da ara pozları hesapla. Uzun kesinti veya eksik gol anını gösterme.
       // İlk dokunuşla atılan penaltı 800 ms'den kısa sürebilir. Yalnız
       // hazırlığı, vuruşu ve golü kapsayan kesintisiz kısa kaydı oynat.
@@ -6867,7 +6909,7 @@ Object.assign(Game.prototype, {
       rp.cam = { side: this.cam.side };
     }
     if (now < rp.at) return false;
-    const tt = rp.t0 + (now - rp.at) * 0.6;
+    const tt = rp.t0 + (now - rp.at) * REPLAY_RATE;
     if (tt >= rp.t1) { this.endReplay(); return false; }
     const F = rp.frames;
     let k = rp.k;
@@ -6906,11 +6948,9 @@ Object.assign(Game.prototype, {
     }
     this.el.progress.style.transform = `scaleX(${w.toFixed(4)})`;
     this.replayEye(c, rp.gx, w);
-    // 30 FPS'deki takip hızını farklı yenileme hızlarında koru.
     const lk = rp.lk || (rp.lk = [B.x, B.y, B.z]);
-    const s2 = 1 - Math.pow(0.8, (now - (rp.lastCamera ?? now - 1000 / 30)) * 0.03);
+    this.trackReplayBall(lk, B.x, B.y, B.z, now - (rp.lastCamera ?? now - 1000 / 30));
     rp.lastCamera = now;
-    lk[0] += (B.x - lk[0]) * s2; lk[1] += (Math.max(0.6, B.y) - lk[1]) * s2; lk[2] += (B.z - lk[2]) * s2;
     c.lx = lk[0]; c.ly = lk[1]; c.lz = lk[2];
     c.tx = lk[0]; c.tz = lk[2];
     return true;
@@ -7180,6 +7220,29 @@ Object.assign(Game.prototype, {
     m[12] = B.x; m[13] = Math.max(s, B.y); m[14] = B.z; m[15] = 1;
     return m;
   },
+  replayBallHint({ ball: b, cam }) {
+    // Topun ön yüzüne teğet, kameraya dönük bir işaret. Göz doğrultusunda
+    // yaklaştırırken yarıçapı da küçült ki merkez ve çap yer değiştirmesin.
+    const { V, a: m } = this.mats, gl = this.X.gl;
+    const radius = BR * 1.22, y = Math.max(radius, b.y);
+    const depth = -(V[2] * b.x + V[6] * y + V[10] * b.z + V[14]);
+    if (depth <= radius + 0.4) return;
+    const t = radius / depth, size = radius * (1 - t);
+    for (let i = 0; i < 3; i++) {
+      m[i] = V[i * 4] * size;
+      m[i + 8] = V[i * 4 + 1] * size;
+    }
+    m[3] = m[4] = m[5] = m[6] = m[7] = m[11] = 0;
+    m[12] = lerp(b.x, cam.ex, t);
+    m[13] = lerp(y, cam.ey, t);
+    m[14] = lerp(b.z, cam.ez, t);
+    m[15] = 1;
+    // Yalnızca önünde opak bir yüzey olan pikselleri renklendir.
+    // Saydam geçişte derinlik yazımı zaten kapalı.
+    gl.depthFunc(gl.GREATER);
+    try { drawMesh(this.X, this.W.ballHint, m); }
+    finally { gl.depthFunc(gl.LEQUAL); }
+  },
   // Kalça merkezli küre, sıçrama ve kaleci uzanışında da tüm iskeleti kapsar.
   // Yalnız renk geçişini ele. Dışarıdaki oyuncunun gölgesi sahaya düşebilir.
   inFrame(a, m, padX, padY) {
@@ -7400,7 +7463,7 @@ Object.assign(Game.prototype, {
       useProg(X, env, F, tod);
       gl.uniform2f(env.u.uFogR, fogA, fogB);
       drawPitchLines(X, W.lines);
-      drawEnvironment(X, W.env, mt.VP, lateGrass && this.pitchDensity.level >= 2);
+      drawEnvironment(X, W.env, mt.VP, this.athR.compactReplay || (lateGrass && this.pitchDensity.level >= 2));
     }
     gl.depthMask(false);
     if (lateSky) drawDistantSky(X, F, tod);
@@ -7450,6 +7513,7 @@ Object.assign(Game.prototype, {
       }
       M.set(m, B.x, 0.016, B.z, 0, 0, 0, 0.6, 1, 0.6);
       drawMesh(X, W.disk, m, [1, 1, 0.85], 0.13 * close);
+      if (replay) this.replayBallHint(replay);
     }
     // oyuncu halkaları: insanlar takım renginde; sen parlak ve büyük
     if (!this.rpOn) this.ents.forEach((e, i) => {

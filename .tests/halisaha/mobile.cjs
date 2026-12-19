@@ -775,7 +775,7 @@ function goalClip(g, gx = 1, side = 1) {
   g.el.cv = { width: 464, height: 215 };
   g.rp = {
     t0: 0, t1: 1000, gx, cam: { side },
-    frames: [{ t: 0, b: [gx * 14.5, 0, 0], E }],
+    frames: [0, 10].map(t => ({ t, b: [gx * 14.5, 0, 0], E })),
     poses: g.ents.map(e => ({ replayBackground: e.i === 1 }))
   };
   return E;
@@ -796,6 +796,8 @@ test("Tekrar ön yüklemesi iki kalede de uzak, gizli ve kadraj dışındaki poz
     const rf = new Float32Array([gx * 14.5,side * 4]);
     g.rp.ref = {};
     g.rp.frames.push({ t: 100, b: [gx * 14.5, 0, 0], E, rf });
+    assert.deepEqual(candidates(), []);
+    g.rp.frames.push({ t: 120, b: [gx * 14.5, 0, 0], E, rf });
     assert.deepEqual(candidates(), [-1]);
     assert.deepEqual(g.rp.cam, { side });
   }
@@ -809,6 +811,8 @@ test("Uzak oyuncu ilk eşiği geçince henüz yakın çekim ağı yüklenmez", (
   g.rp.frames.push({ t: 20, b: [14.5, 0, 0], E: close });
   assert.deepEqual([...g.replayCandidates(g.rp,464,215).ids], [2]);
   close[1] = 5;
+  assert.deepEqual([...g.replayCandidates(g.rp,464,215).ids], [2]);
+  g.rp.frames.push({ t: 40, b: [14.5, 0, 0], E: close });
   assert.deepEqual([...g.replayCandidates(g.rp,464,215).ids], [2,0]);
 });
 
@@ -869,4 +873,39 @@ test("Tekrarda düşük piksel yoğunluğunda gerçek tampon boyutuna göre kara
   g.el.cv.width=464;
   g.q.lv=5;
   assert.equal(g.compactReplay(),false);
+});
+
+test("Tekrar kamerası iki kısa adımda tek uzun adımla aynı hedefi izler", () => {
+  const g = field(), a = [12, 1, 2], b = a.slice();
+  g.trackReplayBall(a, 20, 0, -3, 1000 / 30);
+  g.trackReplayBall(b, 20, 0, -3, 1000 / 60);
+  g.trackReplayBall(b, 20, 0, -3, 1000 / 60);
+  for (let i = 0; i < 3; i++) {
+    assert.ok(Math.abs(a[i] - b[i]) < 1e-10);
+    assert.ok(Math.abs(a[i] - [13.6, 0.92, 1][i]) < 1e-10);
+  }
+});
+
+test("Tekrar işareti yalnız öndeki engelde çizilir, hata halinde de derinlik testi geri gelir", () => {
+  const calls = [], gl = { GREATER: 1, LEQUAL: 2, depthFunc(f) { calls.push(f); } };
+  const draw = Function("BR", "lerp", "drawMesh",
+    "return ({" + part("  replayBallHint(", "  // Kalça merkezli küre") + "}).replayBallHint"
+  )(0.17, (a,b,t) => a+(b-a)*t, (X, shape, m) => {
+    calls.push("işaret");
+    assert.equal(shape, "top");
+    assert.ok(Math.abs(m[12] / -m[14] - 0.25) < 1e-6);
+    assert.ok(Math.abs(m[13] / -m[14] - 0.125) < 1e-6);
+    assert.ok(Math.abs(m[0] / -m[14] - 0.17 * 1.22 / 8) < 1e-6);
+    if (X.fail) throw Error("çizim");
+  });
+  const V = new Float32Array(16);
+  V[0] = V[5] = V[10] = V[15] = 1;
+  const g = { X: { gl }, W: { ballHint: "top" }, mats: { V, a: new Float32Array(16) } };
+  const rp = { ball: { x: 2, y: 1, z: -8 }, cam: { ex: 0, ey: 0, ez: 0 } };
+  draw.call(g, rp);
+  g.X.fail = true;
+  assert.throws(() => draw.call(g, rp), /çizim/);
+  rp.ball.z = 1;
+  draw.call(g, rp);
+  assert.deepEqual(calls, [1,"işaret",2,1,"işaret",2]);
 });

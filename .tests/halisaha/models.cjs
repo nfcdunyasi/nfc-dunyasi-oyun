@@ -453,3 +453,39 @@ test("Tekrar kamerası yaklaşınca tam modele geçer, çıkışta her tamponu b
   r.free(detailed);
   assert.equal(buffers.size,0);
 });
+
+test("Bir santimetre paylı yakın model kutusu tüm tekrar köşelerini kapsar", () => {
+  for (const keeper of [false, true]) for (const hair of ["short","bob","curly","bun","spiky","long","buzz"]) {
+    const m = model(keeper, hair);
+    const bounds = key => skinBounds(new Float32Array(athGeo(m, key).v));
+    const near = bounds("near"), replay = bounds("replay");
+    for (let i = 0; i < replay.length; i++) {
+      if (!Number.isFinite(replay[i])) continue;
+      assert.ok(i % 6 < 3 ? near[i] - 0.01 <= replay[i] : near[i] + 0.01 >= replay[i]);
+    }
+  }
+});
+
+test("Tekrarda kadraj dışındaki model yüklenmez, oyuncu girince hazırlanır", () => {
+  const r = Object.create(AthR.prototype), pose = new Ath(3);
+  r.X = { shdOff: true };
+  const actor = r.make(model(true, "long"), null);
+  actor.near = { bounds: skinBounds(new Float32Array(athGeo(actor.model, "near").v)) };
+  r.vp = M.make();
+  const P = M.make(), V = M.make();
+  M.persp(P, 0.6, 1, 0.4, 420);
+  M.look(V, 0, 1, 3, 0, 1, 0);
+  M.mul(r.vp, P, V);
+  r.playerPixels = 360;
+  r.compactReplay = true;
+  const loaded = [];
+  r.prepare = (m, key) => { loaded.push(key); return m[key] = { key }; };
+  pose.x = 2.3;
+  pose.fk();
+  r.draw(actor, pose);
+  assert.deepEqual(loaded, []);
+  pose.x = 0;
+  pose.fk();
+  assert.equal(r.mesh(actor, pose, true).key, "replay");
+  assert.deepEqual(loaded, ["replay"]);
+});

@@ -283,3 +283,36 @@ test("Dar tamponda tekrar boyunca golcü, kaleci ve topa yaklaşan oyuncuyu koru
     assert.ok(g.ents.every(e=>e.av.replayBackground === undefined));
   }
 });
+
+test("Canlı vuruş sesi eksikse penaltı yolundan tek bir tekrar sesi kurtarılır", () => {
+  for (const mode of ["missing","stale","already","gap","other","slow"]) {
+    const {g,goal,sounds} = deadBallReplay("pen");
+    const prev = { t: performance.now() - (mode==="gap" ? 250 : 100), b: [14.5,HS.BR,0], penalty: true };
+    const saved = g.rec;
+    g.rec = [prev];
+    g.view.sub = "live";
+    g.actSeg = { k: "shot", s: [mode==="other" ? 17 : 14.5, HS.BR, 0, mode==="slow" ? 0 : 20, 0, 0] };
+    g.ball.x = 15.5;
+    g.recFrame();
+    const hit = g.rec[1];
+    g.rec = saved;
+    g.view.sub = "goal";
+    if (["gap","other","slow"].includes(mode)) {
+      assert.equal(hit.penaltyStrike, undefined);
+      continue;
+    }
+    assert.ok(Math.abs(hit.t - hit.penaltyStrike.at - 50) < 0.01);
+    const shot = g.rec.find(f=>f.t===goal-200);
+    shot.penaltyStrike = { ...hit.penaltyStrike, at: goal-250 };
+    if (mode==="missing") g.rp.strike = null;
+    if (mode==="stale") g.rp.strike = { at: goal-5000, fx:"pass", power:1 };
+    const existing = g.rp.strike;
+    assert.equal(g.stepReplay(),true);
+    if (mode==="already") assert.equal(g.rp.strike, existing);
+    g.rpOn = true;
+    g.rp.at = performance.now()-1650/0.6;
+    g.stepReplay();
+    g.stepReplay();
+    assert.deepEqual(sounds,["replay","kick"]);
+  }
+});
