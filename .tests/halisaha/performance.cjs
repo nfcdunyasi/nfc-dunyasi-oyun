@@ -83,3 +83,42 @@ test("Aynı karedeki iki dokunuş ayrı sayılır, duraklama bekleyen örneği i
   stats.reset();
   assert.equal(stats.touchCount + stats.touchTotal, 0);
 });
+
+const PitchDensity = Function(src.slice(src.indexOf("class PitchDensity {"),
+  src.indexOf("const LINK_TIMEOUT =")) + "\nreturn PitchDensity;")();
+
+test("Yoğun ekranda kalıcı yavaşlık çözünürlüğü kademeli düşürür, hızlanınca geri alır", () => {
+  const q = new PitchDensity();
+  const size = () => q.fit(1.1, 844, 390);
+  const play = (count, ms) => {
+    for (let i = 0; i < count; i++) q.step(ms, true, true);
+  };
+  play(14, 100);
+  assert.equal(size(), 1.1);
+  play(1, 100);
+  assert.equal(size(), 0.9);
+  play(30, 50);
+  assert.equal(size(), 0.72);
+  assert.equal(q.fit(1.1, 320, 568), 0.75);
+  assert.equal(q.fit(1.1, 568, 320), 0.75);
+  assert.equal(q.fit(0.55, 844, 390), 0.55);
+  play(92, 33.3);
+  assert.equal(size(), 0.72);
+  play(84, 18);
+  assert.equal(size(), 0.9);
+  play(84, 18);
+  assert.equal(size(), 1.1);
+});
+
+test("Menü, tek uzun kare, kesinti ve yüksek kalite çözünürlüğü düşürmez", () => {
+  const q = new PitchDensity();
+  for (let i = 0; i < 60; i++) q.step(100, false, true);
+  for (let i = 0; i < 5; i++) q.step(400, true, true);
+  q.step(2200, true, true);
+  for (let i = 0; i < 100; i++) q.step(33.3, true, true);
+  assert.equal(q.fit(1.1, 844, 390), 1.1);
+  for (let i = 0; i < 20; i++) q.step(110, true, true);
+  assert.equal(q.fit(1.1, 844, 390), 0.9);
+  q.step(100, true, false);
+  assert.equal(q.fit(2, 844, 390), 2);
+});

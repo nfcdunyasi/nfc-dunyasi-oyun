@@ -647,11 +647,11 @@ function boardsModel(mbL, mbT) {
 }
 // kafes: direkler, korkuluklar; file ayrı (saydam doku). Kale üstünde file devam eder.
 const FENCE_H = 6.2;
-function fenceModel(mb, mbN, side = 0) {
+function fenceModel(mb, mbN, side, split) {
   // side: 0 = uzun kenarlar hariç her şey (uçlar ve köşeler), ±1 = o uzun kenar (z işaretine göre)
   const P = rimPath(-0.08, 0.5);
   const post = C('#22382c', -0.35), rail = C('#2a4535', -0.35);
-  let acc = 0, last = -99;
+  let acc = 0, last = -99, nextBlock = 0;
   for (let i = 0; i < P.length - 1; i++) {
     const [x0, z0] = P[i], [x1, z1, nx1, nz1] = P[i + 1];
     const L = Math.hypot(x1 - x0, z1 - z0);
@@ -659,6 +659,8 @@ function fenceModel(mb, mbN, side = 0) {
     const long = Math.abs(mz0) > HZ - 0.5 && Math.abs(mx0) < HX - CR + 0.01;
     const mine = side === 0 ? !long : long && Math.sign(mz0) === side;
     if (!mine) { acc += L; continue; }
+    // Kafesin uzun ve kısa kenarlarını kamera sınaması için parçalara ayır.
+    if (acc >= nextBlock) { split(); nextBlock = acc + 8; }
     // kale ağzına (ve direklerin hemen yanına) kafes direği dikilmez; ağzın iki yanına ayrıca dikilir
     const nearMouth = Math.abs(Math.abs(x0) - HX) < 0.4 && Math.abs(z0) < GW / 2 + 0.5;
     if ((acc - last >= 3.4 || i === 0) && !nearMouth) {
@@ -674,7 +676,10 @@ function fenceModel(mb, mbN, side = 0) {
     mbN.tquad([x0, y0, z0], [x1, y0, z1], [x1, FENCE_H, z1], [x0, FENCE_H, z0], u0, 0, u1, (FENCE_H - y0) / 0.9);
     acc += L;
   }
-  if (side === 0) for (const s of [-1, 1]) for (const zs of [-1, 1]) mb.cyl(s * (HX + 0.08), 0, zs * (GW / 2 + 0.55), 0.06, FENCE_H, 0.05, 8, post);
+  if (side === 0) for (const s of [-1, 1]) {
+    split();
+    for (const zs of [-1, 1]) mb.cyl(s * (HX + 0.08), 0, zs * (GW / 2 + 0.55), 0.06, FENCE_H, 0.05, 8, post);
+  }
 }
 // kale: direkler + üst direk (beyaz, parlak), arka çerçeve; file ayrı (saydam doku)
 function goalFrameModel(mb, s) {
@@ -803,7 +808,15 @@ function envModel(mb, mbT, seed, split) {
   const R = KY_R(seed);
   const asph = C('#2c3038'), curb = C('#8e96a1'), pave = C('#4a4f58');
   const up = [0, 1, 0];
-  mb.quadN([-120, -0.02, -120], [-120, -0.02, 120], [120, -0.02, 120], [120, -0.02, -120], up, up, up, up, asph);
+  // Çimin altını boyama. İç köşeler kavisli sınırın içinde kalsın.
+  // Ortak köşeli dört yamuk, asfaltın dış çevresini boşluksuz kaplar.
+  const rect = (a, b) => [[-a, -0.02, -b], [-a, -0.02, b], [a, -0.02, b], [a, -0.02, -b]];
+  const outside = rect(120, 120), inside = rect(HX - CR * 0.4, HZ - CR * 0.4);
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4;
+    mb.quadN(outside[i], outside[j], inside[j], inside[i], up, up, up, up, asph);
+    split();
+  }
   // kafesin dibinde beton bant
   const P = rimPath(-0.08, 1);
   for (let i = 0; i < P.length - 1; i++) {
@@ -871,6 +884,7 @@ function envModel(mb, mbT, seed, split) {
       mb.box(bx - 2.2, 0.42, z - 0.25, bx + 2.2, 0.5, z + 0.25, C('#c46a2b', -0.2));
       mb.box(bx - 2.2, 0.5, z + s * 0.2, bx + 2.2, 0.95, z + s * 0.28, C('#c46a2b', -0.2));
       for (const lx of [-1.9, 1.9]) mb.box(bx + lx - 0.04, 0, z - 0.2, bx + lx + 0.04, 0.42, z + 0.2, C('#555'));
+      split();
     }
   }
 }
@@ -881,7 +895,7 @@ const ST_AISLE = [-11.6, 0, 11.6];
 // Direk ve kumaş aynı sıra ve ankrajı paylaşır.
 const ST_FLAGS = [[-15.8, 3], [-9.6, 5], [-5.4, 1], [3.2, 1], [7.6, 5], [13.8, 3]];
 const flagBase = (x, r, s) => [x, stRow(r).y + 2.05, s * stRow(r).z0];
-function standModel(mb, s, seed) {
+function standModel(mb, s, seed, split) {
   const R = KY_R(seed * 7 + (s > 0 ? 3 : 9));
   const con = C('#8d939c', 0), conD = C('#6e747d', 0), wall = C('#202d45'), roofC = C('#324566', -0.2), trim = C('#ffcf56', 1);
   const zf = (z) => s * z;
@@ -907,16 +921,19 @@ function standModel(mb, s, seed) {
   }
   // koltuklar: her sırada 0,58 m arayla, merdiven boşlukları hariç; tribün yarısına göre renk blokları
   const SEAT = [C('#d8382e', -0.35), C('#2f6fe3', -0.35), C('#e9e9e4', -0.35), C('#f2c230', -0.35)];
-  for (let r = 0; r < ST_N; r++) {
-    const { z0, z1, y } = stRow(r), zb = z1 - 0.16;
-    for (let x = -ST_X + 0.45; x < ST_X - 0.3; x += 0.58) {
-      if (ST_AISLE.some((a) => Math.abs(x - a) < 0.75)) continue;
+  // Her koltuk bloğu ayrı sınanır. Saha kenarındaki kamerada uzak bloklar kadraj dışındadır.
+  split();
+  for (let x = -ST_X + 0.45; x < ST_X - 0.3; x += 0.58) {
+    if (ST_AISLE.some(a => Math.abs(x - a) < 0.75)) { split(); continue; }
+    for (let r = 0; r < ST_N; r++) {
+      const { z1, y } = stRow(r), zb = z1 - 0.16;
       const col = x < -4 ? SEAT[(r + 7) % 9 === 0 ? 2 : 0] : x > 4 ? SEAT[(r + 3) % 9 === 0 ? 2 : 1] : SEAT[r % 3 === 0 ? 3 : 2];
       const xa = x - 0.21, xb = x + 0.21;
       mb.quad([xa, y + 0.4, zf(zb)], [xb, y + 0.4, zf(zb)], [xb, y + 0.82, zf(zb)], [xa, y + 0.82, zf(zb)], col, [x, y + 0.6, zf(zb + 2)]);
       mb.quad([xa, y + 0.42, zf(zb - 0.36)], [xb, y + 0.42, zf(zb - 0.36)], [xb, y + 0.42, zf(zb)], [xa, y + 0.42, zf(zb)], shade(col, 0.85), [x, y - 2, zf(zb)]);
     }
   }
+  split();
   // merdiven boşlukları: sarı kenarlı açık şerit
   for (const ax of ST_AISLE) for (let r = 0; r < ST_N; r++) {
     const { z0, z1, y } = stRow(r);
@@ -935,6 +952,7 @@ function standModel(mb, s, seed) {
     const [, y, z] = flagBase(x, r, s);
     mb.cyl(x, y - 1.25, z, 0.035, 2.58, 0.026, 5, C('#d0deef', 0));
   }
+  split();
   // Öne yükselen çatı, takım renklerinde alın, kafes kiriş ve projektör sıraları.
   const zR0 = ST_Z0 + 0.9, yF = yR + 0.55, th = 0.32;
   mb.quad([-ST_X - 0.6, yR, zf(zB + 0.2)], [ST_X + 0.6, yR, zf(zB + 0.2)], [ST_X + 0.6, yF, zf(zR0)], [-ST_X - 0.6, yF, zf(zR0)], roofC, [0, yR - 5, zf((zB + zR0) / 2)]);
@@ -961,6 +979,7 @@ function standModel(mb, s, seed) {
       }
     }
   }
+  split();
   // çatı taşıyıcıları (arka duvarda, ince)
   for (let x = -ST_X; x <= ST_X + 0.01; x += ST_X / 2) mb.box(x - 0.12, 0, zf(zB) - 0.12, x + 0.12, yR, zf(zB) + 0.12, C('#2c323b', -0.2));
   void cenB;
@@ -3093,6 +3112,34 @@ class FrameStats {
   }
 }
 
+// En düşük kaliteye rağmen yavaş kalan yüksek yoğunluklu ekranlar.
+// Sadece 3B tampon küçülür. Menü, tekrar ve kopma süreleri kararı etkilemez.
+class PitchDensity {
+  constructor() {
+    this.level = 0;
+    this.elapsed = this.frames = 0;
+  }
+  step(ms, active, lowest) {
+    if (!lowest) this.level = 0;
+    if (!lowest || !active || ms <= 0 || ms > 500) {
+      this.elapsed = this.frames = 0;
+      return;
+    }
+    this.elapsed += ms;
+    this.frames++;
+    if (this.elapsed < 1500 || this.frames < 10) return;
+    const mean = this.elapsed / this.frames;
+    if (mean > 42 && this.level < 2) this.level++;
+    else if (mean < 25 && this.level > 0) this.level--;
+    this.elapsed = this.frames = 0;
+  }
+  fit(dpr, w, h) {
+    if (!this.level) return dpr;
+    const cap = this.level === 1 ? 0.9 : 0.72;
+    return Math.min(dpr, Math.max(cap, 240 / Math.min(w, h)));
+  }
+}
+
 const LINK_TIMEOUT = 1200;
 const KICKS = { shot: 1, pass: 0.45, lob: 0.7, clear: 0.8, parry: 0, catch: 0 };
 class Game {
@@ -3132,6 +3179,7 @@ class Game {
     this.scale = 1;
     this.frameAvg = 16;
     this.perf = new FrameStats();
+    this.pitchDensity = new PitchDensity();
     this.panelKey = '';
     this.sendT = 0;
     this.stalled = false;
@@ -5168,6 +5216,63 @@ float dist=length(p-uCam);float r=0.028+0.02*fract(aS.x*91.7)+0.0019*dist;
 vA=0.95*clamp((dist-0.8)/2.5,0.0,1.0)*clamp(1.0-dist/58.0,0.0,1.0)*smoothstep(0.0,0.4,p.y);
 gl_Position=uVP*vec4(p+(uRt*k.x+uUp*k.y)*r,1.0);}`;
 const SNOW_FS = `precision mediump float;varying float vA;varying vec2 vU;uniform vec3 uCol;void main(){float r=dot(vU,vU);if(r>1.0)discard;gl_FragColor=vec4(uCol,vA*(1.0-r)*(1.0-r));}`;
+// Gölgesiz modda tribün, pano, kafes ve direkler dünya koordinatlarında
+// sabittir. Renk ve yansımayı köşede, doku ile sisi pikselde hesapla.
+const ARENA_VS = `attribute vec3 aP,aN;
+attribute vec4 aC;
+uniform mat4 uVP,uM;
+uniform vec3 uCam;
+uniform vec3 uSun,uSunC,uSky,uGnd,uWarm;
+uniform float uWet,uGlow,uNight;
+varying vec3 vR,diffuse,spec;
+varying vec2 vUV;
+void main(){
+  vec4 w=uM*vec4(aP,1.0);
+  vec3 vW=w.xyz;
+  vR=vW-uCam;
+  gl_Position=uVP*w;
+  vec3 n=normalize(aN);
+  vec3 a=abs(n);
+  vUV=a.y>max(a.x,a.z)?vW.xz:(a.x>a.z?vW.zy:vW.xy);
+  vec3 v=-normalize(vR);
+  float wet=uWet*smoothstep(0.82,0.97,n.y)*step(aC.a,0.25)*(1.0-smoothstep(0.35,1.2,vW.y));
+  vec3 base=aC.rgb*(1.0-0.42*wet);
+  diffuse=base*(mix(uGnd,uSky,n.y*0.5+0.5)+uSunC*max(dot(n,uSun),0.0));
+  float gloss=max(-aC.a,wet*0.92);
+  spec=vec3(0.0);
+  if(gloss>0.0){
+    float weight=0.25+0.75*gloss;
+    float shine=pow(max(dot(n,normalize(uSun+v)),0.0),8.0+110.0*gloss*gloss);
+    float fresnel=pow(1.0-clamp(dot(n,v),0.0,1.0),4.0);
+    vec3 reflected=mix(uGnd,uSky,clamp(reflect(-v,n).y*0.5+0.5,0.0,1.0));
+    spec=(uSunC*shine+reflected*fresnel*0.55)*weight;
+  }
+  if(aC.a>0.75){diffuse=base*uGlow;spec=vec3(0.0);}
+  else if(aC.a>0.25){diffuse*=1.0-uNight;spec=uWarm*(0.7+0.6*aC.r)*uNight;}
+}`;
+const ARENA_FS = `#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+uniform vec2 uFogR;
+uniform vec3 uFog;
+uniform sampler2D uDet;
+uniform vec4 uDetK;
+varying vec3 vR,diffuse,spec;
+varying vec2 vUV;
+void main(){
+  float detail=1.0;
+  if(uDetK.w>0.5){
+    vec2 uv=vUV*uDetK.yz;
+    vec2 q=texture2D(uDet,uv).rg;
+    float q2=texture2D(uDet,uv*0.21+0.37).g;
+    detail+=dot(vec3(q,q2)-0.5,vec3(0.75,0.25,0.55))*uDetK.x;
+  }
+  float f=smoothstep(uFogR.x,uFogR.y,length(vR));
+  gl_FragColor=vec4(mix(diffuse*detail+spec,uFog,f),1.0);
+}`;
+
 // Halı saha zemini: motorun ışıklı gölgelendiricisinin sahaya özel kopyası. Çok ölçekli lif dokusu ve renk dalgası,
 // bakış yönüne göre değişen tarama şeritleri, dört projektörün sentetik liflerdeki parlaması (ıslakken keskinleşir), gölge, sis.
 const TURF_VS = `attribute vec3 aP;attribute vec3 aN;attribute vec4 aC;
@@ -5323,6 +5428,9 @@ Object.assign(Game.prototype, {
     this.rainProg = X.mkProg(RAIN_VS, RAIN_FS, ['aS']);
     this.splProg = X.mkProg(SPL_VS, SPL_FS, ['aS']);
     try { this.turfProg = X.mkProg(TURF_VS, TURF_FS, ['aP', 'aN', 'aC']); } catch (err) { this.turfProg = null; console.warn('[hs] zemin gölgelendiricisi', err && err.message); }
+    this.arenaProg = null;
+    try { this.arenaProg = X.mkProg(ARENA_VS, ARENA_FS, ['aP', 'aN', 'aC']); }
+    catch (err) { console.warn('[hs] standart tribün ışığına dönüldü', err && err.message); }
     this.fastTurf = null;
     if (this.turfProg) {
       try { this.fastTurf = X.mkProg(TURF_FAST_VS, '#define TURF_FAST\n' + TURF_FS, ['aP', 'aN', 'aC']); }
@@ -5363,7 +5471,11 @@ Object.assign(Game.prototype, {
     W.lines = mk(linesModel);
     W.boardsT = null;
     { const a = new MB(), t = new MB('tex'); boardsModel(a, t); W.boardsL = a.build(X); W.boardsT = t.build(X); }
-    W.fence = [-1, 0, 1].map((sd) => { const a = new MB(), n = new MB('tex'); fenceModel(a, n, sd); return { L: a.build(X), N: n.build(X), sd }; });
+    W.fence = [-1, 0, 1].map(sd => {
+      const net = new MB('tex');
+      const L = staticMesh(X, (mb, split) => fenceModel(mb, net, sd, split));
+      return { L, N: net.build(X), sd };
+    });
     W.goalF = [-1, 1].map(s => staticMesh(X, mb => goalFrameModel(mb, s)));
     W.goalN = [mk((mb) => goalNetModel(mb, -1), 'tex'), mk((mb) => goalNetModel(mb, 1), 'tex')];
     W.masts = staticMesh(X, (mb, split) => {
@@ -5376,7 +5488,7 @@ Object.assign(Game.prototype, {
     W.env = staticMesh(X, (mb, split) => envModel(mb, sign, seed, split));
     W.sign = sign.build(X);
     // tribünler (iki uzun kenar; yalnız kameranın karşısındaki çizilir) + seyirciler
-    W.stand = [-1, 1].map((sd) => ({ sd, m: staticMesh(X, mb => standModel(mb, sd, seed)) }));
+    W.stand = [-1, 1].map((sd) => ({ sd, m: staticMesh(X, (mb, split) => standModel(mb, sd, seed, split)) }));
     {
       const gl = X.gl;
       W.crowd = [-1, 1].map((sd) => {
@@ -6033,7 +6145,8 @@ Object.assign(Game.prototype, {
   resize() {
     const cv = this.el.cv, w = this.vw || 1, h = this.vh || 1;
     const density = Math.min(window.devicePixelRatio || 1, 2);
-    const dpr = this.eco ? Math.min(1.2, density * Math.min(this.scale, 0.8)) : density * this.scale;
+    const target = this.eco ? Math.min(1.2, density * Math.min(this.scale, 0.8)) : density * this.scale;
+    const dpr = this.q?.lv === 6 ? this.pitchDensity.fit(target, w, h) : target;
     const W = Math.max(2, Math.round(w * dpr)), H = Math.max(2, Math.round(h * dpr));
     if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
     return [W, H, w / h];
@@ -6151,15 +6264,19 @@ Object.assign(Game.prototype, {
     detailOn(X, 0.18, 0.5, 0.5);
     drawStatic(X, W.env, mt.VP);
     detailOn(X, 0);
+    drawMesh(X, snow ? this.ballMS : this.ballM, this.ballMat(mt.c));
+    if (X.shdOff && this.arenaProg) {
+      useProg(X, this.arenaProg, F, tod);
+      gl.uniform2f(this.arenaProg.u.uFogR, fogA, fogB);
+    }
     drawMesh(X, W.boardsL, ONE_M);
     const both = (c.ce || 0) > 0.02;
     detailOn(X, 0.16, 0.7, 0.7);
     for (const st of W.stand) if (both || st.sd !== c.side) drawStatic(X, st.m, mt.VP, 1.4);
     detailOn(X, 0);
-    for (const f of W.fence) if (both || f.sd !== c.side) drawMesh(X, f.L, ONE_M);
+    for (const f of W.fence) if (both || f.sd !== c.side) drawStatic(X, f.L, mt.VP);
     drawStatic(X, W.masts, mt.VP, 1.6);
     for (const goal of W.goalF) drawStatic(X, goal, mt.VP);
-    drawMesh(X, snow ? this.ballMS : this.ballM, this.ballMat(mt.c));
     // futbolcular: iskeletli tek ağ; dört projektör (biri gölgeli ana ışık, üçü dolgu) + soğuk kenar ışığı
     {
       const R = this.athR, sc = tod.sunC, sd = tod.sunD;
@@ -6775,8 +6892,11 @@ Object.assign(Game.prototype, {
           this.drawWidth !== this.vw || this.drawHeight !== this.vh)) {
         this.draw();
         const v = this.view;
-        this.perf.sample(now, v?.phase === 'play' && v.sub === 'live' && !v.drill &&
-          !rpOn && !document.hidden && !this.lost && !this.el.settings.open);
+        const active = v?.phase === 'play' && v.sub === 'live' && !v.drill &&
+          !rpOn && !document.hidden && !this.lost && !this.el.settings.open;
+        this.pitchDensity.step(raw * 1000, active && this.perf.last != null,
+          this.q?.lv === 6 && window.__qKilit == null);
+        this.perf.sample(now, active);
         this.lastDraw = now; this.drawWidth = this.vw; this.drawHeight = this.vh;
       }
       if (rpOn) this.restoreLive();
