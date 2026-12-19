@@ -333,7 +333,7 @@ test("Uzak çim filtresi diğer yüzeylere, yakın kameraya ve yedek çizime ta�
   const X = { gl, detT: {} }, g = { X, tex: { grass: {} }, W: {}, wideTurf: wide, pitchDensity: { level: 2 } };
   let during;
   const draw = Function("useProg", "detailOn", "drawIndexed",
-    "return ({" + part("  drawGrass(turf, F", "  draw() {") + "}).drawGrass"
+    part("function drawPitchDetail(", "function drawEnvironment(") + "return ({" + part("  drawGrass(turf, F", "  draw() {") + "}).drawGrass"
   )(() => {}, () => {}, () => { during = [filters[2], filters[3]]; });
   function check(program, expected) {
     draw.call(g, program, {}, {}, 0, 0, 1, false, program === wide, false);
@@ -350,4 +350,24 @@ test("Uzak çim filtresi diğer yüzeylere, yakın kameraya ve yedek çizime ta�
   check(wide, ["iki", "iki"]);
   g.pitchDensity.level = 3;
   check(wide, ["tek", "tek"]);
+});
+
+test("Kale arkası doku filtresi yalnız uzak görünümde değişir, hata durumunda da geri alınır", () => {
+  const calls = [], gl = {
+    TEXTURE0: 0, TEXTURE2: 2, LINEAR_MIPMAP_NEAREST: "tek", LINEAR_MIPMAP_LINEAR: "iki",
+    activeTexture(unit) { this.unit = unit; },
+    texParameteri(target, param, mode) { assert.equal(this.unit, 2); calls.push(mode); }
+  };
+  const draw = Function("detailOn", "drawStatic",
+    part("function drawPitchDetail(", "const ASPHALT_HALF") + "return drawEnvironment;"
+  )(() => {}, (X, mesh, vp) => {
+    calls.push(vp);
+    if (mesh.fail) throw Error("çizim");
+  });
+  const X = { gl, detT: {} };
+  draw(X, {}, "geniş", true);
+  draw(X, {}, "yakın");
+  assert.throws(() => draw(X, { fail: true }, "kesinti", true), /çizim/);
+  assert.deepEqual(calls, ["tek", "geniş", "iki", "yakın", "tek", "kesinti", "iki"]);
+  assert.equal(gl.unit, 0);
 });

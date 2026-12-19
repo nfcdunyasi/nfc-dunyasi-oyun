@@ -949,9 +949,24 @@ function drawPitchLines(X, mesh) {
   gl.disable(gl.POLYGON_OFFSET_FILL);
 }
 
-function drawEnvironment(X, mesh, vp) {
+// detailOn yüzey dokusunu 2. birime bağlar. Yalnız düşük çözünürlüklü
+// uzak çekimde en yakın mip düzeyini seç. Sonraki nesnenin filtresini koru.
+function drawPitchDetail(X, compact, draw, mesh, matrix) {
+  if (!compact || !X.detT) return draw(X, mesh, matrix);
+  const gl = X.gl;
+  gl.activeTexture(gl.TEXTURE2);
+  try {
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_NEAREST);
+    draw(X, mesh, matrix);
+  } finally {
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.activeTexture(gl.TEXTURE0);
+  }
+}
+
+function drawEnvironment(X, mesh, vp, compact = false) {
   detailOn(X, 0.18, 0.5, 0.5);
-  drawStatic(X, mesh, vp);
+  drawPitchDetail(X, compact, drawStatic, mesh, vp);
   detailOn(X, 0);
 }
 
@@ -985,6 +1000,8 @@ function envModel(mb, mbT, seed, split) {
     mb.quadN([x0, 0.01, z0], [x1, 0.01, z1], [x1 - nx1 * 2.6, 0.01, z1 - nz1 * 2.6], [x0 - nx0 * 2.6, 0.01, z0 - nz0 * 2.6], up, up, up, up, pave);
   }
   split();
+  // Cephe önce derinlik yazsın. Pencere ve panoların örttüğü
+  // taşıyıcı duvarı daha sonra çizerek piksel yükünü azalt.
   // Kale arkasındaki camlı kulüp katı, oyuncu tüneli ve kafese asılı skor ekranı.
   const steel = C('#243249', -0.25), dark = C('#0e192b'), led = C('#cdf8ff', 0.85);
   for (const s of [-1, 1]) {
@@ -993,17 +1010,18 @@ function envModel(mb, mbT, seed, split) {
       const x = front - s * d;
       mb.quad([x, y, z], [x, y, z + w], [x, y + h, z + w], [x, y + h, z], col, [x + s, y, z]);
     };
-    mb.box(front + s * 3 - 3, 0, -11, front + s * 3 + 3, 6.5, 11, steel);
     for (let k = -8; k < 8; k++) {
       const z = k * 1.34;
-      facade(0.03, 3.55, z, 2.36, 1.26, C(k % 3 ? '#436b92' : '#82afca', -0.25));
       facade(0.04, 5.52, z, 0.09, 1.26, led);
+      facade(0.03, 3.55, z, 2.36, 1.26, C(k % 3 ? '#436b92' : '#82afca', -0.25));
       if (k < -2 || k >= 2) facade(0.03, 0.1, z, 2.68, 1.26, dark);
     }
     facade(0.04, 0, -2.54, 2.68, 5.08, C('#050910'));
     facade(0.05, 2.82, -10.93, 0.22, 21.86, accent);
-    mb.box(front - s * 0.8 - 1, 6.02, -11.3, front - s * 0.8 + 1, 6.5, 11.3, dark);
+    // Çatı saçağı duvarla aynı yükseklikte, en üstte kalmalı.
+    mb.box(front + s * 3 - 3, 0, -11, front + s * 3 + 3, 6.5, 11, steel);
     facade(1.81, 6.11, -11.25, 0.1, 22.5, led);
+    mb.box(front - s * 0.8 - 1, 6.02, -11.3, front - s * 0.8 + 1, 6.5, 11.3, dark);
     const x = s * (HX + 0.04);
     mb.box(x - 0.13, 3.98, -3.88, x + 0.13, 6.10, 3.88, dark);
     const face = x - s * 0.17;
@@ -3869,7 +3887,7 @@ class Game {
   sendQ(action, payload = {}) {
     const v = this.view;
     if (v?.phase === 'play' && action !== 'sync') {
-      if (this.stalled || this.lost) return;
+      if (this.stalled || this.lost || document.hidden) return;
       // Sunucu, bağlantı kuyruğunda kalan eski hamleyi maç ve kadro bilgisiyle ayırır.
       if (v.srv != null && v.rs != null) payload = { ...payload, seen: v.srv, rs: v.rs, rv: v.rv };
       if (v.drill) payload.drill = v.rs;
@@ -3930,7 +3948,7 @@ class Game {
     this.onDown = (e) => {
       if (e.target.closest('.panel.on, button, a, .em-pal, dialog')) return;
       if (this.rpOn) { this.skipReplay(); return; }
-      if (this.stalled || this.lost || this.joy || !this.playing() || this.view.drill?.result || (this.view.sub !== 'live' && !this.setP())) return;
+      if (this.stalled || this.lost || document.hidden || this.joy || !this.playing() || this.view.drill?.result || (this.view.sub !== 'live' && !this.setP())) return;
       const area = this.el.ctlL.getBoundingClientRect();
       const x = e.clientX - area.left, y = e.clientY - area.top;
       if ((this.lefty ? area.width - x : x) > area.width * 0.55) return;
@@ -3975,7 +3993,7 @@ class Game {
     w.addEventListener('touchmove', this.onTouch, { passive: false });
     const KM = { ArrowLeft: 'l', a: 'l', A: 'l', ArrowRight: 'r', d: 'r', D: 'r', ArrowUp: 'u', w: 'u', W: 'u', ArrowDown: 'd', s: 'd', S: 'd' };
     this.onKey = (e) => {
-      if (this.lost || this.el.settings.open || e.target?.tagName === 'INPUT' || e.target?.tagName === 'TEXTAREA') return;
+      if (this.lost || document.hidden || this.el.settings.open || e.target?.tagName === 'INPUT' || e.target?.tagName === 'TEXTAREA') return;
       const k = KM[e.key];
       if (k) { e.preventDefault(); this.keys.add(k); return; }
       if (e.repeat) return;
@@ -3995,6 +4013,12 @@ class Game {
     this.onBlur = () => {
       this.perf.pause();
       this.resetMotionClock = true;
+      // Parmağın kalkması ile temas arasında odak kaybolursa vuruşu
+      // dönüşte uygulama. Tamamlanmış vuruşların animasyonunu koru.
+      if (this.me.wind) {
+        this.me.wind = null;
+        this.me.kickAt = -1e9;
+      }
       this.snd.syncMute();
       this.contactEvents.length = 0;
       this.keys.clear();
@@ -4009,7 +4033,13 @@ class Game {
       this.cancelPass();
       sb.classList.remove('on');
     };
-    document.addEventListener('visibilitychange', this.onBlur);
+    this.onVisibility = () => {
+      this.onBlur();
+      // Sekme askıdayken geçen süre hız ve kalite ölçümüne girmesin.
+      this.lastT = performance.now();
+    };
+    document.addEventListener('visibilitychange', this.onVisibility);
+    window.addEventListener('pagehide', this.onBlur);
     // Adres çubuğu açılıp kapanırken parmak hâlâ ekranda olabilir.
     // Yön, genişlik veya kullanılabilir alan büyük ölçüde değişirse iptal et.
     let width = window.innerWidth, height = window.innerHeight;
@@ -4054,7 +4084,7 @@ class Game {
   setP() { const v = this.view; return !!v && (v.sub === 'ko' || v.sub === 'fk' || v.sub === 'pen'); }
   canAct() {
     const v = this.view;
-    if (this.stalled || this.lost || !this.playing() || v.drill?.result || (v.sub !== 'live' && !this.setP())) return false;
+    if (this.stalled || this.lost || document.hidden || !this.playing() || v.drill?.result || (v.sub !== 'live' && !this.setP())) return false;
     const now = this.srvNow();
     return !(this.me.trip > now) && !this.me.slide;
   }
@@ -5734,8 +5764,10 @@ vec3 reflection(vec3 n,vec3 ray,float gloss){
   vec3 v=-normalize(ray);
   float weight=0.25+0.75*gloss;
   float shine=pow(max(dot(n,normalize(uSun+v)),0.0),8.0+110.0*gloss*gloss);
-  float fresnel=pow(1.0-clamp(dot(n,v),0.0,1.0),4.0);
-  vec3 reflected=mix(uGnd,uSky,clamp(reflect(-v,n).y*0.5+0.5,0.0,1.0));
+  float nv=dot(n,v);
+  float f=1.0-clamp(nv,0.0,1.0);
+  float fresnel=(f*f)*(f*f);
+  vec3 reflected=mix(uGnd,uSky,clamp(nv*n.y-0.5*v.y+0.5,0.0,1.0));
   return (uSunC*shine+reflected*fresnel*0.55)*weight;
 }`;
 const ARENA_VS = `attribute vec3 aP,aN;
@@ -5743,8 +5775,9 @@ attribute vec4 aC;
 uniform mat4 uVP,uM;
 uniform vec3 uCam,uWarm;
 uniform float uWet,uGlow,uNight;
+uniform vec4 uDetK;
 varying vec3 vR,diffuse,spec;
-varying vec2 vUV;
+varying vec4 vUV;
 #ifdef ENV_PER_PIXEL
 varying vec4 vGloss;
 #endif
@@ -5754,7 +5787,8 @@ void main(){
   gl_Position=uVP*w;
   vR=w.xyz-uCam;
   vec3 n=normalize(aN),a=abs(n);
-  vUV=a.y>max(a.x,a.z)?w.xz:(a.x>a.z?w.zy:w.xy);
+  vUV.xy=(a.y>max(a.x,a.z)?w.xz:(a.x>a.z?w.zy:w.xy))*uDetK.yz;
+  vUV.zw=vUV.xy*0.21+0.37;
   float wet=uWet*smoothstep(0.82,0.97,n.y)*step(aC.a,0.25)*(1.0-smoothstep(0.35,1.2,w.y));
   vec3 base=aC.rgb*(1.0-0.42*wet);
   diffuse=base*(mix(uGnd,uSky,n.y*0.5+0.5)+uSunC*max(dot(n,uSun),0.0));
@@ -5778,7 +5812,7 @@ uniform vec3 uFog;
 uniform sampler2D uDet;
 uniform vec4 uDetK;
 varying vec3 vR,diffuse,spec;
-varying vec2 vUV;
+varying vec4 vUV;
 #ifdef ENV_PER_PIXEL
 varying vec4 vGloss;
 ${ARENA_REFLECTION}
@@ -5790,9 +5824,8 @@ void main(){
 #endif
   float detail=1.0;
   if(uDetK.w>0.5){
-    vec2 uv=vUV*uDetK.yz;
-    vec2 q=texture2D(uDet,uv).rg;
-    float q2=texture2D(uDet,uv*0.21+0.37).g;
+    vec2 q=texture2D(uDet,vUV.xy).rg;
+    float q2=texture2D(uDet,vUV.zw).g;
     detail+=dot(vec3(q,q2)-0.5,vec3(0.75,0.25,0.55))*uDetK.x;
   }
   float f=smoothstep(uFogR.x,uFogR.y,length(vR));
@@ -7046,20 +7079,7 @@ Object.assign(Game.prototype, {
       gl.activeTexture(gl.TEXTURE0);
     }
     detailOn(X, 0.24, 3.2, 3.2);
-    if (!compact || !tu.uDetK || !X.detT) {
-      drawIndexed(X, this.W.turf);
-      return;
-    }
-    // detailOn ayrıntı dokusunu 2. birime bağladı. Çizgiler ve
-    // tribünler aynı dokuyu kullanıyor, filtreyi sahadan sonra geri al.
-    gl.activeTexture(gl.TEXTURE2);
-    try {
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_NEAREST);
-      drawIndexed(X, this.W.turf);
-    } finally {
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-      gl.activeTexture(gl.TEXTURE0);
-    }
+    drawPitchDetail(X, compact && tu.uDetK, drawIndexed, this.W.turf);
   },
   draw() {
     const X = this.X;
@@ -7224,7 +7244,7 @@ Object.assign(Game.prototype, {
       useProg(X, env, F, tod);
       gl.uniform2f(env.u.uFogR, fogA, fogB);
       drawPitchLines(X, W.lines);
-      drawEnvironment(X, W.env, mt.VP);
+      drawEnvironment(X, W.env, mt.VP, lateGrass && this.pitchDensity.level >= 2);
     }
     // saydamlar
     gl.enable(gl.BLEND);
@@ -7852,6 +7872,9 @@ Object.assign(Game.prototype, {
   frame(now) {
     if (this.dead) return;
     this.raf = requestAnimationFrame(this.frameB);
+    // Bazı tarayıcılar gizli sekmeye de kare verir. Sunucudan gelen
+    // durumlar alınır, yerel hareket ve çizim yalnız görünürken ilerler.
+    if (document.hidden) { this.lastT = now; return; }
     const afterProbe = this.lastProbe === this.lastT, afterIntro = this.lastIntro === this.lastT;
     let dt = (now - this.lastT) / 1000;
     this.lastT = now;
@@ -7866,7 +7889,7 @@ Object.assign(Game.prototype, {
       if (this.stalled || this.lost) return;
       // Efektlerin 50 ms sınırı düşük FPS'de futbolcuyu yavaşlatmasın.
       // Sekmeden veya bağlantı kesintisinden dönüşte eski girdiyi biriktirme.
-      const motionDt = this.resetMotionClock || raw > 0.25 || document.hidden
+      const motionDt = this.resetMotionClock || raw > 0.25
         ? Math.min(raw, 1 / 60) : Math.min(raw, 0.125);
       this.resetMotionClock = false;
       this.stepPred();
@@ -7963,7 +7986,8 @@ Object.assign(Game.prototype, {
     window.removeEventListener('keydown', this.onKey);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);
-    document.removeEventListener('visibilitychange', this.onBlur);
+    document.removeEventListener('visibilitychange', this.onVisibility);
+    window.removeEventListener('pagehide', this.onBlur);
     window.removeEventListener('resize', this.onResize);
     clearTimeout(this.tipT);
     clearTimeout(this.msgT);

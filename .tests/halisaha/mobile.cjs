@@ -7,8 +7,9 @@ const { join } = require("node:path");
 // WebGL başlatmadan oyunun gerçek giriş ve kamera yöntemlerini kullan.
 const src = readFileSync(join(__dirname, "../../oyun/js/games/haliSaha.js"), "utf8");
 const part = (a, b) => src.slice(src.indexOf(a), src.indexOf(b, src.indexOf(a)));
-const Game = Function("window", "clamp", "lerp", [
-  "const requestAnimationFrame = () => 0, document = { hidden:false }, autoRes = () => {};",
+const tab = { hidden: false };
+const Game = Function("window", "document", "clamp", "lerp", [
+  "const requestAnimationFrame = () => 0, autoRes = () => {};",
   part("const TAU =", "\n"), part("const INTERP =", "\n"),
   part("const angLerp =", "\n"), part("const sst =", "\n"),
   part("// ==HS==", "// ==/HS=="),
@@ -17,7 +18,7 @@ const Game = Function("window", "clamp", "lerp", [
   part("class Game {", "function rotMul("),
   part("Object.assign(Game.prototype, {", "const ONE_M ="),
   "return Game;"
-].join("\n"))({__hsNoDraw:true}, (x, min, max) => Math.min(max, Math.max(min, x)), (a, b, t) => a + (b - a) * t);
+].join("\n"))({__hsNoDraw:true}, tab, (x, min, max) => Math.min(max, Math.max(min, x)), (a, b, t) => a + (b - a) * t);
 
 function field() {
   const ring = { setAttribute() {} };
@@ -664,7 +665,15 @@ test("Tarayıcı çubuğu koşu ve pası kesmez, ekran dönüşü ve odak kaybı
   run();
   resize(844, 340);
   assert.ok(g.passHold);
+  g.me.wind = { kind: "pass", at: 5090 };
+  g.me.kickAt = 5090;
   events.blur();
+  assert.equal(g.me.wind, null);
+  assert.ok(g.me.kickAt < 0);
+  // Temas anı zaten sunucuya bildirilmiş vuruşun kaydını silme.
+  g.me.kickAt = 4990;
+  events.blur();
+  assert.equal(g.me.kickAt, 4990);
   assert.equal(g.joy, null);
   assert.equal(g.passHold, null);
   run();
@@ -703,4 +712,32 @@ test("Saha görüntüsü ve bağlantı farklı sırayla dönebilir, eski vuruş 
     assert.equal(g.el.link.hidden, true);
     assert.ok(g.canAct());
   }
+});
+
+test("Gizli sekmede oyun adımı, vuruş ve çizim durur, dönüşte yalnız yeni giriş işlenir", () => {
+  const g = runPitch(60, true);
+  const x = g.me.x;
+  let draw = 0;
+  g.labels = () => draw++;
+  g.sent.length = 0;
+  try {
+    tab.hidden = true;
+    g.frame(2020);
+    g.frame(2180);
+    g.frame(2400);
+    assert.equal(g.me.x, x);
+    assert.equal(draw, 0);
+    assert.equal(g.sent.length, 0);
+    g.primaryDown();
+    g.secondaryDown();
+    assert.ok(!g.charge && !g.passHold);
+    g.sendQ("k", {});
+    assert.equal(g.sent.length, 0);
+  } finally {
+    tab.hidden = false;
+  }
+  g.frame(2417);
+  assert.equal(draw, 1);
+  assert.ok(g.me.x > x && g.me.x - x < 0.2);
+  assert.ok(!g.errLogged);
 });
