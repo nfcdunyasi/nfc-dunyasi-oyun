@@ -22,6 +22,60 @@ AUDIO = """async mode=>{
 }"""
 
 
+# A seed describes the road, not a unique round. Exercise the actual renderer
+# with a late join on the loading backdrop and consecutive identical roads.
+ROUNDS = """async () => {
+  const check=(ok,label)=>{ if(!ok) throw Error(label); };
+  openGame('kurye-yarisi');
+  const game=games['kurye-yarisi'], g=game._dbg().G, ctx=g.ctx;
+  cancelAnimationFrame(g.raf);
+  const show=(phase,round,patch={})=>game.render(document.querySelector('main'),
+    {...ctx,view:{...ctx.view,phase,round,racing:true,seed:1,startAt:9000,...patch}});
+  show('race',1);
+  const first=g.me;
+  check(first,'loading backdrop prevented late entry');
+  show('race',1);
+  g.press('j');
+  check(g.inp.j && g.el.bj.classList.contains('on'),'test setup: controls inactive');
+  g.started=true;
+  first.items=17;
+  first.d=505;
+  g.flash('hit');
+  g.toastK('Test');
+  g.el.tip.textContent=g.tipText='ZIPLA';
+  g.el.tip.classList.add('on','ky-cut');
+  g.el.bj.classList.add('glow');
+  show('result',1,{endsAt:30000,results:[]});
+  g.milestones();
+  g.hud(now);
+  check(!g.el.tip.textContent && !g.el.tip.matches('.on,.ky-cut') &&
+    !g.el.bj.matches('.on,.glow') && !g.el.vig.matches('.on') &&
+    !g.el.toastk.matches('.on') && !g.el.msg.textContent && !g.inp.j,
+    'timeout left stale hints or input');
+  show('ready',2,{tod:1,startAt:20000});
+  const next=g.me;
+  check(next!==first && next.items===0 && !g.started && !g.inp.j && g.tod===1,
+    'repeated road retained last rider or time of day');
+  show('ready',2,{tod:1,startAt:14000});
+  show('race',2,{tod:1,startAt:14000});
+  show('race',2,{tod:1,startAt:14000});
+  check(g.me===next,'countdown change or duplicate update replaced rider');
+  show('ready',3,{startAt:20000});
+  check(g.me!==next,'missed result packet carried over the rider');
+  g.el.ex.click();
+  game.render(document.querySelector('main'),{...g.ctx,isHost:false});
+  await new Promise(resolve=>setTimeout(resolve,20));
+  check(!g.el.ex.dataset.act && !g.el.ex.classList.contains('arm'),'exit stayed armed');
+  show('race',3);
+  g.el.ex.click();
+  await new Promise(resolve=>setTimeout(resolve,20));
+  check(g.el.ex.dataset.act==='exit-game','host cannot confirm exit');
+  game.destroy();
+  g.press('j');
+  check(!g.el.ex.dataset.act && !g.inp.j,'stale input after exit');
+}"""
+
+
 def test(browser):
     page=browser.new_page(viewport={'width':768,'height':1024},is_mobile=True,has_touch=True)
     errors=[]
@@ -30,6 +84,10 @@ def test(browser):
     page.route('**/*',local)
     page.goto('http://localhost/')
     page.evaluate(SETUP)
+    page.evaluate(ROUNDS)
+    close_game(page,'kurye-yarisi')
+    assert not errors,errors
+    print('OK loading, timeout, repeated road and countdown updates')
     for mode in ['leave','next','stay']:
         wins=page.evaluate(AUDIO,mode)
         assert wins==int(mode=='stay'),(mode,wins,errors)

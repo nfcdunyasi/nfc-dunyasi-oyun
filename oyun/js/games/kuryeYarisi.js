@@ -5391,7 +5391,7 @@ class Game {
     this.hand = handLoad();
     w.classList.add('ky-courier', 'hand-' + this.hand);
     // Sadece Kurye'nin stil önbelleğini bu sürümle eşleştir.
-    w.dataset.kyVersion = '49';
+    w.dataset.kyVersion = '50';
     const arrow = (angle) => `<svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32" fill="currentColor">
       <path transform="rotate(${angle} 16 16)" d="M14 3a3 3 0 0 1 4 0l11 11a3 3 0 0 1-4 4l-6-6v15a3 3 0 0 1-6 0V12l-6 6a3 3 0 0 1-4-4Z"/>
     </svg>`;
@@ -5487,29 +5487,36 @@ class Game {
     this.prevOverflow = document.documentElement.style.overflow;
     document.documentElement.style.overflow = 'hidden';
     // ev sahibi çıkışı: iki dokunuşla
-    let armT = 0;
     this.el.ex.addEventListener('click', () => {
       const b = this.el.ex;
-      if (b.dataset.act) return;
+      if (this.dead || !this.ctx.isHost || b.classList.contains('arm')) return;
       b.classList.add('arm');
       b.textContent = 'Çık?';
-      setTimeout(() => { if (!this.dead) b.dataset.act = 'exit-game'; }, 0);
-      clearTimeout(armT);
-      armT = setTimeout(() => { if (this.dead) return; delete b.dataset.act; b.classList.remove('arm'); b.textContent = '✕'; }, 2600);
+      this.armNext = setTimeout(() => { b.dataset.act = 'exit-game'; }, 0);
+      this.armTimer = setTimeout(() => this.disarmExit(), 2600);
     });
+  }
+
+  disarmExit() {
+    clearTimeout(this.armNext);
+    clearTimeout(this.armTimer);
+    const b = this.el.ex;
+    delete b.dataset.act;
+    b.classList.remove('arm');
+    b.textContent = '✕';
   }
 
   /* ---------- giriş ---------- */
   bindInput() {
     const w = this.el.wrap;
     const buttons = { l: this.el.bl, j: this.el.bj, r: this.el.br };
-    const flashes = {};
+    this.buttonTimers = {};
     const press = (k) => {
       if (!this.canCtl()) return;
       this.inp[k] = 1;
       buttons[k].classList.add('on');
-      clearTimeout(flashes[k]);
-      flashes[k] = setTimeout(() => buttons[k].classList.remove('on'), 120);
+      clearTimeout(this.buttonTimers[k]);
+      this.buttonTimers[k] = setTimeout(() => buttons[k].classList.remove('on'), 120);
     };
     this.press = press;
     for (const [k, button] of Object.entries(buttons)) {
@@ -5593,7 +5600,7 @@ class Game {
   canCtl() {
     const v = this.view;
     const r = this.me;
-    if (!v || !r || r.done || (v.phase !== 'ready' && v.phase !== 'race')) return false;
+    if (this.dead || !v || !r || r.done || (v.phase !== 'ready' && v.phase !== 'race')) return false;
     return this.ctx.serverNow() >= v.startAt;
   }
 
@@ -5681,7 +5688,13 @@ class Game {
     if (v && this.emo) this.emo.sync(v.emo, ctx.serverNow());
     if (!v) return;
     this.el.ex.style.display = ctx.isHost ? '' : 'none';
-    if (v.seed && v.seed !== this.seed && (v.phase === 'ready' || v.phase === 'race' || v.phase === 'result')) this.newRace(v);
+    if (!ctx.isHost && this.el.ex.classList.contains('arm')) this.disarmExit();
+    // Aynı parkur yeni bir turda da gelebilir. Geri sayımın kısalması
+    // ve hazır ekranından yarışa geçiş ise mevcut sürücüyü korur.
+    const driving = v.phase === 'ready' || v.phase === 'race';
+    const newRound = !prev || prev.round !== v.round || prev.phase === 'loading' ||
+      prev.phase === 'final' || (prev.phase === 'result' && driving);
+    if (v.seed && (driving || v.phase === 'result') && (newRound || v.seed !== this.seed)) this.newRace(v);
     if (!this.world && (v.phase === 'final' || v.phase === 'loading')) this.backdrop();
     if (this.me === null && v.racing && v.seed === this.seed && v.phase === 'ready') { const e = v.racers?.find((x) => x.id === ctx.me); this.me = KY.runner(e?.l ?? 1, Math.min(0, e?.d ?? 0)); }
     if (v.racers) this.sample(v);
@@ -5903,6 +5916,27 @@ class Game {
     this.ltT = this.rainOn ? 7 + Math.random() * 6 : 0;
   }
 
+  clearRideFeedback() {
+    this.touches.clear();
+    this.inp.l = this.inp.r = this.inp.j = 0;
+    for (const timer of Object.values(this.buttonTimers)) clearTimeout(timer);
+    const { bl, br, bj, tip, toastk, pos, vig, fx } = this.el;
+    for (const b of [bl, br, bj]) b.classList.remove('on', 'glow');
+    this.tipText = '';
+    tip.textContent = '';
+    tip.classList.remove('on', 'ky-cut');
+    clearTimeout(this.toastT);
+    toastk.classList.remove('on');
+    toastk.style.visibility = '';
+    clearTimeout(this.pulseTimer);
+    pos.classList.remove('pulse');
+    clearTimeout(this.flashT);
+    this.flashing = this.vigTb = false;
+    vig.className = 'vig';
+    fx.replaceChildren();
+    this.msg('');
+  }
+
   newRace(v) {
     this.stopRideAudio();
     this.rideAudioFailed = false;
@@ -5922,10 +5956,10 @@ class Game {
     const mine0 = v.racers?.find((x) => x.id === this.ctx.me);
     this.me = v.racing ? KY.runner(mine0?.l ?? 1, Math.min(0, mine0?.d ?? 0)) : null;
     this.simT = 0;
-    this.touches.clear();
+    this.clearRideFeedback();
+    this.panelKey = '';
     this.turboSpanMs = 0;
     this.turboCount = this.streakCredit = this.exhaustCredit = 0;
-    this.inp.l = 0; this.inp.r = 0; this.inp.j = 0;
     this.showControls(null);
     this.ghosts.forEach((g) => g.lbl?.remove());
     this.ghosts.clear();
@@ -5947,12 +5981,8 @@ class Game {
     this.spin = 0;
     this.impact = this.fall = null;
     this.passToastT = -Infinity;
-    clearTimeout(this.toastT);
-    this.el.toastk.classList.remove('on');
-    this.el.toastk.style.visibility = '';
     this.mark = 0;
     this.passI = 0;
-    this.tipText = null;
     this.combo = null;
     if (this.me && mine0 && v.phase !== 'ready') this.resumeRider(v,mine0);
     this.cam.mode = '';
@@ -6582,13 +6612,12 @@ class Game {
   onPhase(prev, v) {
     clearTimeout(this.winTimer);
     const p = v.phase;
+    if (p !== 'ready' && p !== 'race') this.clearRideFeedback();
     if (p === 'ready') {
       this.snd.music('idle');
-      this.msg('');
     } else if (p === 'race') {
       this.snd.music('race');
     } else if (p === 'result') {
-      this.msg('');
       this.stopRideAudio();
       this.snd.music('calm');
       const me = v.results?.find((r) => r.id === this.ctx.me);
@@ -6597,7 +6626,6 @@ class Game {
         this.winTimer = setTimeout(() => this.snd.fx('win'), 300);
       }
     } else if (p === 'final') {
-      this.msg('');
       this.stopRideAudio();
       this.snd.music('calm');
       try { sfx.play('tada'); } catch { /* yok */ }
@@ -6927,11 +6955,11 @@ class Game {
   milestones() {
     const r = this.me;
     const v = this.view;
-    if (!r || !this.started || !v) return;
+    if (!r || r.done || !this.started || !v || (v.phase !== 'race' && v.phase !== 'ready')) return;
     const marks = [[500, 'YARI YOL! 🔥'], [750, 'SON 250 METRE! 🏁']];
     this.mark = this.mark || 0;
     marks.forEach(([d, text], i) => {
-      if (r.d >= d && this.mark <= i && !r.done) { this.mark = i + 1; this.msg(text, 'mid gold'); this.snd.fx(i ? 'ramp' : 'up'); }
+      if (r.d >= d && this.mark <= i) { this.mark = i + 1; this.msg(text, 'mid gold'); this.snd.fx(i ? 'ramp' : 'up'); }
     });
     // yakın geçiş vınlaması (yan şeritteki araçlar)
     const T = this.track;
@@ -7211,9 +7239,7 @@ class Game {
         this.lastSend = 0;
         this.snd.fx('finish');
         vibrate([40, 50, 40, 50, 120]);
-        this.msg('');
-        clearTimeout(this.toastT);
-        this.el.toastk.classList.remove('on');
+        this.clearRideFeedback();
         if (this.X && !this.motionPref?.matches) this.confetti(0, -KY.LEN, 160);
         break;
       }
@@ -11707,7 +11733,11 @@ class Game {
     const myIdx = st.findIndex((s) => s.me);
     const pos = myIdx + 1;
     if (r && pos !== this.place) {
-      if (this.place && el > 3 && !r.done && !this.motionPref?.matches) { this.el.pos.classList.add('pulse'); setTimeout(() => this.el.pos.classList.remove('pulse'), 220); }
+      if (this.place && el > 3 && !r.done && !this.motionPref?.matches) {
+        this.el.pos.classList.add('pulse');
+        clearTimeout(this.pulseTimer);
+        this.pulseTimer = setTimeout(() => this.el.pos.classList.remove('pulse'), 220);
+      }
       this.place = pos;
     }
     const pb = r ? `${pos}.` : '👀', ps = r ? `/${st.length}` : '';
@@ -11968,8 +11998,8 @@ class Game {
     try { this.emo && this.emo.dispose(); } catch { /* yok say */ }
     cancelAnimationFrame(this.raf);
     clearTimeout(this.winTimer);
-    clearTimeout(this.flashT);
-    clearTimeout(this.toastT);
+    this.disarmExit();
+    this.clearRideFeedback();
     if (this.onLost) {
       this.el.cv.removeEventListener('webglcontextlost', this.onLost);
       this.el.cv.removeEventListener('webglcontextrestored', this.onRestore);
