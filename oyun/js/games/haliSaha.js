@@ -1047,7 +1047,16 @@ function drawPitchDetail(X, compact, draw, mesh, matrix) {
   }
 }
 
-function drawEnvironment(X, mesh, vp, compact = false) {
+function environmentMesh(X, sign, seed) {
+  const mesh = staticMesh(X, (mb, split) => envModel(mb, sign, seed, split), true, 42);
+  // İlk grup iki binanın dış duvarları. İki görünüm aynı tamponları kullanır.
+  mesh.field = { ...mesh, parts: mesh.parts.slice(1) };
+  return mesh;
+}
+
+function drawEnvironment(X, mesh, vp, compact = false, camera) {
+  // Çatı 6,5 m. Yakın ve dış çekimlerde dört duvarı da koru.
+  if (camera && Math.abs(camera.cx) < HX - 0.6 && camera.cy > 7) mesh = mesh.field;
   detailOn(X, 0.18, 0.5, 0.5);
   drawPitchDetail(X, compact, drawStatic, mesh, vp);
   detailOn(X, 0);
@@ -1088,6 +1097,19 @@ function envModel(mb, mbT, seed, split) {
   const R = KY_R(seed);
   const asph = C('#2c3038'), curb = C('#8e96a1'), pave = C('#4a4f58');
   const up = [0, 1, 0];
+  // Kale arkasındaki binaların arka duvarlarını
+  // ilk grupta tut. Yüksek saha kamerası bunları göremez.
+  const steel = C('#243249', -0.25), dark = C('#0e192b'), led = C('#cdf8ff', 0.85);
+  function club(s, outside) {
+    const front = s * (HX + 5.6);
+    // MB.box solda l, sağda r yüzünü kullanır. İlk geçişte yalnız
+    // dış yüzü, ikinci geçişte kutunun kalan beş yüzünü ekle.
+    const skip = outside ? (s > 0 ? 'tbfkl' : 'tbfkr') : (s > 0 ? 'r' : 'l');
+    mb.box(front + s * 3 - 3, 0, -11, front + s * 3 + 3, 6.5, 11, steel, skip);
+  }
+  club(-1, true);
+  club(1, true);
+  split();
   // kafesin dibinde beton bant
   const P = rimPath(-0.08, 1);
   for (let i = 0; i < P.length - 1; i++) {
@@ -1098,7 +1120,6 @@ function envModel(mb, mbT, seed, split) {
   // Cephe önce derinlik yazsın. Pencere ve panoların örttüğü
   // taşıyıcı duvarı daha sonra çizerek piksel yükünü azalt.
   // Kale arkasındaki camlı kulüp katı, oyuncu tüneli ve kafese asılı skor ekranı.
-  const steel = C('#243249', -0.25), dark = C('#0e192b'), led = C('#cdf8ff', 0.85);
   for (const s of [-1, 1]) {
     const front = s * (HX + 5.6), accent = C(TEAM[s > 0 ? 1 : 0].hex, 1);
     const facade = (d, y, z, h, w, col) => {
@@ -1114,7 +1135,7 @@ function envModel(mb, mbT, seed, split) {
     facade(0.04, 0, -2.54, 2.68, 5.08, C('#050910'));
     facade(0.05, 2.82, -10.93, 0.22, 21.86, accent);
     // Çatı saçağı duvarla aynı yükseklikte, en üstte kalmalı.
-    mb.box(front + s * 3 - 3, 0, -11, front + s * 3 + 3, 6.5, 11, steel);
+    club(s, false);
     facade(1.81, 6.11, -11.25, 0.1, 22.5, led);
     mb.box(front - s * 0.8 - 1, 6.02, -11.3, front - s * 0.8 + 1, 6.5, 11.3, dark);
     const x = s * (HX + 0.04);
@@ -1157,7 +1178,7 @@ function envModel(mb, mbT, seed, split) {
       const z = s * (HZ + 1.6);
       mb.box(bx - 2.2, 0.42, z - 0.25, bx + 2.2, 0.5, z + 0.25, C('#c46a2b', -0.2));
       mb.box(bx - 2.2, 0.5, z + s * 0.2, bx + 2.2, 0.95, z + s * 0.28, C('#c46a2b', -0.2));
-      for (const lx of [-1.9, 1.9]) mb.box(bx + lx - 0.04, 0, z - 0.2, bx + lx + 0.04, 0.42, z + 0.2, C('#555'));
+      for (const lx of [-1.9, 1.9]) mb.box(bx + lx - 0.04, 0, z - 0.2, bx + lx + 0.04, 0.42, z + 0.2, C('#555555'));
       split();
     }
   }
@@ -6512,7 +6533,7 @@ Object.assign(Game.prototype, {
     W.turf = buildIndexed(X, turfGrid(seed));
     // Görünmeyen aralıklar zeminde 42, tribün ve çevre panolarında 48
     // üçgene kadar tek çağrıda kalır. Daha geniş boşlukları atla.
-    W.lines = staticMesh(X, linesModel, false, 42);
+    W.lines = staticMesh(X, linesModel, true, 42);
     {
       const a = new MB(), t = new MB('tex');
       boardsModel(a, t);
@@ -6533,7 +6554,7 @@ Object.assign(Game.prototype, {
       }
     });
     const sign = new MB('tex');
-    W.env = staticMesh(X, (mb, split) => envModel(mb, sign, seed, split), false, 42);
+    W.env = environmentMesh(X, sign, seed);
     W.sign = quadMesh(X, sign, 8, 1);
     // tribünler (iki uzun kenar; yalnız kameranın karşısındaki çizilir) + seyirciler
     W.stand = [-1, 1].map((sd) => ({ sd, m: staticMesh(X, (mb, split) => standModel(mb, sd, seed, split), true, 48) }));
@@ -6632,6 +6653,8 @@ Object.assign(Game.prototype, {
     if (!W || !this.X || this.X.gl.isContextLost()) { this.W = null; return; }
     const X = this.X;
     X.gl.deleteBuffer(W.turf.ib);
+    if (W.lines?.ib) X.gl.deleteBuffer(W.lines.ib);
+    if (W.env?.ib) X.gl.deleteBuffer(W.env.ib);
     for (const st of W.stand || []) if (st.m.ib) X.gl.deleteBuffer(st.m.ib);
     for (const f of W.fence) if (f.L.ib) X.gl.deleteBuffer(f.L.ib);
     [W.turf, W.lines, W.boardsL, W.boardsT, ...W.fence.map((f) => f.L), ...W.fence.map((f) => f.N), ...W.goalF, ...W.goalN, W.masts, W.env, W.sign, W.cones, W.wideCones, W.ring, W.disk, W.ballHint, W.chev, W.arrow, W.card, ...(W.stand || []).map((st) => st.m)].forEach((m) => freeMesh(X, m));
@@ -7572,7 +7595,7 @@ Object.assign(Game.prototype, {
     }
     if (!env) {
       drawPitchLines(X, W.lines, mt.VP);
-      drawEnvironment(X, W.env, mt.VP);
+      drawEnvironment(X, W.env, mt.VP, false, F);
     }
     drawIndexed(X, snow ? this.ballMS : this.ballM, this.ballMat(mt.c, replay?.ball));
     if (X.shdOff && this.arenaProg) {
@@ -7668,7 +7691,7 @@ Object.assign(Game.prototype, {
       useProg(X, env, F, tod);
       gl.uniform2f(env.u.uFogR, fogA, fogB);
       drawPitchLines(X, W.lines, mt.VP);
-      drawEnvironment(X, W.env, mt.VP, (replay || lateGrass) && this.compactField());
+      drawEnvironment(X, W.env, mt.VP, (replay || lateGrass) && this.compactField(), F);
     }
     gl.depthMask(false);
     if (lateSky) drawDistantSky(X, F, tod);

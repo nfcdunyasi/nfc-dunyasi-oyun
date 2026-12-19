@@ -13,7 +13,7 @@ function part(a, b, text = src) {
 }
 
 // Gerçek tribün ve çit modellerini üret. Yalnız WebGL yükleme ve çizim çağrılarını taklit et.
-const { HS, MB, M, turfGrid, linesModel, boardsModel, envModel, standModel, fenceModel, lightMastModel, staticMesh, surfaceDrawExtension, drawStatic, drawEnvironment, groundFillsView, crowdVerts, quadBlocks, quadMesh, visibleQuads, ContactShadows, goalNetModel, GOAL_NET_BOUNDS } =
+const { HS, MB, M, turfGrid, linesModel, boardsModel, envModel, environmentMesh, standModel, fenceModel, lightMastModel, staticMesh, surfaceDrawExtension, drawStatic, drawEnvironment, groundFillsView, crowdVerts, quadBlocks, quadMesh, visibleQuads, ContactShadows, goalNetModel, GOAL_NET_BOUNDS } =
   Function("clamp", "upload", "drawMesh", "detailOn", [
     part("const M = {", "/* ============================ WebGL", engine),
     part("const hexRGB =", "\n", engine), part("const C = (h,", "\n", engine),
@@ -23,7 +23,7 @@ const { HS, MB, M, turfGrid, linesModel, boardsModel, envModel, standModel, fenc
     part("function crowdVerts(", "// sabit tohumlu rastgele"), part("const KY_R =", "\n"),
     part("const { HX, HZ, GW, GH, GD,", "// tribün seyircileri:"),
     "const ONE = [], ONE_M = [];",
-    "return { HS, MB, M, turfGrid, linesModel, boardsModel, envModel, standModel, fenceModel, lightMastModel, staticMesh, surfaceDrawExtension, drawStatic, drawEnvironment, groundFillsView, crowdVerts, quadBlocks, quadMesh, visibleQuads, ContactShadows, goalNetModel, GOAL_NET_BOUNDS };"
+    "return { HS, MB, M, turfGrid, linesModel, boardsModel, envModel, environmentMesh, standModel, fenceModel, lightMastModel, staticMesh, surfaceDrawExtension, drawStatic, drawEnvironment, groundFillsView, crowdVerts, quadBlocks, quadMesh, visibleQuads, ContactShadows, goalNetModel, GOAL_NET_BOUNDS };"
   ].join("\n"))((v, a, b) => Math.min(b, Math.max(a, v)),
     (_, d, kind) => ({ b: d, n: d.length / ({lit: 10, tex: 8, un: 7})[kind], kind }),
     (calls, r) => calls.push([r.o, r.n]),
@@ -133,10 +133,10 @@ test("16 bit sınırını aşan sabit model indeks taşması olmadan çizilir", 
   assert.equal(mesh.parts[0].end,mesh.n);
 });
 
-test("Saha kapanınca çim, tribün ve çit indeks tamponları yalnız bir kez silinir", () => {
+test("Saha kapanınca çim, çevre, tribün ve çit indeks tamponları yalnız bir kez silinir", () => {
   const free=Function("freeMesh","return ({"+part("  freeWorld() {","  // hakem: siyah forma")+"}).freeWorld;")(()=>{});
   const world=()=>({
-    turf:{ib:"çim"}, goalF:[], goalN:[],
+    turf:{ib:"çim"}, lines:{ib:"çizgi"}, env:{ib:"çevre"}, goalF:[], goalN:[],
     stand:[{m:{ib:"sol"}},{m:{ib:"sağ"}}],
     fence:[{L:{ib:"uç"}},{L:{ib:"ön"}},{L:{ib:"arka"}}]
   });
@@ -145,12 +145,12 @@ test("Saha kapanınca çim, tribün ve çit indeks tamponları yalnız bir kez s
   free.call(game);
   free.call(game);
   assert.equal(game.W,null);
-  assert.deepEqual(removed,["çim","sol","sağ","uç","ön","arka"]);
+  assert.deepEqual(removed,["çim","çizgi","çevre","sol","sağ","uç","ön","arka"]);
   game.W=world();
   game.X.gl.isContextLost=()=>true;
   free.call(game);
   assert.equal(game.W,null);
-  assert.equal(removed.length,6);
+  assert.equal(removed.length,8);
 });
 
 test("Kale ve tribün açılarında yalnızca tümüyle kadraj dışındaki üçgenler atlanır", () => {
@@ -764,4 +764,56 @@ test("Ayrık çizim aralıkları indeksli tribünde bayt, çizgi ve reklamda kö
   const calls=[];
   drawStatic(calls,mesh,vp);
   assert.deepEqual(calls,[[0,6],[12,6],[24,6]]);
+});
+
+
+test("Çizgiler ve çevre ortak köşeleri paylaşırken tüm renkler, normaller ve sınırlar korunur", () => {
+  const gl = {
+    createBuffer: () => ({}),
+    bindBuffer(_, buffer) { this.bound = buffer; },
+    bufferData(_, data) { this.bound.data = data; }
+  };
+  for (const seed of [null, 3, 42, 251]) {
+    const raw = staticMesh(null, seed === null ? linesModel : (mb, split) => envModel(mb, new MB("tex"), seed, split));
+    const mesh = seed === null ? staticMesh({ gl }, linesModel, true, 42) : environmentMesh({ gl }, new MB("tex"), seed);
+    const ix = mesh.ib.data;
+    assert.ok(ix instanceof Uint16Array);
+    assert.equal(ix.length, raw.n);
+    assert.deepEqual(mesh.parts, raw.parts);
+    assert.ok(mesh.b.byteLength + ix.byteLength < raw.n * 40);
+    assert.ok(raw.b.every(Number.isFinite) && mesh.b.every(Number.isFinite));
+    for (let i = 0; i < raw.n; i++) for (let c = 0; c < 10; c++) {
+      assert.ok(mesh.b[10 * ix[i] + c] === Math.fround(raw.b[10 * i + c]));
+    }
+  }
+});
+
+test("Yüksek iç kamerada yalnız iki binanın arka duvarı atlanır", () => {
+  const gl = {
+    createBuffer: () => ({}),
+    bindBuffer(_, buffer) { this.bound = buffer; },
+    bufferData(_, data) { this.bound.data = data; }
+  };
+  const mesh = environmentMesh({ gl }, new MB("tex"), 17);
+  assert.equal(mesh.field.b, mesh.b);
+  assert.equal(mesh.field.ib, mesh.ib);
+  assert.deepEqual(mesh.field.parts, mesh.parts.slice(1));
+  assert.equal(mesh.parts[0].first, 0);
+  assert.equal(mesh.parts[0].end, 12);
+  for (let i = 0; i < 12; i++) {
+    const offset = mesh.ib.data[i] * 10;
+    const side = i < 6 ? -1 : 1;
+    assert.equal(mesh.b[offset], Math.fround(side * (HS.HX + 11.6)));
+    assert.equal(mesh.b[offset + 3], side);
+  }
+  const submit = Function("HX", "detailOn", "drawPitchDetail", "drawStatic",
+    part("function drawEnvironment(", "// Opak geçişten") + "return drawEnvironment;"
+  )(HS.HX, () => {}, (list, compact, fn, m) => list.push(m), () => {});
+  const chosen = [];
+  for (const camera of [{cx:0,cy:12}, {cx:-20,cy:12}, {cx:0,cy:7}, null, {cx:18,cy:8}]) {
+    submit(chosen, mesh, null, true, camera);
+  }
+  for (const [i, actual] of chosen.entries()) {
+    assert.equal(actual, i === 0 || i === 4 ? mesh.field : mesh);
+  }
 });
