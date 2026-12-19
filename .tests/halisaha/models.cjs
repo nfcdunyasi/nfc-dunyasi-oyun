@@ -348,25 +348,64 @@ function playerRenderer(support) {
   return { r, gl, calls, bound: () => current };
 }
 
-test("Uzak saha modelinde şort, bacak ve krampon aralığı gövdeden önce biter", () => {
+test("Uzak saha çiziminde şort, bacak, krampon, dirsek ve el tek aralıkta kalır", () => {
   for (const keeper of [true,false]) for (const tier of ["near","replay","far","distant"]) {
     const mesh = athGeo(model(keeper),tier);
     if (tier === "near" || tier === "replay") {
-      assert.equal(mesh.lowerCount,undefined);
+      assert.equal(mesh.cullCount,undefined);
       continue;
     }
-    const n = mesh.lowerCount;
+    const n = mesh.cullCount;
+    assert.ok(mesh.lowerCount>0 && mesh.lowerCount<=n);
+    assert.equal(mesh.lowerCount<n,tier==="distant");
+    assert.ok(mesh.ix.slice(0,mesh.lowerCount).every(i=>mesh.v[15*i+1]<=1.06));
     assert.ok(n > 0 && n < mesh.ix.length && n % 3 === 0);
-    const heights = mesh.ix.slice(0,n).map(i => mesh.v[i*15+1]);
-    assert.ok(Math.max(...heights) <= 1.06 && Math.min(...heights) < 0.05);
-    assert.ok(mesh.ix.slice(n).some(i => mesh.v[i*15+1] > 1.6));
+    const single = mesh.ix.slice(0,n), both = mesh.ix.slice(n);
+    const heights = single.map(i => mesh.v[i*15+1]);
+    assert.ok(Math.max(...heights) <= 1.315 && Math.min(...heights) < 0.05);
+    assert.ok(both.some(i => mesh.v[i*15+1] > 1.6));
+    for (const leg of [...BN.ft, ...BN.sh, ...BN.th]) {
+      assert.ok(single.some(i => mesh.v[15*i+12] === leg));
+      assert.ok(!both.some(i => mesh.v[15*i+12] === leg));
+    }
+    if (tier === "distant") for (const bone of [...BN.fa, ...BN.hd]) {
+      assert.ok(single.some(i => mesh.v[15*i+12] === bone));
+    }
+    assert.equal(new Set(mesh.ix).size, mesh.n);
+  }
+});
+
+test("Kolun omuz ve bilek açıklıkları iki yönlü kalır, dirsek ve avuç dışa bakar", () => {
+  for (const keeper of [false,true]) {
+    const {v, ix, cullCount} = athGeo(model(keeper),"distant");
+    for (let side=0;side<2;side++) {
+      const bones = [BN.ua[side],BN.fa[side],BN.hd[side]];
+      const seen = new Set();
+      for (let i=0;i<ix.length;i+=3) {
+        const p = ix.slice(i,i+3).map(j=>v.slice(j*15,j*15+15));
+        if (!p.some(q=>bones.includes(q[12]))) continue;
+        const y = p.map(q=>q[1]);
+        const part = Math.max(...y)>1.315 ? "omuz" : Math.max(...y)===0.94 ? "bilek" :
+          Math.max(...y)<=0.912 ? "el" : "kol";
+        seen.add(part);
+        const closed = part==="kol" || part==="el";
+        assert.equal(i<cullCount,closed,part);
+        if (!closed) continue;
+        const [a,b,c] = p;
+        const ux=b[0]-a[0], uy=b[1]-a[1], uz=b[2]-a[2];
+        const vx=c[0]-a[0], vy=c[1]-a[1], vz=c[2]-a[2];
+        const dot = (uy*vz-uz*vy)*a[3] + (uz*vx-ux*vz)*a[4] + (ux*vy-uy*vx)*a[5];
+        assert.ok(dot>0,part+" içe bakıyor");
+      }
+      assert.deepEqual(seen,new Set(["omuz","bilek","kol","el"]));
+    }
   }
 });
 
 test("Yalnız saha renginde arka yüzler elenir, kesintide ve ikinci aralıkta durum geri alınır", () => {
   for (const support of [false,"full"]) {
     const { r, gl, bound } = playerRenderer(support);
-    const far = {vb:1,ib:2,n:99,lowerCount:60};
+    const far = {vb:1,ib:2,n:99,lowerCount:60,cullCount:81};
     const rows = [];
     let cull = false;
     gl.CULL_FACE = 11;
@@ -376,9 +415,11 @@ test("Yalnız saha renginde arka yüzler elenir, kesintide ve ikinci aralıkta d
     r.drawMesh(far,false);
     r.fieldView = true;
     r.drawMesh(far,false);
+    r.X.surface = {fb:{}};
+    r.drawMesh(far,false);
     r.drawMesh(far,true);
     r.drawMesh({vb:3,ib:4,n:120},false);
-    assert.deepEqual(rows,[[99,0,false],[60,0,true],[39,120,false],[99,0,false],[120,0,false]]);
+    assert.deepEqual(rows,[[99,0,false],[60,0,true],[39,120,false],[81,0,true],[18,162,false],[99,0,false],[120,0,false]]);
     gl.drawElements = () => { throw Error("kesinti"); };
     assert.throws(() => r.drawMesh(far,false),/kesinti/);
     assert.equal(cull,false);
@@ -722,6 +763,7 @@ test("İlk dilim maskelenince kutupta kalan üçgenin yönü ve rengi korunur", 
     const rows = upper ? [pole,edge] : [edge,pole];
     g.grid(rows, [], (_,k) => k === 1, rows.map(row => row.map(() => [0,0,1])));
     const points = g.ix.map(j => [g.v[15*j],g.v[15*j+1],g.v[15*j+6]]);
+    assert.equal(g.n,3);
     assert.deepEqual(points, upper ? [[0,1,0.5],[0,0,0],[1,0,0]] : [[1,0,0],[0,0,0],[0,1,1]]);
   }
 });

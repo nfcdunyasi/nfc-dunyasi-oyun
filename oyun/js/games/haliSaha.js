@@ -2374,7 +2374,7 @@ class SkinMB {
   constructor() { this.v = []; this.ix = []; this.n = 0; }
   add(p, nn, c, uv, b) { this.v.push(p[0], p[1], p[2], nn[0], nn[1], nn[2], c[0], c[1], c[2], c[3] || 0, uv[0], uv[1], b[0], b[1], b[2]); return this.n++; }
   // G[i][k] = { p, c, uv, b }: i halka, k = 0..S (k = S dikiş kopyası). keep(i, k): dörtgen çizilsin mi
-  grid(G, cen, keep = null, N = null, uvOf = null) {
+  grid(G, cen, keep = null, N = null, uvOf = null, bandIndices = null) {
     const R = G.length, S = G[0].length - 1;
     N = N || gridN(G, cen);
     const id = G.map((r) => r.map(() => -1));
@@ -2387,7 +2387,7 @@ class SkinMB {
       const q = G[i][k], n = N[i][k], uv = uvOf ? uvOf(i, k, q) : q.uv;
       // Kapanışta ilk örnekle, kutupta ise komşuyla karşılaştır.
       // Forma ve yüzde doku dikişini, kramponda renk sınırını koru.
-      const j = k === S ? 0 : pole[i] ? k - 1 : -1;
+      const j = k === S && id[i][0] >= 0 ? 0 : pole[i] ? k - 1 : -1;
       if (j >= 0 && id[i][j] >= 0) {
         const other = G[i][j];
         if ((pole[i] || (sameSkinValues(q.p, other.p) && sameSkinValues(q.b, other.b))) &&
@@ -2397,12 +2397,15 @@ class SkinMB {
       return (id[i][k] = this.add(q.p, n, q.c, uv, q.b));
     };
     for (let i = 0; i < R - 1; i++) {
+      const ix = bandIndices ? bandIndices(i) : this.ix;
       for (let k = 0; k < S; k++) {
         if (keep && !keep(i, k)) continue;
-        const a = vi(i, k), b = vi(i, k + 1), d = vi(i + 1, k), c = vi(i + 1, k + 1);
-        // Kapanan kutupta dörtgenin yalnız bir üçgeninin alanı var.
-        if (!pole[i]) this.ix.push(a, b, c);
-        if (!pole[i + 1]) this.ix.push(a, c, d);
+        // Kapanan kutupta yalnız alanı olan üçgenin köşelerini yükle.
+        if (pole[i] && pole[i + 1]) continue;
+        const a = vi(i, k), b = pole[i] ? -1 : vi(i, k + 1);
+        const d = pole[i + 1] ? -1 : vi(i + 1, k), c = vi(i + 1, k + 1);
+        if (b >= 0) ix.push(a, b, c);
+        if (d >= 0) ix.push(a, c, d);
       }
     }
     return N;
@@ -2592,17 +2595,10 @@ function athGeo(o, detail = 'near') {
     });
     mb.grid(bt.G, bt.cen);
   }
+  const openBands = distant ? [] : null;
   if (far) {
-    // Şort ve bacak halkaları yukarıdan aşağıya, krampon topuktan
-    // buruna dizilir. Bu bölümün dış yüzünü saat yönünün tersine çevir.
-    // Açık yaka, omuz ve saç yüzeyleri iki yönden görünmeye devam etsin.
     mb.lowerCount = mb.ix.length;
-    for (let i = 0; i < mb.lowerCount; i += 3) {
-      const b = mb.ix[i + 1];
-      mb.ix[i + 1] = mb.ix[i + 2];
-      mb.ix[i + 2] = b;
-    }
-    mb.grid(tl.G, tl.cen);
+    mb.grid(tl.G, tl.cen, null, null, null, () => openBands || mb.ix);
   }
   // kollar: omuz başı (forma), kol ağzı şeridi, ten; kaleci uzun kollu
   const ARM = [[1.478, 0.01, -0.03, 'J'], [1.474, 0.036, -0.026, 'J'], [1.462, 0.054, -0.016, 'J'], [1.44, 0.063, -0.008, 'J'], [1.4, 0.065, -0.004, 'J'], [1.35, 0.063, -0.003, 'J'],
@@ -2621,7 +2617,10 @@ function athGeo(o, detail = 'near') {
       const b = y > 1.4 ? [BN.che, BN.ua[j], sst(1.49, 1.4, y)] : y > 1.215 ? b1(BN.ua[j]) : y >= 1.1 ? [BN.ua[j], BN.fa[j], sst(1.215, 1.1, y)] : y > 0.94 ? b1(BN.fa[j]) : [BN.fa[j], BN.hd[j], sst(0.94, 0.89, y)];
       return { c: AC[r.cc], uv: UVW, b };
     });
-    mb.grid(ar.G, ar.cen);
+    // Omuz ve bilek açık uçlu. Bu halkaları ikinci çizime ayırırken
+    // sınırdaki köşeleri ve normalleri kolun geri kalanıyla paylaş.
+    const band = distant ? i => (rings[i].y > 1.315 || i === rings.length - 2 ? openBands : mb.ix) : null;
+    mb.grid(ar.G, ar.cen, null, null, null, band);
     // el (avuç içeri bakar, parmaklar hafif kıvrık) ya da kaleci eldiveni
     const gs = keeper ? 1.32 : 1;
     const HAND = [[0.912, 0.021, 0.029, 0.029, 0], [0.885, 0.023, 0.038, 0.035, 0], [0.85, 0.022, 0.043, 0.038, -0.002], [0.812, 0.02, 0.043, 0.037, -0.005],
@@ -2631,6 +2630,17 @@ function athGeo(o, detail = 'near') {
     const hn = loftY(profile(hr, [0, 1, 3, 5, 7]), far ? 6 : replay ? 8 : 12, (i, k, p, r) => ({ c: keeper && i <= 1 ? GLT : hc, uv: UVW, b: i === 0 ? [BN.fa[j], BN.hd[j], 0.6] : b1(BN.hd[j]) }));
     mb.grid(hn.G, hn.cen);
     if (!far) ellip(mb, [s * (0.185 - 0.007 * gs), 0.868 - 0.01 * (gs - 1), -0.012 + 0.03 * gs], [0.011 * gs, 0.027 * gs, 0.012 * gs], [0, -0.5, s * 0.3], hc, b1(BN.hd[j]), 8, replay ? 4 : 6);
+  }
+  if (far) {
+    // Şort, bacak, krampon, kolun kapalı bölümü ve el aynı yönde
+    // örüldü. Dış yüzleri tek çizim için saat yönünün tersine çevir.
+    mb.cullCount = distant ? mb.ix.length : mb.lowerCount;
+    for (let i = 0; i < mb.cullCount; i += 3) {
+      const b = mb.ix[i + 1];
+      mb.ix[i + 1] = mb.ix[i + 2];
+      mb.ix[i + 2] = b;
+    }
+    if (openBands) mb.ix.push(...openBands);
   }
   // boyun: biraz kalın, arkası enseye doğru dolgun
   const NECK = [[1.455, 0.063, -0.021], [1.49, 0.061, -0.02], [1.53, 0.0585, -0.017], [1.57, 0.057, -0.013], [1.605, 0.056, -0.009], [1.632, 0.052, -0.005]]
@@ -3026,7 +3036,7 @@ class AthR {
     const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(geo.ix), gl.STATIC_DRAW);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
     this.X.lastBuf = null;
-    return (actor[key] = { vb, ib, n: geo.ix.length, lowerCount: geo.lowerCount, bounds: skinBounds(vertices) });
+    return (actor[key] = { vb, ib, n: geo.ix.length, lowerCount: geo.lowerCount, cullCount: geo.cullCount, bounds: skinBounds(vertices) });
   }
   free(m) {
     if (!m) return;
@@ -3051,13 +3061,15 @@ class AthR {
     if (layout) vao.bindVertexArrayOES(layout);
     try {
       if (!layout || first) this.bind(m, depth);
-      const lower = this.fieldView && !depth ? m.lowerCount || 0 : 0;
-      if (lower) {
+      // Doğrudan çoklu örneklenen ekranda kol kenarlarının iki yüzünü koru.
+      const range = this.X.surface?.fb ? m.cullCount : m.lowerCount;
+      const culled = this.fieldView && !depth ? range || 0 : 0;
+      if (culled) {
         gl.enable(gl.CULL_FACE);
-        try { gl.drawElements(gl.TRIANGLES, lower, gl.UNSIGNED_SHORT, 0); }
+        try { gl.drawElements(gl.TRIANGLES, culled, gl.UNSIGNED_SHORT, 0); }
         finally { gl.disable(gl.CULL_FACE); }
       }
-      gl.drawElements(gl.TRIANGLES, m.n - lower, gl.UNSIGNED_SHORT, lower * Uint16Array.BYTES_PER_ELEMENT);
+      gl.drawElements(gl.TRIANGLES, m.n - culled, gl.UNSIGNED_SHORT, culled * Uint16Array.BYTES_PER_ELEMENT);
     } finally {
       if (layout) {
         vao.bindVertexArrayOES(null);
