@@ -5388,7 +5388,7 @@ class Game {
     this.hand = handLoad();
     w.classList.add('ky-courier', 'hand-' + this.hand);
     // Sadece Kurye'nin stil önbelleğini bu sürümle eşleştir.
-    w.dataset.kyVersion = '33';
+    w.dataset.kyVersion = '34';
     const arrow = (angle) => `<svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32" fill="currentColor">
       <path transform="rotate(${angle} 16 16)" d="M14 3a3 3 0 0 1 4 0l11 11a3 3 0 0 1-4 4l-6-6v15a3 3 0 0 1-6 0V12l-6 6a3 3 0 0 1-4-4Z"/>
     </svg>`;
@@ -6370,8 +6370,14 @@ class Game {
   // Eğimi yere yakınken sınırla. Çarpışma yönü boş şeridi izler.
   rideMotion(rider) {
     const pose = this.bikePose(rider);
-    pose.pitch = pose.dip = pose.deflect = 0;
+    pose.pitch = pose.dip = pose.deflect = pose.lean = pose.look = 0;
     if (this.motionPref?.matches || rider.done || this.view?.phase !== 'race') return pose;
+    const active = rider === this.me ? !rider.stun && !this.spin :
+      rider.on && rider.fresh && rider.f == null && !rider.spin;
+    if (active) {
+      pose.lean = pose.shift;
+      pose.look = pose.turn;
+    }
     if (rider.y > 0) {
       const limit = Math.min(.32, rider.y * 1.15);
       pose.pitch = clamp(rider.vy*.031, -limit, limit);
@@ -7185,7 +7191,7 @@ class Game {
 
   // Kask ve mont yamaları milimetre cinsinden. Her satır, renk şeritlerini
   // kesen bir profil. İki taraf da motorla aynı yerel eksende çizilir.
-  addRiderGear(mb, side) {
+  addRiderGear(jacket, side, mb = jacket) {
     const graphite = C('#192132', -0.25), shell = C('#34445b', -0.48);
     const reflector = C('#e8f5ff', 0.45);
     const bands = (center, colors, rows) => {
@@ -7222,6 +7228,7 @@ class Game {
     mb.pop();
 
     // Omuz koruması, montun sırtındaki reflektör ve ön fermuar.
+    mb = jacket;
     mb.push().T(0, 0, 0, 0, 0, 0, 0.001);
     const shoulder = [200, 1385, 125], chest = [0, 1280, 135];
     bands(shoulder, [graphite, shell, reflector, graphite], [
@@ -7307,6 +7314,108 @@ class Game {
     }
   }
 
+  // Ortak scooterModel tek bir ağ üretir. Yalnız Kurye'nin yerel kopyasında
+  // sağ taban, ilk omuz ve kask başlangıcını işaretle. Üçgen sayısı sabit değil.
+  riderMeshes(ci, stopped) {
+    const cache = this.riderCache || (this.riderCache = new Map());
+    const key = ci*2 + Number(stopped);
+    if (cache.has(key)) return cache.get(key);
+    class RiderBuilder extends MB {
+      superS(x,y,z,rx,ry,rz,...args) {
+        const result = super.superS(x,y,z,rx,ry,rz,...args);
+        if (x>0 && y<.4 && ry===.016 && rz===.128) this.waist = this.d.length;
+        return result;
+      }
+      sphereS(x,y,z,...args) {
+        if (this.waist && !this.sleeves && x<0 && y>1.35 && z===.125) this.sleeves = this.d.length;
+        return super.sphereS(x,y,z,...args);
+      }
+      T(x,y,z,...args) {
+        if (this.sleeves && !this.helmet && y===1.632) this.helmet = this.d.length;
+        return super.T(x,y,z,...args);
+      }
+    }
+    const bike = new RiderBuilder();
+    scooterModel(bike,pcol(ci),this.brand.boxHex,1,false,stopped);
+    const {waist,sleeves,helmet}=bike;
+    // Model değişip eklem sınırları bulunamazsa eksiksiz sabit modeli koru.
+    const moving = !stopped && waist>0 && waist<sleeves && sleeves<helmet && helmet<bike.d.length;
+    const body = moving ? new MB() : bike, head = moving ? new MB() : bike;
+    if (moving) {
+      body.d = bike.d.slice(waist,sleeves);
+      head.d = bike.d.slice(helmet);
+      bike.d.length = waist;
+      limb(body,[0,1.43,.055],[0,1.55,.02],[.062,.06,.058],C('#26272d',-.05));
+    }
+    for (const side of [-1,1]) {
+      if (moving) {
+        // Eller sabit gidonda, omuz korumaları montla birlikte hareket eder.
+        bike.superS(side*.3,1.106,-.4,.052,.046,.062,.7,.7,C('#1a1b1f',-.3),10,7);
+        body.sphereS(side*.184,1.387,.125,.07,.066,.074,C('#2b2d34',-.15),10,7);
+        head.push().T(0,0,0,0,0,0,side,1,1);
+      }
+      body.push().T(0,0,0,0,0,0,side,1,1);
+      this.addRiderGear(body,side,head);
+      body.pop();
+      if (moving) head.pop();
+    }
+    const kit = {bike:bike.build(this.X)};
+    if (moving) {
+      kit.body = body.build(this.X);
+      kit.head = head.build(this.X);
+    }
+    cache.set(key,kit);
+    return kit;
+  }
+
+  buildSleeves() {
+    const upper = new MB(), lower = new MB(), fabric = C(this.brand.boxHex,-.25);
+    limb(upper,[0,0,0],[0,.32,0],[.066,.064,.058,.054],fabric,12,[[.55,.12,[.86,.88,.9,.45]]]);
+    limb(lower,[0,0,0],[0,.30,0],[.054,.052,.046,.041],fabric,12,[[.90,.16,C('#232429',-.3)]]);
+    return {upper:upper.build(this.X),lower:lower.build(this.X)};
+  }
+
+  // Dönüş merkezini koru. Mont belden, kask boyundan döner.
+  riderPivot(m,y,z,yaw,pitch,roll) {
+    M.set(m,0,0,0,yaw,pitch,roll);
+    m[12] = -m[4]*y - m[8]*z;
+    m[13] = y - m[5]*y - m[9]*z;
+    m[14] = z - m[6]*y - m[10]*z;
+  }
+
+  putRider(put,mm,ci,pose,stopped) {
+    const kit = this.riderMeshes(ci,stopped);
+    put(mm,kit.bike);
+    if (!kit.body) return;
+    const arms = this.sleeves || (this.sleeves = this.buildSleeves());
+    const {a,b,c} = this.mats;
+    const lean = pose.lean, tuck = -.09*Math.abs(lean);
+    this.riderPivot(a,.92,.235,.075*lean,tuck,.205*lean);
+    M.mul(b,mm,a);
+    put(b,kit.body);
+    // Kask dönüşe önce bakar, ufka göre gövde eğiminin bir kısmını dengeler.
+    this.riderPivot(c,1.49,.04,.21*pose.look,-tuck*.8,-.24*lean);
+    M.mul(c,b,c);
+    put(c,kit.head);
+    for (const side of [-1,1]) {
+      const x = side*.2, y = 1.385, z = .125;
+      const shoulder = [a[0]*x+a[4]*y+a[8]*z+a[12],a[1]*x+a[5]*y+a[9]*z+a[13],
+        a[2]*x+a[6]*y+a[10]*z+a[14]];
+      const hand = [side*.3,1.1,-.4];
+      const elbow = ik2(shoulder,hand,.32,.34,[side*.75,-.55,.35]);
+      this.putSleeve(put,mm,shoulder,elbow,arms.upper);
+      this.putSleeve(put,mm,elbow,hand,arms.lower);
+    }
+  }
+
+  putSleeve(put,mm,start,end,mesh) {
+    const {b,c} = this.mats;
+    const dx=end[0]-start[0], dy=end[1]-start[1], dz=end[2]-start[2];
+    M.set(b,start[0],start[1],start[2],Math.atan2(dx,dz),Math.atan2(Math.hypot(dx,dz),dy));
+    M.mul(c,mm,b);
+    put(c,mesh);
+  }
+
   buildBikeKit() {
     const body = new MB(), brake = new MB(), signal = new MB();
     const carbon = C('#19212d', -0.42), glass = C('#30121f', -0.8);
@@ -7359,7 +7468,6 @@ class Game {
         spring.push([.15 + .032 * Math.cos(a), .377 + t * .18, .565 - t * .071 + .032 * Math.sin(a)]);
       }
       tubePath(body, spring, .008, gold, 4);
-      this.addRiderGear(body, side);
       body.pop();
       brake.pop();
     }
@@ -7385,7 +7493,7 @@ class Game {
   bikePose(rider) {
     let p = this.bikePoses.get(rider);
     if (!p) {
-      p = { turn: 0, bank: 0, yaw: 0, roll: 0, steer: 0, signal: 0, signalT: 0, braking: false, brakeT: 0, load: 0, travel: 0 };
+      p = { turn: 0, bank: 0, shift: 0, lean: 0, look: 0, yaw: 0, roll: 0, steer: 0, signal: 0, signalT: 0, braking: false, brakeT: 0, load: 0, travel: 0 };
       this.bikePoses.set(rider, p);
     }
     return p;
@@ -7434,6 +7542,9 @@ class Game {
 
     // Önce yön değişir, gövde onu izler. İki kademeli sönümün zamana bağlı tam çözümü.
     const t = 24 * dt, decay = Math.exp(-t), error = p.turn - target;
+    // Üçüncü sönüm kademesi omuzların motosikleti kısa bir gecikmeyle
+    // takip etmesini sağlar. Önceki bank değerini kullan, kare hızından bağımsız kal.
+    p.shift = target + (p.shift - target + (p.bank - target)*t + error*t*t*.5)*decay;
     p.bank = target + (p.bank - target + error * t) * decay;
     p.turn = target + error * decay;
     const motion = this.motionPref?.matches ? 0.25 : 1;
@@ -8979,8 +9090,11 @@ class Game {
       M.set(mm, s.x, s.y - s.pose.dip, -s.d, s.yaw, s.pose.pitch, stopped ? 0.09 : s.pose.roll);
       s.m = mm;
       const far = !s.me && Math.abs(s.d - camD) > 20;
-      put(mm, this.res.scooter(s.ci, far, stopped));
-      if (!far) this.putBikeKit(put, mm, s.pose);
+      if (far) put(mm,this.res.scooter(s.ci,true,stopped));
+      else {
+        this.putRider(put,mm,s.ci,s.pose,stopped);
+        this.putBikeKit(put,mm,s.pose);
+      }
       this.putWheels(put, mm, s.pose, s.d, far);
       if (far) s.jet = 0;
       else {
@@ -9313,7 +9427,6 @@ class Game {
         shell: new Path2D('M-8 15L-9 8L-7 1L-10 -10Q0 -21 10 -10L7 1L9 8L8 15L0 18Z'),
         bars: new Path2D('M-13 -10L0 -6L13 -10'),
         lamp: new Path2D('M-6 -11Q0 -17 6 -11L0 -9Z'),
-        sleeves: new Path2D('M-12 -9L-10 1L0 3L10 1L12 -9'),
         visor: new Path2D('M-6 -4Q0 -12 6 -4L5 -1Q0 -4 -5 -1Z'),
         reflection: new Path2D('M-5 -5Q0 -10 5 -5L0 -4Z'),
         stripe: new Path2D('M-6 -1L0 2L6 -1L5 1L0 4L-5 1Z'),
@@ -9367,16 +9480,21 @@ class Game {
     g.fillStyle = this.brand.boxHex;
     g.fillRect(-8, 5, 16, 8);
     g.drawImage(bag.canvas, ...bag.rear, -5, 5, 10, 8);
-    g.lineWidth = 6; g.stroke(v.sleeves);
-    g.lineWidth = 4; g.strokeStyle = this.brand.boxHex; g.stroke(v.sleeves);
+    // Eller gidonda kalırken omuzlar dönüşün içine kayar.
+    const shift = -pose.lean*4.2, tuck = Math.abs(pose.lean)*1.6;
+    g.beginPath();
+    g.moveTo(-12,-9); g.lineTo(-10+shift*.48,1-tuck);
+    g.lineTo(shift,3-tuck); g.lineTo(10+shift*.48,1-tuck); g.lineTo(12,-9);
+    g.lineWidth = 6; g.stroke();
+    g.lineWidth = 4; g.strokeStyle = this.brand.boxHex; g.stroke();
     for (const side of [-1, 1]) {
       g.fillStyle = ink; g.fillRect(side * 12 - 2, -12, 4, 5);
       g.fillStyle = '#e8f5ff'; g.fillRect(side * 11 - 2, -5, 4, 2);
     }
     // Vizör dönüşe yönelir, kask gövde yatışını kısmen dengeler.
     g.save();
-    g.translate(-pose.yaw * 6, 0);
-    g.rotate(pose.roll * 0.45);
+    g.translate(shift-pose.yaw*6, -tuck);
+    g.rotate(pose.roll*.45 - pose.look*.14);
     g.beginPath(); g.arc(0, -2, 7, 0, 2 * Math.PI);
     g.lineWidth = 2; g.strokeStyle = mine ? '#fff' : ink; g.stroke();
     g.fillStyle = paint; g.fill();
@@ -10341,6 +10459,7 @@ class Game {
     try {
       this.districts = this.districtTexture = null;
       this.walkKit = this.foliage = null;
+      this.riderCache = this.sleeves = null;
       this.exhaustKit = this.wheelKit = this.bikeKit = this.bag = this.street = this.fronts = this.frontTexture = null;
       this.X = makeGL(this.el.cv);
       this.res = new Res(this.X, this.brand).kurye();
@@ -10382,6 +10501,8 @@ class Game {
           freeMesh(this.X, this.bag.mesh);
           this.X.gl.deleteTexture(this.bag.texture);
         }
+        this.riderCache?.forEach(kit => Object.values(kit).forEach(m => freeMesh(this.X,m)));
+        if (this.sleeves) Object.values(this.sleeves).forEach(m => freeMesh(this.X,m));
         if (this.exhaustKit) Object.values(this.exhaustKit).forEach(m => freeMesh(this.X, m));
         if (this.wheelKit) Object.values(this.wheelKit).forEach(m => freeMesh(this.X, m));
         if (this.bikeKit) Object.values(this.bikeKit).forEach((m) => freeMesh(this.X, m));
