@@ -316,6 +316,33 @@ test("Kamera sınırında kolu veya ayağı görünen futbolcu çizimde kalır",
   assert.equal(skipped,2400);
 });
 
+test("Lobide her boş karede güncel kadrodan tek oyuncu hazırlanır", () => {
+  const g = field(), prepared = [];
+  g.el.settings = {open:false};
+  Object.assign(g, {
+    X:{}, pitchDensity:{opening:true,level:2},
+    entMesh(e) { return e.mm = { id:e.i }; },
+    athR:{prepare(actor,mode) {prepared.push([actor.id,mode]);}}
+  });
+  g.prepareRoster();
+  assert.deepEqual(prepared,[]);
+  g.pitchDensity.opening = false;
+  g.ents[0].lowQ = true;
+  g.prepareRoster();
+  assert.deepEqual(prepared,[[0,"distant"]]);
+  g.ents.splice(1,1);
+  g.lost = true;
+  g.prepareRoster();
+  g.lost = false;
+  g.el.settings.open = true;
+  g.prepareRoster();
+  assert.equal(prepared.length,1);
+  g.el.settings.open = false;
+  g.prepareRoster();
+  g.prepareRoster();
+  assert.deepEqual(prepared,[[0,"distant"],[2,"far"]]);
+});
+
 function runPitch(fps, own = false, stopAt = Infinity) {
   const g = onlineField(), skip = () => {};
   Object.assign(g, {

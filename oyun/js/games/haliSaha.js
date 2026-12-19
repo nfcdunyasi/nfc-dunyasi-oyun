@@ -2474,8 +2474,11 @@ class AthR {
     // Geniş açıda 44 pikselin altındaki oyuncular. Eşik çevresinde model değişimini sınırla.
     actor.tiny = actor.small && actor.model.q < 1 && this.X.shdOff && depth > 0 && this.playerPixels < depth * (actor.tiny ? 54 : 44);
     const key = actor.tiny ? 'distant' : actor.small ? 'far' : 'near';
+    return this.prepare(actor, key);
+  }
+  prepare(actor, key) {
     if (actor[key]) return actor[key];
-    const geo = athGeo(actor.model, actor.small, actor.tiny);
+    const geo = athGeo(actor.model, key !== 'near', key === 'distant');
     const gl = this.X.gl;
     const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(geo.v), gl.STATIC_DRAW);
     const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(geo.ix), gl.STATIC_DRAW);
@@ -3200,35 +3203,54 @@ class FrameStats {
   }
 }
 
-// En düşük kaliteye rağmen yavaş kalan yüksek yoğunluklu ekranlar.
-// Sadece 3B tampon küçülür. Menü, tekrar ve kopma süreleri kararı etkilemez.
+// Önce lobi açılırken kısa bir ölçüm yap. Ardından yalnız etkin maç
+// karelerini kullan. Tekrarlar ve kopmalar saha çözünürlüğünü etkilemez.
 class PitchDensity {
   constructor() {
     this.level = 0;
-    this.elapsed = this.frames = this.slow = this.fast = 0;
+    this.elapsed = this.frames = this.drops = this.slow = this.fast = 0;
+    this.opening = true;
+    this.probes = this.late = 0;
+  }
+  // İlk yüklemenin ardından aynı boyutta ardışık kareler ölç. Lobi 10 FPS'ye
+  // döndükten sonra bekleme aralıklarını ekran kartı maliyeti sanma.
+  probe(ms, sameSize) {
+    if (!this.opening) return false;
+    if (!sameSize || !(ms > 0 && ms <= 500)) {
+      this.probes = this.late = 0;
+      return false;
+    }
+    if (++this.probes <= 2) return false;
+    if (ms > 42) this.late++;
+    if (this.probes < 12) return false;
+    this.opening = false;
+    return this.late >= 6;
   }
   step(ms, active, lowest) {
     if (!lowest) this.level = 0;
     if (!lowest || !active || ms <= 0 || ms > 500) {
-      this.elapsed = this.frames = this.slow = this.fast = 0;
+      this.elapsed = this.frames = this.drops = this.slow = this.fast = 0;
       return;
     }
     this.elapsed += ms;
     this.frames++;
+    if (ms > 42) this.drops++;
     if (this.elapsed < 1500 || this.frames < 10) return;
     const mean = this.elapsed / this.frames;
-    // Yaklaşık 27 FPS altında iki ölçüm bekle. Daha ağır yükte hemen düşür.
-    this.slow = mean > 37.5 ? this.slow + 1 : 0;
-    this.fast = mean < 25 ? this.fast + 1 : 0;
+    // Ortalama iyi görünse de 60 Hz'de üç yenileme süren kareleri yakala.
+    // 30 FPS sınırındaki 33,3 / 33,4 ms farkı kaliteyi düşürmesin.
+    const uneven = this.drops >= 3 && this.drops * 12 >= this.frames;
+    this.slow = mean > 37.5 || uneven ? this.slow + 1 : 0;
+    this.fast = mean < 25 && !uneven ? this.fast + 1 : 0;
     if (this.level < 3 && (mean > (this.level < 2 ? 42 : 50) || this.slow >= 2)) {
       this.level++;
       this.slow = 0;
-    } else if (this.level > 0 && (mean <= 20 || this.fast >= 3)) {
+    } else if (this.level > 0 && !uneven && (mean <= 20 || this.fast >= 3)) {
       // Kısa hızlanmalarda tamponları sürekli yeniden kurma.
       this.level--;
       this.fast = 0;
     }
-    this.elapsed = this.frames = 0;
+    this.elapsed = this.frames = this.drops = 0;
   }
   fit(dpr, w, h) {
     if (!this.level) return dpr;
@@ -5471,6 +5493,7 @@ varying vec4 vC;varying vec3 vR;varying vec4 vS;varying vec3 vW;
 uniform sampler2D uDet;uniform vec4 uDetK;uniform vec3 uSun;uniform vec3 uSunC;uniform vec3 uSky;uniform vec3 uGnd;uniform vec3 uFog;uniform vec2 uFogR;uniform float uWet;
 uniform sampler2D uShd;uniform vec3 uShdK;uniform vec4 uTurf;uniform sampler2D uGrass;uniform float uSnow;
 #ifdef TURF_FAST
+uniform float uWide;
 varying vec4 vLight;
 #else
 float unpk(vec4 c){return dot(c,vec4(1.0,1.0/255.0,1.0/65025.0,1.0/16581375.0));}
@@ -5484,7 +5507,13 @@ float s=mix(mix(a0,a1,f.x),mix(a2,a3,f.x),f.y);return mix(1.0,s,smoothstep(0.0,0
 ${TURF_LIGHT}
 #endif
 void main(){vec2 p=vW.xz;vec3 v=-normalize(vR);
+#ifdef TURF_FAST
+// Uzakta bir pikselin altında kalan ince granülleri ortalama renkle temsil et.
+vec2 q=vec2(0.5);
+if(uWide<0.5)q=texture2D(uDet,p*uDetK.y).rg;
+#else
 vec2 q=texture2D(uDet,p*uDetK.y).rg;
+#endif
 vec2 macroColor=texture2D(uDet,p*0.07+0.71).rg;
 float m2=macroColor.r;
 float g1=texture2D(uGrass,p).r;
@@ -5690,6 +5719,8 @@ Object.assign(Game.prototype, {
       grass: this.turfProg ? repTex(X, grassCanvas()) : null,
     };
     this.adsImg = null;
+    this.grassWide = false;
+    this.grassMax = X.aniso ? Math.min(8, X.gl.getParameter(X.aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 1) : 1;
     this.makeAds();
     this.W = null;
     this.sh = null;
@@ -5766,7 +5797,6 @@ Object.assign(Game.prototype, {
     W.card = mk((mb) => { mb.tri([-0.045, 0, 0], [0.045, 0, 0], [0.045, 0.125, 0], [1, 1, 1, 1]); mb.tri([-0.045, 0, 0], [0.045, 0.125, 0], [-0.045, 0.125, 0], [1, 1, 1, 1]); }, 'un');
     W.arrow = mk((mb) => { mb.quad([-0.07, 0, 0], [0.07, 0, 0], [0.07, 0, 1], [-0.07, 0, 1], [1, 1, 1, 0.85]); mb.tri([-0.22, 0, 1], [0.22, 0, 1], [0, 0, 1.38], [1, 1, 1, 0.95]); }, 'un');
     this.W = W;
-    this.buildFans(seed);
   },
   // seyirciler: uzun kenarların dışında birkaç kişi (bankta oturan, file önünde ayakta); gollerde tepki verir
   buildFans(seed) {
@@ -5789,6 +5819,8 @@ Object.assign(Game.prototype, {
   },
   stepFans(dt) {
     this.stepCrowd(dt);
+    if (this.W && !this.fans && !this.eco && this.q?.lv < 3 &&
+        (this.view?.phase === 'play' || !this.pitchDensity.opening)) this.buildFans(this.W.seed);
     if (!this.fans || !this.fans.length || this.eco || this.q?.lv >= 3) return;
     const t = this.time, B = this.ball, gA = (performance.now() - (this.goalAt || -1e9)) / 1000, v = this.view;
     const goal = v && v.phase === 'play' && v.sub === 'goal' && gA < 5;
@@ -5910,6 +5942,16 @@ Object.assign(Game.prototype, {
     if (!e.mm || !this.X || this.X.gl.isContextLost()) { e.mm = null; return; }
     this.athR.free(e.mm);
     e.mm = null;
+  },
+
+  // Arka planın çizilmediği lobi karelerinde birer futbolcu hazırla.
+  // Sıra bekleyen eski oyuncuları tutmamak için güncel kadroya bak.
+  prepareRoster() {
+    if (!this.X || this.lost || this.pitchDensity.opening || this.el.settings.open || document.hidden) return;
+    const e = this.ents.find(e => !e.mm);
+    if (!e) return;
+    const actor = this.entMesh(e);
+    this.athR.prepare(actor, e.lowQ && this.pitchDensity.level >= 2 ? 'distant' : 'far');
   },
 
   /* ---------- karakter pozları ---------- */
@@ -6418,7 +6460,9 @@ Object.assign(Game.prototype, {
     const cv = this.el.cv, w = this.vw || 1, h = this.vh || 1;
     const density = Math.min(window.devicePixelRatio || 1, 2);
     const target = this.eco ? Math.min(1.2, density * Math.min(this.scale, 0.8)) : density * this.scale;
-    const dpr = this.q?.lv === 6 ? this.pitchDensity.fit(target, w, h) : target;
+    const dpr = this.view?.phase !== 'play'
+      ? Math.min(target, 0.9, Math.sqrt(300000 / (w * h)))
+      : this.q?.lv === 6 ? this.pitchDensity.fit(target, w, h) : target;
     const W = Math.max(2, Math.round(w * dpr)), H = Math.max(2, Math.round(h * dpr));
     if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
     return [W, H, w / h];
@@ -6481,8 +6525,10 @@ Object.assign(Game.prototype, {
     if (this.res.img && this.adsImg !== this.res.img) this.makeAds();
     const gl = X.gl, W = this.W;
     // Yalnız 3B sahnenin maliyetini düşür. Arayüz ve dokunma alanları CSS pikselinde kalır.
-    X.shdOff = this.eco || this.q?.shd === 0;
-    X.postOff = this.eco || this.q?.post === 0;
+    // Lobi ve sonuç kartlarının örttüğü sahneye gölge ve son işlem çizme.
+    const behindPanel = v.phase !== 'play';
+    X.shdOff = behindPanel || this.eco || this.q?.shd === 0;
+    X.postOff = behindPanel || this.eco || this.q?.post === 0;
     const [Wp, Hp, asp] = this.resize();
     const tod = this.skyOf();
     const c = this.cam, mt = this.mats;
@@ -6523,7 +6569,19 @@ Object.assign(Game.prototype, {
       if (tu.uFogR) gl.uniform2f(tu.uFogR, fogA, fogB);
       if (tu.uTurf) gl.uniform4f(tu.uTurf, 0.08, tod.stars ? 0.085 : 0.055, c.side || 1, 0.55);
       if (tu.uSnow) gl.uniform1f(tu.uSnow, snow ? 1 : 0);
-      if (tu.uGrass && this.tex.grass) { gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, this.tex.grass); gl.uniform1i(tu.uGrass, 3); gl.activeTexture(gl.TEXTURE0); }
+      if (tu.uGrass && this.tex.grass) {
+        const wide = !!tu.uWide && !snow && !this.rpOn && this.q?.lv === 6 &&
+          Math.hypot(c.ex - c.lx, c.ey - c.ly, c.ez - c.lz) >= 13;
+        if (tu.uWide) gl.uniform1f(tu.uWide, wide ? 1 : 0);
+        gl.activeTexture(gl.TEXTURE3);
+        gl.bindTexture(gl.TEXTURE_2D, this.tex.grass);
+        if (X.aniso && this.grassWide !== wide) {
+          gl.texParameterf(gl.TEXTURE_2D, X.aniso.TEXTURE_MAX_ANISOTROPY_EXT, wide ? 1 : this.grassMax);
+          this.grassWide = wide;
+        }
+        gl.uniform1i(tu.uGrass, 3);
+        gl.activeTexture(gl.TEXTURE0);
+      }
       detailOn(X, 0.24, 3.2, 3.2);
       drawTurf(X, W.turf);
       useProg(X, X.lit, F, tod);
@@ -7148,6 +7206,7 @@ Object.assign(Game.prototype, {
   frame(now) {
     if (this.dead) return;
     this.raf = requestAnimationFrame(this.frameB);
+    const afterProbe = this.lastProbe === this.lastT;
     let dt = (now - this.lastT) / 1000;
     this.lastT = now;
     if (!(dt > 0)) dt = 0.016;
@@ -7181,17 +7240,32 @@ Object.assign(Game.prototype, {
       const rpOn = this.stepReplay();
       if (rpOn !== this.rpOn) { this.rpOn = rpOn; this.el.wrap.classList.toggle('rpl', rpOn); }
       // Lobi ve sonuç panelinin ardındaki sahne için tam maç hızında çizim gerekmez.
-      if (!window.__hsNoDraw && (this.view?.phase === 'play' || !this.lastDraw || now - this.lastDraw >= 100 ||
+      const probe = this.pitchDensity?.opening && window.__qKilit == null && !document.hidden &&
+        !this.lost && !this.el.settings.open && this.X &&
+        (this.view?.phase === 'ready' || this.view?.sub === 'intro');
+      if (!window.__hsNoDraw && (probe || this.view?.phase === 'play' || !this.lastDraw || now - this.lastDraw >= 100 ||
           this.drawWidth !== this.vw || this.drawHeight !== this.vh)) {
         this.draw();
         const v = this.view;
-        const active = v?.phase === 'play' && v.sub === 'live' && !v.drill &&
+        const match = v?.phase === 'play' && !v.drill &&
           !rpOn && !document.hidden && !this.lost && !this.el.settings.open;
-        this.pitchDensity.step(raw * 1000, active && this.perf.last != null,
-          this.q?.lv === 6 && window.__qKilit == null);
+        const active = match && v.sub === 'live';
+        if (probe) this.lastProbe = now;
+        const sameSize = this.drawWidth === this.vw && this.drawHeight === this.vh;
+        if (probe && this.q && this.pitchDensity.probe(raw * 1000, afterProbe && sameSize)) {
+          // Sadece bu maçın otomatik başlangıç kademesi. Hızlanınca normal
+          // kalite denetimi geri yükseltir. Kullanıcı tercihini değiştirme.
+          Object.assign(this.q, { lv: 6, post: 0, shd: 0, act: 0 });
+          this.scale = 0.55;
+          this.pitchDensity.level = 2;
+          this.fastFor = this.slowFor = 0;
+          this.lastDown = now;
+        }
+        const lowest = this.q?.lv === 6 && window.__qKilit == null;
+        this.pitchDensity.step(raw * 1000, active && this.perf.last != null, lowest);
         this.perf.sample(now, active);
         this.lastDraw = now; this.drawWidth = this.vw; this.drawHeight = this.vh;
-      }
+      } else if (!window.__hsNoDraw && this.view?.phase === 'ready') this.prepareRoster();
       if (rpOn) this.restoreLive();
       this.labels();
       this.hud(dt);
@@ -7199,7 +7273,9 @@ Object.assign(Game.prototype, {
       // Uzun bir duraklama sekme değişimi olabilir. Sürekli 250 ms'yi aşan
       // çizimler ise kalite ayarından tümüyle kaçmasın.
       this.slowFrames = !document.hidden && raw > 0.25 && raw < 1.5 ? (this.slowFrames || 0) + 1 : 0;
-      autoRes(this, this.slowFrames >= 3 ? 0.24 : raw);
+      if (!this.q || this.view?.phase === 'play' || window.__qKilit != null) {
+        autoRes(this, this.slowFrames >= 3 ? 0.24 : raw);
+      }
     } catch (e) {
       if (!this.errLogged) { this.errLogged = true; console.error('[halisaha]', e); }
     }

@@ -87,6 +87,41 @@ test("Aynı karedeki iki dokunuş ayrı sayılır, duraklama bekleyen örneği i
 const PitchDensity = Function(src.slice(src.indexOf("class PitchDensity {"),
   src.indexOf("const LINK_TIMEOUT =")) + "\nreturn PitchDensity;")();
 
+test("Açılışta iki hazırlık karesi sayılmaz, son on karenin altısı yavaşsa bir kez karar verilir", () => {
+  for (const late of [0, 1, 5, 6, 10]) {
+    const q = new PitchDensity();
+    for (let i=0; i<11; i++) assert.equal(q.probe(80,true),false);
+    q.probe(100,false); // yön değişti
+    for (let i=0; i<11; i++) q.probe(80,true);
+    q.probe(900,true); // sekme uyudu
+    for (let i=0; i<11; i++) {
+      assert.equal(q.probe(i < 2 + late ? 80 : 33.4,true),false);
+      assert.equal(q.opening,true);
+    }
+    assert.equal(q.probe(late === 10 ? 80 : 33.4,true),late >= 6);
+    assert.equal(q.opening,false);
+    for (let i=0; i<20; i++) assert.equal(q.probe(80,true),false);
+  }
+});
+
+test("Ortalama 30 ms olsa da iki ölçümde tekrarlayan uzun kareler yakalanır", () => {
+  const q = new PitchDensity();
+  q.level = 2;
+  const uneven = () => {
+    for (let i=0; i<10; i++) for (const ms of [50,25,25,25,25]) q.step(ms,true,true);
+  };
+  uneven();
+  assert.equal(q.level,2);
+  q.step(16,false,true);
+  uneven();
+  assert.equal(q.level,2);
+  uneven();
+  assert.equal(q.level,3);
+  const stable = new PitchDensity();
+  for (let i=0; i<200; i++) stable.step(i%2 ? 33.3 : 33.4,true,true);
+  assert.equal(stable.level,0);
+});
+
 test("Yoğun ekranda kalıcı yavaşlık çözünürlüğü kademeli düşürür, hızlanınca geri alır", () => {
   const q = new PitchDensity();
   const size = () => q.fit(1.1, 844, 390);
