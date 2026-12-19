@@ -1784,6 +1784,13 @@ const STYLE_HS = `
 #ky.hs .hs-controls select{background:#263750;color:#fff;font:inherit;border-radius:10px;padding:8px;min-width:44%}
 #ky.hs .hs-controls p{font-size:13px;line-height:1.45;color:#cfdbea;margin:8px 0 0}
 #ky.hs .hs-controls b{color:#ffda5a}
+#ky.hs .hs-perf{margin:5px 0;background:#071323;border-radius:12px;padding:0 10px;font-size:14px}
+#ky.hs .hs-perf summary{padding:12px 0;color:#acebd8;font-weight:800;cursor:pointer}
+#ky.hs .hs-perf output{display:block;color:#fff;line-height:1.6;white-space:pre-line;font-variant-numeric:tabular-nums}
+#ky.hs .hs-perf div{display:flex;align-items:center;gap:12px;justify-content:space-between}
+#ky.hs .hs-perf p{margin:0;font-size:12px}
+#ky.hs .hs-perf button{margin:10px 0;background:#263750;color:#fff;min-height:42px}
+#ky.hs .fin-body .perf-open{margin:8px 0;padding:10px 14px;border-radius:12px;background:#263750;color:#fff;font-weight:700}
 #ky.hs .hs-controls header{position:sticky;top:-14px;z-index:1;background:#101c30;padding:6px 0}
 #ky.hs .hs-controls .gear:not([hidden]){display:grid;grid-template-columns:72px 1fr;align-items:center;gap:12px;background:#071323;border-radius:14px;padding:8px 12px;margin-bottom:8px}
 #ky.hs .gear label:first-child{border:0}
@@ -3034,6 +3041,58 @@ class Ath {
 }
 
 /* ============================ oyun ============================ */
+// Oturuma özgü 0,1 ms aralıklı histogram. Uzun takılmalar son kovada,
+// gerçek süreleri ortalamada kalır. Yüzdelik yalnız panel açılırken hesaplanır.
+class FrameStats {
+  constructor() {
+    this.bins = new Uint32Array(2502);
+    this.reset();
+  }
+  reset() {
+    this.bins.fill(0);
+    this.count = this.total = this.onTime = 0;
+    this.touchCount = this.touchTotal = 0;
+    this.pause();
+  }
+  pause() {
+    this.last = null;
+    this.pending = this.stamps = 0;
+  }
+  // Tarayıcının dokunma olayından ilk çizim komutlarının bitimine kadar.
+  // Aynı karede iki parmak da sayılır. Panelin fiziksel gecikmesini içermez.
+  touch(e) {
+    if (this.last == null || e.pointerType !== 'touch' ||
+        !(e.timeStamp > 0 && e.timeStamp <= performance.now())) return;
+    this.pending++;
+    this.stamps += e.timeStamp;
+  }
+  sample(now, active) {
+    if (!active) { this.pause(); return; }
+    if (this.pending) {
+      this.touchCount += this.pending;
+      this.touchTotal += performance.now() * this.pending - this.stamps;
+      this.pending = this.stamps = 0;
+    }
+    const last = this.last;
+    this.last = now;
+    if (last == null || now <= last) return;
+    const ms = now - last;
+    this.count++;
+    this.total += ms;
+    if (ms <= 33.3 + 1e-6) this.onTime++;
+    this.bins[Math.min(this.bins.length - 1, Math.round(ms * 10))]++;
+  }
+  summary() {
+    if (!this.count) return null;
+    let left = Math.ceil(this.count * 0.95), i = 0;
+    while (left > this.bins[i]) left -= this.bins[i++];
+    return {
+      seconds: Math.floor(this.total / 1000), fps: this.count * 1000 / this.total,
+      pct: this.onTime * 100 / this.count, p95: i === this.bins.length - 1 ? Infinity : i / 10
+    };
+  }
+}
+
 const LINK_TIMEOUT = 1200;
 const KICKS = { shot: 1, pass: 0.45, lob: 0.7, clear: 0.8, parry: 0, catch: 0 };
 class Game {
@@ -3072,6 +3131,7 @@ class Game {
     this.fov = 0.72;
     this.scale = 1;
     this.frameAvg = 16;
+    this.perf = new FrameStats();
     this.panelKey = '';
     this.sendT = 0;
     this.stalled = false;
@@ -3104,7 +3164,7 @@ class Game {
     if (this.X) {
       this.pA = new Float32Array(900 * 126);
       this.pB = new Float32Array(900 * 126);
-      this.el.cv.addEventListener('webglcontextlost', this.onLost = (e) => { e.preventDefault(); this.lost = true; }, false);
+      this.el.cv.addEventListener('webglcontextlost', this.onLost = (e) => { e.preventDefault(); this.lost = true; this.perf.pause(); }, false);
       this.el.cv.addEventListener('webglcontextrestored', this.onRestore = () => this.restore(), false);
     } else this.g2 = ctx2d(this.el);
     this.bindInput();
@@ -3171,6 +3231,12 @@ class Game {
         <label>Hareket kolu<select name="hand"><option value="right">Solda</option><option value="left">Sağda (solak)</option></select></label>
         <label>Hassasiyet<select name="sensitivity"><option value="0.8">Düşük</option><option value="1" selected>Normal</option><option value="1.25">Yüksek</option></select></label>
         <label>Tuş boyutu<select name="size"><option value="0.88">Küçük</option><option value="1" selected>Normal</option><option value="1.14">Büyük</option></select></label>
+        <details class="hs-perf">
+          <summary>Akıcılık ölçümü</summary>
+          <output></output>
+          <div><p>Top oyundayken ölçülür. Veriler bu oturumda cihazında kalır.</p>
+          <button type="button">Sıfırla</button></div>
+        </details>
         <p><b>Koşu</b> Hafifçe sürükle, yürümeye başla. Sonuna kadar itince depar atarsın.</p>
         <p><b>Şut</b> Plase için dokun. Güçlü şut için yeşilde bırak. Yukarı kaydırarak aşırt, aşağı kaydırarak yerden vur. Sağa veya sola kaydırarak falso ver.</p>
         <p><b>Pas</b> Yerden pas için dokun, havadan pas için basılı tut. Yana kaydırarak sert pas, aşağı kaydırarak topuk pası, yukarı kaydırarak verkaç iste. Top gelirken Tek Pas’a dokun.</p>
@@ -3251,13 +3317,39 @@ class Game {
       if (!gear.hidden && this.look !== oldLook) this.sendQ('look', { code: this.look });
       try { localStorage.setItem(HS_PREFS, JSON.stringify(prefs)); } catch { /* yalnız bu maç */ }
     });
-    const openSettings = () => {
+    const perf = q('.hs-perf');
+    const showPerf = () => {
+      const r = this.perf.summary();
+      const num = n => n.toFixed(1).replace('.', ',');
+      const line = perf.querySelector('output');
+      if (r) {
+        const p95 = Number.isFinite(r.p95) ? num(r.p95) : '>250';
+        const touches = this.perf.touchCount;
+        const latency = touches ? num(this.perf.touchTotal / touches) + ' ms (' + touches + ' dokunuş)' : '—';
+        line.textContent = matchTime(r.seconds) + ' · ' + this.perf.count + ' kare · ' + num(r.fps) +
+          ' FPS · P95 ' + p95 + ' ms\n33,3 ms içinde %' + num(r.pct) + ' · Hedef %95' +
+          '\nDokunma → çizim komutu ort. ' + latency;
+      } else line.textContent = 'Ölçüm maçta top oyuna girince başlar.';
+      perf.querySelector('button').disabled = !r;
+    };
+    perf.querySelector('button').addEventListener('click', () => {
+      this.perf.reset();
+      showPerf();
+    });
+    const revealPerf = () => {
+      if (settings.open && perf.open) settings.scrollTop = perf.offsetTop - settings.querySelector('header').offsetHeight;
+    };
+    perf.addEventListener('toggle', revealPerf);
+    const openSettings = (showStats = false) => {
       this.onBlur();
       this.previewLook();
+      showPerf();
       settings.showModal();
+      perf.open = showStats;
       settings.scrollTop = 0;
+      if (showStats) revealPerf();
     };
-    q('.tune-live').addEventListener('click', openSettings);
+    q('.tune-live').addEventListener('click', () => openSettings());
     settings.querySelector('button').addEventListener('click', () => settings.close());
     this.el.drill.addEventListener('click', e => {
       const action = e.target.closest('[data-train]')?.dataset.train, d = this.view?.drill;
@@ -3268,6 +3360,7 @@ class Game {
     this.el.panel.addEventListener('click', (e) => {
       if (e.target.closest('[data-train="pass"]')) this.send('train', { kind: 'pass' });
       if (e.target.closest('[data-hs="controls"]')) openSettings();
+      if (e.target.closest('[data-hs="performance"]')) openSettings(true);
     });
   }
   send(action, payload = {}) { try { this.ctx.send(action, payload); } catch { /* yok say */ } }
@@ -3294,6 +3387,7 @@ class Game {
         if (active.has(btn) || !this.canAct() || this.rpOn) return;
         // Son çizilen simge ile sunucudan gelen yeni sahiplik çelişirse başka eylem başlatma.
         if (!this.buttonMatches(btn)) return;
+        this.perf.touch(e);
         active.set(btn, e.pointerId);
         btn.classList.add('on');
         try { btn.setPointerCapture(e.pointerId); } catch { /* eski tarayıcı */ }
@@ -3336,6 +3430,7 @@ class Game {
       const area = this.el.ctlL.getBoundingClientRect();
       const x = e.clientX - area.left, y = e.clientY - area.top;
       if ((this.lefty ? area.width - x : x) > area.width * 0.55) return;
+      this.perf.touch(e);
       this.joy = { id: e.pointerId, bx: x, by: y, left: area.left, top: area.top, x: 0, y: 0 };
       this.el.joy.style.display = 'block';
       this.el.joyh.classList.add('off');
@@ -3393,6 +3488,7 @@ class Game {
       else if (e.key === 'Shift' || e.key === 'k' || e.key === 'K' || e.key === 'e' || e.key === 'E') this.secondaryUp();
     };
     this.onBlur = () => {
+      this.perf.pause();
       this.resetMotionClock = true;
       this.snd.syncMute();
       this.contactEvents.length = 0;
@@ -5078,6 +5174,39 @@ const TURF_VS = `attribute vec3 aP;attribute vec3 aN;attribute vec4 aC;
 uniform mat4 uVP;uniform mat4 uM;uniform vec3 uCam;uniform mat4 uLVP;
 varying vec4 vC;varying vec3 vR;varying vec4 vS;varying vec3 vW;
 void main(){vec4 w=uM*vec4(aP,1.0);vC=aC;vR=w.xyz-uCam;vS=uLVP*w;vW=w.xyz;gl_Position=uVP*w;}`;
+// Gölgesiz modda pahalı yansımaları saha ağının köşelerinde hesapla.
+// Liflere bağlı parlaklık, biçim izleri ve kar deseni piksel başına kalır.
+const TURF_LIGHT = `float lob(vec3 L,vec3 p,vec3 v,float e){
+  vec3 h=normalize(normalize(L-p)+v);
+  return pow(max(h.y,0.0),e);
+}
+// RGB: güneş ve gökyüzü yansıması. A: dört projektörün toplamı.
+vec4 turfLight(vec3 p,vec3 v,float alpha,float wt,float sh){
+  float ex=22.0+70.0*wt;
+  float fl=lob(vec3(23.6,15.3,15.9),p,v,ex)+lob(vec3(-23.6,15.3,15.9),p,v,ex)
+          +lob(vec3(23.6,15.3,-15.9),p,v,ex)+lob(vec3(-23.6,15.3,-15.9),p,v,ex);
+  float sp=max(-alpha,wt*0.92);
+  vec3 spec=vec3(0.0);
+  if(sp>0.0){
+    float st=0.25+0.75*sp;
+    spec=uSunC*pow(max(normalize(uSun+v).y,0.0),8.0+110.0*sp*sp)*st*sh;
+    float fr=pow(1.0-max(v.y,0.0),4.0);
+    spec+=mix(uGnd,uSky,clamp(v.y*0.5+0.5,0.0,1.0))*fr*st*0.55;
+  }
+  return vec4(spec,fl);
+}`;
+const TURF_FAST_VS = `attribute vec3 aP;attribute vec3 aN;attribute vec4 aC;
+uniform mat4 uVP;uniform mat4 uM;uniform vec3 uCam;
+varying vec4 vC;varying vec3 vR;varying vec3 vW;
+uniform vec3 uSun,uSunC,uSky,uGnd;
+uniform float uWet;
+varying vec4 vLight;
+${TURF_LIGHT}
+void main(){
+  vec4 w=uM*vec4(aP,1.0);
+  vC=aC;vR=w.xyz-uCam;vW=w.xyz;gl_Position=uVP*w;
+  vLight=turfLight(vW,-normalize(vR),vC.a,uWet*step(vC.a,0.25),1.0);
+}`;
 const TURF_FS = `#ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
 #else
@@ -5086,6 +5215,9 @@ precision mediump float;
 varying vec4 vC;varying vec3 vR;varying vec4 vS;varying vec3 vW;
 uniform sampler2D uDet;uniform vec4 uDetK;uniform vec3 uSun;uniform vec3 uSunC;uniform vec3 uSky;uniform vec3 uGnd;uniform vec3 uFog;uniform vec2 uFogR;uniform float uWet;
 uniform sampler2D uShd;uniform vec3 uShdK;uniform vec4 uTurf;uniform sampler2D uGrass;uniform float uSnow;
+#ifdef TURF_FAST
+varying vec4 vLight;
+#else
 float unpk(vec4 c){return dot(c,vec4(1.0,1.0/255.0,1.0/65025.0,1.0/16581375.0));}
 float shd(){if(uShdK.z<0.5)return 1.0;vec3 p=vS.xyz*0.5+0.5;vec2 e=min(p.xy,1.0-p.xy);
 if(e.x<0.0||e.y<0.0||p.z>1.0)return 1.0;
@@ -5094,10 +5226,24 @@ float t=uShdK.x;vec2 g=p.xy/t-0.5;vec2 f=fract(g);vec2 b=(floor(g)+0.5)*t;
 float a0=step(d,unpk(texture2D(uShd,b)));float a1=step(d,unpk(texture2D(uShd,b+vec2(t,0.0))));
 float a2=step(d,unpk(texture2D(uShd,b+vec2(0.0,t))));float a3=step(d,unpk(texture2D(uShd,b+vec2(t,t))));
 float s=mix(mix(a0,a1,f.x),mix(a2,a3,f.x),f.y);return mix(1.0,s,smoothstep(0.0,0.06,min(e.x,e.y)));}
-float lob(vec3 L,vec3 v,float e){vec3 h=normalize(normalize(L-vW)+v);return pow(max(h.y,0.0),e);}
+${TURF_LIGHT}
+#endif
 void main(){vec2 p=vW.xz;vec3 v=-normalize(vR);
-vec2 q=texture2D(uDet,p*uDetK.y).rg;float m1=texture2D(uDet,p*0.55+0.37).g;float m2=texture2D(uDet,p*0.07+0.71).r;
-float g1=texture2D(uGrass,p).r;float g2=texture2D(uGrass,vec2(p.x*0.8-p.y*0.6,p.x*0.6+p.y*0.8)*0.27+0.13).r;
+vec2 q=texture2D(uDet,p*uDetK.y).rg;
+vec2 macroColor=texture2D(uDet,p*0.07+0.71).rg;
+float m2=macroColor.r;
+float g1=texture2D(uGrass,p).r;
+float m1=macroColor.g;
+float g2=q.g;
+#ifdef TURF_FAST
+bool fullDetail=uSnow>0.0;
+#else
+const bool fullDetail=true;
+#endif
+if(fullDetail){
+  m1=texture2D(uDet,p*0.55+0.37).g;
+  g2=texture2D(uGrass,vec2(p.x*0.8-p.y*0.6,p.x*0.6+p.y*0.8)*0.27+0.13).r;
+}
 float dt=1.0+((q.r-0.5)*0.75+(q.g-0.5)*0.3)*uDetK.x+(m1-0.5)*0.11+((g1*0.62+g2*0.38)-0.5)*uTurf.w;
 vec3 b=vC.rgb*dt*mix(vec3(1.04,1.02,0.91),vec3(0.96,0.99,1.06),m2);
 float sb=mod(floor((p.x+20.0)*0.25),2.0)*2.0-1.0;
@@ -5110,16 +5256,16 @@ float sm=0.0;
 if(uSnow>0.0){float ed=min(20.0-abs(p.x),12.5-abs(p.y));
 sm=uSnow*clamp(0.26+0.51*(1.0-smoothstep(0.0,2.8,ed))+(m2-0.5)*0.56+(g2-0.5)*0.39+(m1-0.5)*0.24-0.28*(1.0-smoothstep(2.0,7.0,length(vec2(abs(p.x)-17.5,p.y*0.8))))-0.18*(1.0-smoothstep(3.0,11.0,length(p))),0.0,1.0);
 b=mix(b,vec3(0.8,0.84,0.9)*(0.92+0.16*g1),sm*0.70);}
+#ifdef TURF_FAST
+float sh=1.0;
+vec4 light=vLight;
+#else
 float sh=shd();
+vec4 light=turfLight(vW,v,vC.a,wt,sh);
+#endif
 vec3 c=b*(uSky+uSunC*max(uSun.y,0.0)*sh);
 if(sm>0.0)c+=uSunC*step(0.86,g1)*step(0.6,q.r)*sm*0.45*(0.4+0.6*sh);
-float ex=22.0+70.0*wt;
-float fl=lob(vec3(23.6,15.3,15.9),v,ex)+lob(vec3(-23.6,15.3,15.9),v,ex)+lob(vec3(23.6,15.3,-15.9),v,ex)+lob(vec3(-23.6,15.3,-15.9),v,ex);
-c+=uSunC*fl*(uTurf.y*(0.25+1.5*g1*g1)+wt*(0.08+0.32*g2))*(0.55+0.45*sh);
-float sp=max(-vC.a,wt*0.92);
-if(sp>0.0){float st=0.25+0.75*sp;float sh2=8.0+110.0*sp*sp;
-c+=uSunC*pow(max(normalize(uSun+v).y,0.0),sh2)*st*sh;
-float fr=pow(1.0-max(v.y,0.0),4.0);c+=mix(uGnd,uSky,clamp(v.y*0.5+0.5,0.0,1.0))*fr*st*0.55;}
+c+=uSunC*light.a*(uTurf.y*(0.25+1.5*g1*g1)+wt*(0.08+0.32*g2))*(0.55+0.45*sh)+light.rgb;
 float f=clamp((length(vR)-uFogR.x)/(uFogR.y-uFogR.x),0.0,1.0);
 gl_FragColor=vec4(mix(c,uFog,f*f*(3.0-2.0*f)),1.0);}`;
 // sentetik çim dokusu (döşenebilir, 1 m): taranmış lifler, küme lekeleri, kauçuk granül; ortalaması 0,5'e çekilir
@@ -5177,6 +5323,11 @@ Object.assign(Game.prototype, {
     this.rainProg = X.mkProg(RAIN_VS, RAIN_FS, ['aS']);
     this.splProg = X.mkProg(SPL_VS, SPL_FS, ['aS']);
     try { this.turfProg = X.mkProg(TURF_VS, TURF_FS, ['aP', 'aN', 'aC']); } catch (err) { this.turfProg = null; console.warn('[hs] zemin gölgelendiricisi', err && err.message); }
+    this.fastTurf = null;
+    if (this.turfProg) {
+      try { this.fastTurf = X.mkProg(TURF_FAST_VS, '#define TURF_FAST\n' + TURF_FS, ['aP', 'aN', 'aC']); }
+      catch (err) { console.warn('[hs] hızlı zemin kullanılamıyor', err && err.message); }
+    }
     this.snowProg = X.mkProg(SNOW_VS, SNOW_FS, ['aS']);
     this.crowdJ = new Float32Array(3); this.crowdA = new Float32Array(3);
     this.scoreCv = document.createElement('canvas');
@@ -5977,9 +6128,10 @@ Object.assign(Game.prototype, {
     const fogA = rain ? 48 : snow ? 38 : 70, fogB = rain ? 160 : snow ? 150 : 210;
     if (X.lit.u.uFogR) gl.uniform2f(X.lit.u.uFogR, fogA, fogB);
     // halı saha zemini (kendi gölgelendiricisi: lif dokusu, tarama şeritleri, projektör parlaması) + çizgiler
-    if (this.turfProg) {
-      useProg(X, this.turfProg, F, tod);
-      const tu = this.turfProg.u;
+    const turf = X.shdOff && this.fastTurf ? this.fastTurf : this.turfProg;
+    if (turf) {
+      useProg(X, turf, F, tod);
+      const tu = turf.u;
       if (tu.uFogR) gl.uniform2f(tu.uFogR, fogA, fogB);
       if (tu.uTurf) gl.uniform4f(tu.uTurf, 0.08, tod.stars ? 0.085 : 0.055, c.side || 1, 0.55);
       if (tu.uSnow) gl.uniform1f(tu.uSnow, snow ? 1 : 0);
@@ -6557,6 +6709,7 @@ Object.assign(Game.prototype, {
         <div class="fin-summary"><div>
         ${gl ? `<ul class="gls">${gl}</ul>` : '<div class="hint">Gol çıkmadı</div>'}
         ${v.mvp ? `<div class="best">⭐ Maçın yıldızı: <b>${name(v.mvp.n)}</b>${v.mvp.rt ? ` · puan <b>${v.mvp.rt.toFixed(1)}</b>` : ''} · ${v.mvp.g} gol, ${v.mvp.a} asist</div>` : ''}
+          <button type="button" class="perf-open" data-hs="performance">Akıcılık ölçümü</button>
         </div>${stx}</div>
         <table class="st"><tr><th style="text-align:left">Oyuncu</th><th>Puan</th><th>Gol</th><th>Asist</th><th>Şut</th><th>Pas</th><th>Top kapma</th><th>Kurtarış</th></tr>
         ${rows.map(([r]) => `<tr class="t${r.team}${r.id === meId ? ' me' : ''}"><td class="n">${r.num ? `<b style="opacity:.6">${r.num}</b> ` : ''}${name(r.nickname)}${r.bot ? ' 🤖' : ''}${r.yc ? ' <i class="yc"></i>' : ''}</td><td>${r.rt != null ? `<span class="rt${r.rt >= 8 ? ' hi' : r.rt < 6 ? ' lo' : ''}">${r.rt.toFixed(1)}</span>` : ''}</td><td>${r.g}</td><td>${r.a}</td><td>${r.sh}</td><td>${r.pa ? `${r.pc}/${r.pa}` : ''}</td><td>${r.tk}</td><td>${r.sv || ''}</td></tr>`).join('')}</table>
@@ -6621,6 +6774,9 @@ Object.assign(Game.prototype, {
       if (!window.__hsNoDraw && (this.view?.phase === 'play' || !this.lastDraw || now - this.lastDraw >= 100 ||
           this.drawWidth !== this.vw || this.drawHeight !== this.vh)) {
         this.draw();
+        const v = this.view;
+        this.perf.sample(now, v?.phase === 'play' && v.sub === 'live' && !v.drill &&
+          !rpOn && !document.hidden && !this.lost && !this.el.settings.open);
         this.lastDraw = now; this.drawWidth = this.vw; this.drawHeight = this.vh;
       }
       if (rpOn) this.restoreLive();

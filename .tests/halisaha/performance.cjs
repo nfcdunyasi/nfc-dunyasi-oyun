@@ -1,0 +1,85 @@
+// node .tests/halisaha/performance.cjs
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const { join } = require("node:path");
+
+const src = readFileSync(join(__dirname, "../../oyun/js/games/haliSaha.js"), "utf8");
+const makeStats = Function("performance", src.slice(src.indexOf("class FrameStats {"),
+  src.indexOf("const LINK_TIMEOUT =")) + "\nreturn FrameStats;");
+const FrameStats = makeStats(performance);
+
+test("33,3 ms sınırı ve 95. yüzdelik en yakın sıraya göre hesaplanır", () => {
+  const stats = new FrameStats();
+  let now = 50000;
+  stats.sample(now, true);
+  for (let i = 0; i < 100; i++) stats.sample(now += i < 95 ? 33.3 : 33.4, true);
+  const r = stats.summary();
+  assert.equal(r.pct, 95);
+  assert.equal(r.p95, 33.3);
+  assert.equal(r.seconds, 3);
+  assert.ok(Math.abs(r.fps - 100000 / 3330.5) < 1e-7);
+  stats.sample(now + 50, true);
+  assert.equal(stats.summary().p95, 33.4);
+});
+
+test("Ayarlar, tekrarlar ve duraklatma öncesi ile sonrası tek aralık sayılmaz", () => {
+  const stats = new FrameStats();
+  stats.sample(0, true);
+  stats.sample(20, true);
+  stats.sample(40, false);
+  stats.sample(10000, true);
+  stats.sample(10020, true);
+  stats.pause();
+  stats.sample(30000, true);
+  stats.sample(30000, true);
+  assert.equal(stats.count, 2);
+  assert.deepEqual(stats.summary(), { seconds: 0, fps: 50, pct: 100, p95: 20 });
+});
+
+test("Uzun takılma ortalamadan düşmez, sıfırlama eski örnekleri temizler", () => {
+  const stats = new FrameStats();
+  stats.sample(0, true);
+  stats.sample(2000, true);
+  assert.deepEqual(stats.summary(), { seconds: 2, fps: 0.5, pct: 0, p95: Infinity });
+  stats.reset();
+  assert.equal(stats.summary(), null);
+  stats.sample(3000, true);
+  assert.equal(stats.count, 0);
+  stats.sample(3010, true);
+  assert.equal(stats.summary().p95, 10);
+});
+
+test("On dakikalık maçta ayrılan bellek sabit kalır", () => {
+  const stats = new FrameStats();
+  const bins = stats.bins;
+  for (let i = 0; i <= 36000; i++) stats.sample(i * 1000 / 60, true);
+  assert.equal(stats.bins, bins);
+  assert.equal(stats.count, 36000);
+  assert.deepEqual(stats.summary(), { seconds: 600, fps: 60, pct: 100, p95: 16.7 });
+});
+
+test("Aynı karedeki iki dokunuş ayrı sayılır, duraklama bekleyen örneği iptal eder", () => {
+  let now = 100;
+  const Stats = makeStats({ now: () => now });
+  const stats = new Stats();
+  const press = (timeStamp, pointerType = "touch") => stats.touch({ timeStamp, pointerType });
+  press(55);
+  stats.sample(70, true);
+  press(75, "mouse");
+  press(80);
+  press(90);
+  press(0);
+  press(1e12);
+  now = 110;
+  stats.sample(105, true);
+  assert.equal(stats.touchCount, 2);
+  assert.equal(stats.touchTotal, 50);
+  press(109);
+  stats.sample(120, false);
+  now = 400;
+  stats.sample(350, true);
+  assert.equal(stats.touchCount, 2);
+  stats.reset();
+  assert.equal(stats.touchCount + stats.touchTotal, 0);
+});
