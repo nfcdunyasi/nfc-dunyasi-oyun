@@ -13,7 +13,7 @@ function part(a, b, text = src) {
 }
 
 // Gerçek tribün ve çit modellerini üret. Yalnız WebGL yükleme ve çizim çağrılarını taklit et.
-const { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, envModel, environmentMesh, standModel, fenceModel, goalFrameModel, lightMastModel, staticMesh, surfaceDrawExtension, drawStatic, drawEnvironment, groundFillsView, crowdVerts, quadBlocks, quadMesh, visibleQuads, ContactShadows, goalNetModel, GOAL_NET_BOUNDS } =
+const { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, envModel, environmentMesh, standModel, fenceModel, goalFrameModel, lightMastModel, staticMesh, surfaceDrawExtension, drawStatic, drawEnvironment, groundFillsView, crowdVerts, crowdMesh, bindCrowd, quadBlocks, quadMesh, visibleQuads, ContactShadows, goalNetModel, GOAL_NET_BOUNDS } =
   Function("clamp", "upload", "drawMesh", "detailOn", [
     part("const M = {", "/* ============================ WebGL", engine),
     part("const hexRGB =", "\n", engine), part("const C = (h,", "\n", engine),
@@ -23,7 +23,7 @@ const { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, en
     part("function crowdVerts(", "// sabit tohumlu rastgele"), part("const KY_R =", "\n"),
     part("const { HX, HZ, GW, GH, GD,", "// tribün seyircileri:"),
     "const ONE = [], ONE_M = [];",
-    "return { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, envModel, environmentMesh, standModel, fenceModel, goalFrameModel, lightMastModel, staticMesh, surfaceDrawExtension, drawStatic, drawEnvironment, groundFillsView, crowdVerts, quadBlocks, quadMesh, visibleQuads, ContactShadows, goalNetModel, GOAL_NET_BOUNDS };"
+    "return { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, envModel, environmentMesh, standModel, fenceModel, goalFrameModel, lightMastModel, staticMesh, surfaceDrawExtension, drawStatic, drawEnvironment, groundFillsView, crowdVerts, crowdMesh, bindCrowd, quadBlocks, quadMesh, visibleQuads, ContactShadows, goalNetModel, GOAL_NET_BOUNDS };"
   ].join("\n"))((v, a, b) => Math.min(b, Math.max(a, v)),
     (_, d, kind) => ({ b: d, n: d.length / ({lit: 10, tex: 8, un: 7})[kind], kind }),
     (calls, r) => calls.push([r.o, r.n]),
@@ -144,7 +144,7 @@ test("Saha kapanınca tüm köşe ve indeks tamponları yalnız bir kez silinir"
   const free=Function("freeMesh","return ({"+part("  freeWorld() {","  // hakem: siyah forma")+"}).freeWorld;")((X,m)=>{ if (m?.b) X.gl.deleteBuffer(m.b); });
   const world=()=>({
     turf:{ib:"çim"}, lines:{ib:"çizgi"}, env:{ib:"çevre"}, goalF:[{ib:"kale-sol",b:"direk-sol"},{ib:"kale-sağ",b:"direk-sağ"}],
-    masts:{ib:"ışık",b:"lamba"}, crowd:[{b:"seyirci"}], goalN:[{ib:"file-sol"},{ib:"file-sağ"}],
+    masts:{ib:"ışık",b:"lamba"}, crowd:[{b:"seyirci",ib:"taraftar"}], boardsL:{ib:"kenar"}, boardsT:{ib:"pano"}, goalN:[{ib:"file-sol"},{ib:"file-sağ"}],
     stand:[{m:{ib:"sol"}},{m:{ib:"sağ"}}],
     fence:[{L:{ib:"uç"}},{L:{ib:"ön"}},{L:{ib:"arka"}}]
   });
@@ -154,7 +154,7 @@ test("Saha kapanınca tüm köşe ve indeks tamponları yalnız bir kez silinir"
   free.call(game);
   assert.equal(game.W,null);
   const expected=["çim","file-sol","file-sağ","çizgi","çevre","sol","sağ","uç","ön","arka",
-    "kale-sol","kale-sağ","direk-sol","direk-sağ","ışık","lamba","seyirci"];
+    "kale-sol","kale-sağ","direk-sol","direk-sağ","ışık","lamba","seyirci","taraftar","kenar","pano"];
   assert.deepEqual(removed.sort(),expected.sort());
   game.W=world();
   game.X.gl.isContextLost=()=>true;
@@ -934,4 +934,97 @@ test("Gölge haritasında iki kale de çizilir ve indekssiz yedek yol korunur", 
   g.snowy=()=>true;
   cast.call(g,{ball:{}});
   assert.deepEqual(calls,[["indexed",snow],["flat",goalF[0]],["indexed",goalF[1]]]);
+});
+
+function stadiumContext(multi) {
+  const calls = [], pointers = [];
+  const gl = {
+    ARRAY_BUFFER:1, ELEMENT_ARRAY_BUFFER:2, FLOAT:3, TRIANGLES:4, UNSIGNED_SHORT:5,
+    createBuffer: () => ({}),
+    bindBuffer(k,b) { this.bound = b; if (k === 2) this.ib = b; },
+    bufferData(k,data) { this.bound.data = data; },
+    enableVertexAttribArray() {},
+    vertexAttribPointer(i,n,t,norm,stride,offset) { pointers.push([i,n,stride,offset]); },
+    drawElements(mode,n,type,start) { calls.push([start / 2,n]); }
+  };
+  const surfaceDraw = multi && {
+    multiDrawElementsWEBGL(mode,counts,a,type,starts,b,n) {
+      assert.ok(gl.ib);
+      for (let i=0; i<n; i++) calls.push([starts[b+i] / 2,counts[a+i]]);
+    }
+  };
+  return {gl,surfaceDraw,calls,pointers};
+}
+
+test("Pano indeksleri dokunun iki kenarını ve aydınlatılmış kaplamayı korur", () => {
+  const a = new MB(), b = new MB("tex"), X = stadiumContext(true);
+  boardsModel(a,b);
+  for (const [mb,stride,group] of [[a,10,6],[b,8,2]]) {
+    const parts = quadBlocks(mb.d,stride,false,group);
+    const original = new Float32Array(mb.d);
+    const mesh = quadMesh(X,mb,stride,group,16,true);
+    assert.ok(mesh.n < mesh.count);
+    assert.equal(mesh.count,original.length / stride);
+    assert.deepEqual(mesh.parts,parts);
+    const ix = mesh.ib.data;
+    for (let i=0; i<ix.length; i++) for (let c=0; c<stride; c++) {
+      assert.ok(mesh.b[ix[i]*stride+c] === original[i*stride+c]);
+    }
+    assert.ok(visibleQuads(mesh,new Float32Array(16)));
+    assert.equal(mesh.range.n,mesh.count);
+  }
+});
+
+test("Seyirciler ve bayraklar iki üçgenin dört köşesini paylaşır, hareket ve atlas korunur", () => {
+  for (const side of [-1,1]) for (const seed of [7,41,103]) {
+    const X = stadiumContext(true);
+    const raw = crowdVerts(side,seed);
+    const mesh = crowdMesh(X,side,seed);
+    const ix = mesh.ib.data;
+    assert.equal(mesh.count,raw.data.length / 9);
+    assert.equal(mesh.n*6,mesh.count*4);
+    assert.equal(mesh.b.data.length,mesh.n*9);
+    assert.equal(mesh.low.count,raw.low);
+    assert.equal(mesh.low.ib,mesh.ib);
+    assert.equal(mesh.low.b,mesh.b);
+    assert.equal(mesh.low.parts.at(-1).end,raw.low);
+    for (let i=0; i<ix.length; i++) for (let c=0; c<9; c++) {
+      assert.equal(mesh.b.data[ix[i]*9+c],raw.data[i*9+c]);
+    }
+  }
+});
+
+test("Seyirci çiziminde iki kalite, iki yön ve çoklu çizimsiz yol aynı görünür grupları içerir", () => {
+  const P=M.make(), V=M.make(), vp=M.make();
+  let splitCount = 0;
+  for (const side of [-1,1]) {
+    const X=stadiumContext(true), Y=stadiumContext(false);
+    const all=crowdMesh(X,side,41), flat=crowdMesh(Y,side,41);
+    for (const low of [false,true]) for (const x of [-16,-6,0,9,15]) for (const dir of [-1,1]) {
+      M.persp(P,0.58,0.56,0.4,420);
+      M.look(V,x,3,0,x,2,dir*12);
+      M.mul(vp,P,V);
+      const mesh=low?all.low:all;
+      for (const env of [X,Y]) {
+        env.calls.length = env.pointers.length = 0;
+        const view=env===X ? mesh : low ? flat.low : flat;
+        drawStatic(env,view,vp,1,bindCrowd);
+        assert.equal(env.gl.ib,null);
+        let last=0;
+        for (const [start,n] of env.calls) {
+          assert.ok(start>=last && n>0 && start+n<=view.count && start%6===0 && n%6===0);
+          last=start+n;
+        }
+        assert.deepEqual(env.pointers,env.calls.length ? [[0,3,36,0],[1,4,36,12],[2,2,36,28]] : []);
+        for (const p of view.parts) {
+          if (visibleQuads({parts:[p],range:{}},vp,view.count))
+            assert.ok(env.calls.some(([start,n]) => start<=p.first && start+n>=p.end));
+        }
+      }
+      assert.ok(Y.calls.length<=1);
+      assert.equal(!!X.calls.length,!!Y.calls.length);
+      if (X.calls.length>1) splitCount++;
+    }
+  }
+  assert.ok(splitCount>0);
 });

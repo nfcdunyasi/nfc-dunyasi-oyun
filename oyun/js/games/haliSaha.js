@@ -857,26 +857,27 @@ function floodBeams(mb, lamps, wide) {
 
 // çevre: asfalt, kaldırım, kulüp binası, ağaçlar, uzak apartmanlar, banklar
 // Yan yana üçgenler ortak köşenin ışığını bir kez hesaplayabilsin.
-// Konum, normal ve rengin on bileşeni de eşleşmeli. Keskin kenarları ayır.
+// Konum, normal ve renk veya doku koordinatlarının tamamı eşleşmeli.
 function indexStatic(mb) {
-  const n = mb.d.length / 10;
+  const stride = mb.kind === 'tex' ? 8 : 10;
+  const n = mb.d.length / stride;
   if (n > 65535) return null;
   const data = new Float32Array(mb.d), ix = new Uint16Array(n);
   let end = 0;
   for (let i = 0; i < n; i++) {
-    const src = i * 10;
+    const src = i * stride;
     let dst = end;
     // Dörtgenlerin ortak iki köşesi ve komşu yüzler için kısa bir pencere yeterli.
-    for (let j = end - 10; j >= 0 && j >= end - 120; j -= 10) {
+    for (let j = end - stride; j >= 0 && j >= end - 12 * stride; j -= stride) {
       let k = 0;
-      while (k < 10 && data[j + k] === data[src + k]) k++;
-      if (k === 10) { dst = j; break; }
+      while (k < stride && data[j + k] === data[src + k]) k++;
+      if (k === stride) { dst = j; break; }
     }
     if (dst === end) {
-      if (dst !== src) data.copyWithin(dst, src, src + 10);
-      end += 10;
+      if (dst !== src) data.copyWithin(dst, src, src + stride);
+      end += stride;
     }
-    ix[i] = dst / 10;
+    ix[i] = dst / stride;
   }
   mb.d = data.subarray(0, end);
   return { mb, ix };
@@ -965,14 +966,58 @@ function quadBlocks(data, stride, crowd = false, group = 16) {
   return parts;
 }
 
-function quadMesh(X, mb, stride, group, gapTriangles = 0) {
-  const mesh = mb.build(X);
-  return staticRanges(X, mesh, quadBlocks(mb.d, stride, false, group), gapTriangles);
+function quadMesh(X, mb, stride, group, gapTriangles = 0, indexed = false) {
+  const parts = quadBlocks(mb.d, stride, false, group);
+  const packed = indexed && indexStatic(mb);
+  const mesh = packed ? buildIndexed(X, packed) : mb.build(X);
+  return staticRanges(X, mesh, parts, gapTriangles);
 }
 
-// Saydam ağda karışım sırası, seyircilerde düşük kalite öneki değişmesin.
+// Bayrak şeritleri ve seyirciler A-B-C, A-C-D düzeninde. Başlangıçlar
+// indeks cinsinde kalır, aynı köşe iki kere hareket ettirilmez.
+function crowdMesh(X, sd, seed) {
+  const { data, low } = crowdVerts(sd, seed);
+  const gl = X.gl, count = data.length / 9;
+  const parts = quadBlocks(data, 9, true, 8);
+  // 8 sıra ve altı bayrak şeridiyle tribün başına en çok 2160 köşe.
+  const ix = new Uint16Array(count);
+  for (let i = 0, v = 0; i < count; i += 6, v += 4) {
+    data.copyWithin(v * 9, i * 9, (i + 3) * 9);
+    data.copyWithin((v + 3) * 9, (i + 5) * 9, (i + 6) * 9);
+    ix[i] = ix[i + 3] = v;
+    ix[i + 1] = v + 1;
+    ix[i + 2] = ix[i + 4] = v + 2;
+    ix[i + 5] = v + 3;
+  }
+  const b = gl.createBuffer(), ib = gl.createBuffer(), n = count / 6 * 4;
+  gl.bindBuffer(gl.ARRAY_BUFFER, b);
+  gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, n * 9), gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, ix, gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
+  // Uzantı yoksa görünür ilk ve son grup arasında tek çizim yap.
+  const mesh = staticRanges(X, { sd, b, ib, n, count }, parts, X.surfaceDraw ? 16 : Infinity);
+  // Düşük kalitede son grup yarım kalabilir. İki görünüm tamponları paylaşır.
+  const prefix = parts.filter(p => p.first < low);
+  if (prefix.length && prefix[prefix.length - 1].end > low) {
+    prefix[prefix.length - 1] = { ...prefix[prefix.length - 1], end: low };
+  }
+  mesh.low = { ...mesh, parts: prefix, count: low };
+  return mesh;
+}
+
+function bindCrowd(X, mesh) {
+  const gl = X.gl;
+  gl.bindBuffer(gl.ARRAY_BUFFER, mesh.b);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 36, 0);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 36, 12);
+  gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 36, 28);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ib);
+}
+
+// Saydam ağda karışım sırası değişmesin.
 // İki görünür blok arasındaki küçük boşluklar için ek çizim çağrısı açma.
-function visibleQuads(mesh, vp, limit = mesh.n) {
+function visibleQuads(mesh, vp, limit = mesh.count ?? mesh.n) {
   let first = -1, end = 0;
   for (const part of mesh.parts) {
     if (part.first >= limit) break;
@@ -1018,7 +1063,7 @@ function surfaceDrawExtension(gl) {
   return ext?.multiDrawArraysWEBGL && ext.multiDrawElementsWEBGL ? ext : null;
 }
 
-function drawStatic(X, mesh, vp, glow = 1) {
+function drawStatic(X, mesh, vp, glow = 1, bind) {
   // Küçük boşluklarda ek çağrı açma. Sınır, indeksli ve düz tamponlarda
   // ilk köşeden itibaren sayılır. Saydam yüzler bu yolu kullanmaz.
   const { parts, range, maxGap = 0, starts, counts } = mesh;
@@ -1030,7 +1075,7 @@ function drawStatic(X, mesh, vp, glow = 1) {
     if (part && !boxInFrame(part, vp)) continue;
     if (range.n && (!part || part.first > range.o + range.n + maxGap)) {
       if (mesh.ib || ext) {
-        if (!gl) { bindSurface(X, mesh, ONE_M, glow); gl = X.gl; }
+        if (!gl) { (bind || bindSurface)(X, mesh, ONE_M, glow); gl = X.gl; }
         // İndeksli başlangıç bayt, düz başlangıç köşe cinsindendir.
         const offset = mesh.ib ? range.o * Uint16Array.BYTES_PER_ELEMENT : range.o;
         if (ext) {
@@ -6570,8 +6615,8 @@ Object.assign(Game.prototype, {
     {
       const a = new MB(), t = new MB('tex');
       boardsModel(a, t);
-      W.boardsL = quadMesh(X, a, 10, 6, 48); // iki pano, her birinde üç kaplama yüzü
-      W.boardsT = quadMesh(X, t, 8, 2, 16);
+      W.boardsL = quadMesh(X, a, 10, 6, 48, true); // iki pano, her birinde üç kaplama yüzü
+      W.boardsT = quadMesh(X, t, 8, 2, 16, true);
     }
     W.fence = [-1, 0, 1].map(sd => {
       const net = new MB('tex');
@@ -6593,11 +6638,7 @@ Object.assign(Game.prototype, {
     W.stand = [-1, 1].map((sd) => ({ sd, m: staticMesh(X, (mb, split) => standModel(mb, sd, seed, split), true, 48) }));
     {
       const gl = X.gl;
-      W.crowd = [-1, 1].map((sd) => {
-        const { data, low } = crowdVerts(sd, seed), b = gl.createBuffer();
-        gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-        return { sd, b, n: data.length / 9, low, parts: quadBlocks(data, 9, true), range: { o: 0, n: 0 } };
-      });
+      W.crowd = [-1, 1].map(sd => crowdMesh(X, sd, seed));
       X.lastBuf = null;
       if (this.tex.crowd) gl.deleteTexture(this.tex.crowd);
       this.tex.crowd = makeTexture(X, crowdAtlas(seed));
@@ -7689,13 +7730,8 @@ Object.assign(Game.prototype, {
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex.crowd); gl.uniform1i(u.uTex, 0);
       for (const cw of W.crowd) {
         if (cw.sd === c.side && !both) continue;
-        const limit = this.eco || this.q?.lv >= 3 ? cw.low : cw.n;
-        if (!visibleQuads(cw, mt.VP, limit)) continue;
-        gl.bindBuffer(gl.ARRAY_BUFFER, cw.b);
-        gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 36, 0);
-        gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 36, 12);
-        gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 36, 28);
-        gl.drawArrays(gl.TRIANGLES, cw.range.o, cw.range.n);
+        const crowd = this.eco || this.q?.lv >= 3 ? cw.low : cw;
+        drawStatic(X, crowd, mt.VP, 1, bindCrowd);
       }
       X.lastBuf = null; X.cur = null;
     }
