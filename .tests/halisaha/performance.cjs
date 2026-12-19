@@ -612,3 +612,73 @@ test("Çözünürlük artışı karelerin çoğunu yavaşlattığında takılma 
   feed(168,18);
   assert.equal(q.level,1);
 });
+
+function measuredPitch(w = 844, h = 390, target = 1.1) {
+  const q = new PitchDensity();
+  q.startLow();
+  const width = (goal = false) => Math.round(w * q.fit(target,w,h,goal));
+  const feed = (n,ms) => { for (let i=0; i<n; i++) q.step(ms,true,true); };
+  const recover = () => {
+    // 5'e 5 kaydındaki 18,87. saniyeden önceki üç ölçüm.
+    width();
+    for (const group of [
+      [[48,16.7],[28,16.6],[4,16.8],[1,16.5],[1,33.2],[4,33.3]],
+      [[48,16.7],[26,16.6],[3,16.8],[1,16.5],[5,33.3],[1,33.4]],
+      [[46,16.7],[31,16.6],[6,16.8],[1,16.5],[2,33.3],[1,33.2],[1,33.4]]
+    ]) {
+      for (const [n,ms] of group) feed(n,ms);
+      assert.equal(q.frames,0);
+    }
+  };
+  return { q, width, feed, recover };
+}
+
+test("Ağır başlangıçtan sonra 608 ile 760 arasında çözünürlüğü sınar, yeterli hızda tam kademeye çıkar", () => {
+  const { width, feed, recover } = measuredPitch();
+  assert.equal(width(),608);
+  recover();
+  assert.equal(width(),675);
+  feed(84,18);
+  assert.equal(width(),760);
+  feed(84,18);
+  assert.equal(width(),928);
+});
+
+test("Ara denemede takılma önceki çözünürlüğe döner, en düşük kademeye atlamaz", () => {
+  const { q, width, feed, recover } = measuredPitch();
+  recover();
+  assert.equal(width(),675);
+  feed(4,50); feed(52,25);
+  assert.equal(width(),608);
+  feed(84,18);
+  assert.equal(width(),608);
+  assert.equal(q.waitForStable,true);
+});
+
+test("Temiz ölçümler ve ara basamağa yer kalmayan ekranlar gereksiz kademe beklemez", () => {
+  const stable = measuredPitch();
+  stable.width();
+  stable.feed(3*84,18);
+  assert.equal(stable.width(),760);
+  for (const [w,h,target,expected] of [[640,280,1.1,576],[844,390,0.79,667],[640,300,1,576]]) {
+    const view = measuredPitch(w,h,target);
+    view.recover();
+    assert.equal(view.width(),expected);
+    view.feed(84,18);
+    assert.equal(view.q.level,0);
+  }
+});
+
+test("Ara çözünürlükte gol ve kesinti süreleri canlı oyuna karışmaz, kalite kilidi denemeyi bitirir", () => {
+  const { q, width, recover } = measuredPitch();
+  recover();
+  assert.equal(width(),675);
+  q.step(2500,false,true);
+  for (let j=0; j<16; j++) q.goalSample(50,true);
+  assert.equal(width(true),519);
+  assert.equal(width(),675);
+  q.step(16,true,false);
+  assert.equal(width(),928);
+  q.startLow();
+  assert.equal(width(),608);
+});

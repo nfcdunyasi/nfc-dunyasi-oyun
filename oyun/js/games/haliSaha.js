@@ -3479,6 +3479,7 @@ class PitchDensity {
     this.goalFrames = this.goalDrops = 0;
     this.goalSlow = false;
     this.justRaised = this.waitForStable = this.wasBusy = false;
+    this.midStep = this.canStep = false;
     this.elapsed = this.frames = this.nearLimit = this.overBudget = this.drops = this.slow = this.fast = 0;
     this.opening = true;
     this.introLate = this.probes = this.late = this.probeTime = 0;
@@ -3550,11 +3551,12 @@ class PitchDensity {
     // Santra, kale önünden daha ucuz. Açılışta zorlanan cihazda artış
     // için üç iyi ölçüm bekle, tek iyi ölçümle tekrar yükseltme.
     this.level = 2;
+    this.midStep = false;
     this.justRaised = false;
     this.waitForStable = true;
   }
   step(ms, active, lowest) {
-    if (!lowest) { this.level = 0; this.waitForStable = false; }
+    if (!lowest) { this.level = 0; this.midStep = this.waitForStable = false; }
     if (!lowest || !active || ms <= 0 || ms > 500) {
       this.justRaised = false;
       this.elapsed = this.frames = this.nearLimit = this.overBudget = this.drops = this.slow = this.fast = 0;
@@ -3565,7 +3567,8 @@ class PitchDensity {
     if (ms > 25) this.nearLimit++;
     if (ms > 33.3 + 1e-6) this.overBudget++;
     if (ms > 42) this.drops++;
-    if (this.elapsed < 1500 || this.frames < 10) return;
+    // Ondalık aralıkların toplamı tam 1500 ms iken fazladan kare bekleme.
+    if (this.elapsed + 1e-6 < 1500 || this.frames < 10) return;
     const mean = this.elapsed / this.frames;
     // Ortalama iyi görünse de 60 Hz'de üç yenileme süren kareleri yakala.
     // 30 FPS sınırındaki 33,3 / 33,4 ms farkı kaliteyi düşürmesin.
@@ -3587,18 +3590,22 @@ class PitchDensity {
     // boyuta dön. Aynı iki boyut arasında gidip gelmeden üç iyi ölçüm bekle.
     // Yüksek çözünürlük denemesinde aralıkların çoğu ve ortalama
     // 25 ms'yi geçtiyse üç yenilemelik takılmaları beklemeden geri dön.
-    const saturated = this.level < 2 && mean > 25 && this.nearLimit * 2 > this.frames;
+    const saturated = (this.level < 2 || this.midStep) && mean > 25 && this.nearLimit * 2 > this.frames;
     const rollback = this.justRaised && (uneven || saturated);
     this.justRaised = false;
     const quickRise = !busy && mean <= 20 && this.drops === 0 && !this.waitForStable;
     this.fast = mean < 25 && headroom ? this.fast + 1 : 0;
     if (this.level < 3 && (rollback || mean > (this.level < 2 ? 42 : 50) || this.slow >= 2)) {
-      this.waitForStable = rollback;
-      this.level++;
-      this.slow = 0;
+      this.waitForStable = rollback || this.midStep;
+      if (!this.midStep) this.level++;
+      this.midStep = false;
+      this.slow = this.fast = 0;
     } else if (this.level > 0 && headroom && (quickRise || this.fast >= 3)) {
-      // Kısa hızlanmalarda tamponları sürekli yeniden kurma.
-      this.level--;
+      // Ağır açılış veya geri dönüşte %56 daha fazla piksele tek adımda
+      // geçme. Ara boyutta 2. kademenin doku ve model ayarları korunur.
+      // Temiz ölçümde ya da ekran sınırı ara boyutu zaten eliyorsa bekleme.
+      this.midStep = this.level === 2 && this.canStep && this.waitForStable && this.nearLimit > 0;
+      if (!this.midStep) this.level--;
       this.justRaised = true;
       this.waitForStable = false;
       this.fast = 0;
@@ -3621,10 +3628,14 @@ class PitchDensity {
     }
   }
   fit(dpr, w, h, goal = false) {
+    const floor = 240 / Math.min(w, h);
+    this.canStep = floor < 0.8 && dpr > 0.8;
+    if (!this.canStep) this.midStep = false;
     if (!this.level) return dpr;
+    // Gol kamerası ölçümü canlı oyundaki denemeden bağımsızdır.
     const level = goal && this.goalSlow && this.level === 2 ? 3 : this.level;
-    const cap = level === 1 ? 0.9 : level === 2 ? 0.72 : 0.61;
-    return Math.min(dpr, Math.max(cap, 240 / Math.min(w, h)));
+    const cap = level === 1 ? 0.9 : level === 2 ? (this.midStep && !goal ? 0.8 : 0.72) : 0.61;
+    return Math.min(dpr, Math.max(cap, floor));
   }
 }
 
