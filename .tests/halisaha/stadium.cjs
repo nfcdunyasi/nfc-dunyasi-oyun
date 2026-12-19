@@ -13,7 +13,7 @@ function part(a, b, text = src) {
 }
 
 // Gerçek tribün ve çit modellerini üret. Yalnız WebGL yükleme ve çizim çağrılarını taklit et.
-const { HS, MB, M, turfGrid, linesModel, boardsModel, envModel, standModel, fenceModel, lightMastModel, staticMesh, drawStatic, drawEnvironment, groundFillsView, crowdVerts, quadBlocks, quadMesh, visibleQuads, ContactShadows, goalNetModel, GOAL_NET_BOUNDS } =
+const { HS, MB, M, turfGrid, linesModel, boardsModel, envModel, standModel, fenceModel, lightMastModel, staticMesh, surfaceDrawExtension, drawStatic, drawEnvironment, groundFillsView, crowdVerts, quadBlocks, quadMesh, visibleQuads, ContactShadows, goalNetModel, GOAL_NET_BOUNDS } =
   Function("clamp", "upload", "drawMesh", "detailOn", [
     part("const M = {", "/* ============================ WebGL", engine),
     part("const hexRGB =", "\n", engine), part("const C = (h,", "\n", engine),
@@ -23,7 +23,7 @@ const { HS, MB, M, turfGrid, linesModel, boardsModel, envModel, standModel, fenc
     part("function crowdVerts(", "// sabit tohumlu rastgele"), part("const KY_R =", "\n"),
     part("const { HX, HZ, GW, GH, GD,", "// tribün seyircileri:"),
     "const ONE = [], ONE_M = [];",
-    "return { HS, MB, M, turfGrid, linesModel, boardsModel, envModel, standModel, fenceModel, lightMastModel, staticMesh, drawStatic, drawEnvironment, groundFillsView, crowdVerts, quadBlocks, quadMesh, visibleQuads, ContactShadows, goalNetModel, GOAL_NET_BOUNDS };"
+    "return { HS, MB, M, turfGrid, linesModel, boardsModel, envModel, standModel, fenceModel, lightMastModel, staticMesh, surfaceDrawExtension, drawStatic, drawEnvironment, groundFillsView, crowdVerts, quadBlocks, quadMesh, visibleQuads, ContactShadows, goalNetModel, GOAL_NET_BOUNDS };"
   ].join("\n"))((v, a, b) => Math.min(b, Math.max(a, v)),
     (_, d, kind) => ({ b: d, n: d.length / ({lit: 10, tex: 8, un: 7})[kind], kind }),
     (calls, r) => calls.push([r.o, r.n]),
@@ -682,4 +682,86 @@ test("Dikey ve yatay kamerada çizgi, pano ve tribün üçgenleri yalnız ortak 
       }
     }
   }
+});
+
+test("Çoklu çizim yalnız iki komut da destekleniyorsa açılır", () => {
+  const ext = { multiDrawArraysWEBGL() {}, multiDrawElementsWEBGL() {} };
+  const detect = value => surfaceDrawExtension({ getExtension(name) {
+    assert.equal(name, "WEBGL_multi_draw");
+    return value;
+  } });
+  assert.equal(detect(null), null);
+  assert.equal(detect({ multiDrawArraysWEBGL() {} }), null);
+  assert.equal(detect({ multiDrawElementsWEBGL() {} }), null);
+  assert.equal(detect(ext), ext);
+});
+
+test("Ayrık çizim aralıkları indeksli tribünde bayt, çizgi ve reklamda köşe cinsindendir", () => {
+  const vp = M.make();
+  vp[0] = vp[5] = vp[10] = vp[15] = 1;
+  const commands = [], pointers = [];
+  const gl = {
+    ARRAY_BUFFER:1, ELEMENT_ARRAY_BUFFER:2, UNSIGNED_SHORT:3, TRIANGLES:4,
+    createBuffer:()=>({}), bufferData(){},
+    bindBuffer(target,buffer) { if (target === this.ELEMENT_ARRAY_BUFFER) this.ib=buffer; },
+    enableVertexAttribArray(){}, uniformMatrix4fv(){}, uniform1f(){},
+    vertexAttribPointer(index,size,type,normalized,stride,offset) {
+      pointers.push([index,size,stride,offset]);
+    },
+    drawArrays(mode,start,n) { commands.push(["array", start, n]); },
+    drawElements(mode,n,type,offset) { commands.push(["element", offset, n]); }
+  };
+  const ext = {
+    multiDrawArraysWEBGL(mode,starts,a,counts,b,n) {
+      assert.equal(mode,gl.TRIANGLES);
+      assert.ok(starts instanceof Int32Array && counts instanceof Int32Array);
+      commands.push(["arrays", [...starts.subarray(a,a+n)], [...counts.subarray(b,b+n)]]);
+    },
+    multiDrawElementsWEBGL(mode,counts,a,type,starts,b,n) {
+      assert.ok(gl.ib);
+      assert.equal(mode,gl.TRIANGLES);
+      assert.equal(type,gl.UNSIGNED_SHORT);
+      commands.push(["elements", [...starts.subarray(b,b+n)], [...counts.subarray(a,a+n)]]);
+    }
+  };
+  const X = {gl,cur:{u:{}},surfaceDraw:ext};
+  const fill = (mb,split) => {
+    for (const x of [8,0,0,8,0,8,0]) {
+      for (const [u,v] of [[0,0],[0.5,0],[0,0.5]]) mb.d.push(x+u,v,0,0,0,1,1,1,1,1);
+      split();
+    }
+  };
+  for (const indexed of [false,true]) {
+    const mesh = staticMesh(X,fill,indexed), {starts,counts} = mesh;
+    const shift = indexed ? 2 : 1;
+    pointers.length = 0;
+    drawStatic(X,mesh,vp);
+    assert.deepEqual(commands.splice(0), [[indexed?"elements":"arrays",[3,12,18].map(x=>x*shift),[6,3,3]]]);
+    assert.deepEqual(pointers, [[0,3,40,0],[1,3,40,12],[2,4,40,24]]);
+    if (indexed) assert.equal(gl.ib,null);
+    // Sonraki karede her şey gizlenir, sonra üç aralık birleşir.
+    vp[12] = -24;
+    drawStatic(X,mesh,vp);
+    assert.equal(commands.length,0);
+    vp[12] = 0;
+    mesh.maxGap = 3;
+    drawStatic(X,mesh,vp);
+    assert.deepEqual(commands.splice(0), [[indexed?"element":"array",3*shift,18]]);
+    assert.equal(mesh.starts,starts);
+    assert.equal(mesh.counts,counts);
+    if (indexed) assert.equal(gl.ib,null);
+  }
+  const ads = new MB("tex");
+  for (const x of [0,8,0,8,0]) {
+    ads.tquad([x,0,0],[x+0.5,0,0],[x+0.5,0.5,0],[x,0.5,0],0,0,1,1,[x,0,-1]);
+  }
+  const mesh = quadMesh(X,ads,8,1);
+  pointers.length = 0;
+  drawStatic(X,mesh,vp);
+  assert.deepEqual(commands, [["arrays",[0,12,24],[6,6,6]]]);
+  assert.deepEqual(pointers, [[0,3,32,0],[1,3,32,12],[2,2,32,24]]);
+  // Uzantısız bağlam eski grupları baştan kurmadan da kullanabilir.
+  const calls=[];
+  drawStatic(calls,mesh,vp);
+  assert.deepEqual(calls,[[0,6],[12,6],[24,6]]);
 });

@@ -604,12 +604,14 @@ function buildIndexed(X, { mb, ix }) {
   return mesh;
 }
 
-function bindIndexed(X, mesh, model, glow) {
+function bindSurface(X, mesh, model, glow) {
   const gl = X.gl;
   gl.bindBuffer(gl.ARRAY_BUFFER, mesh.b);
+  // Konum ve normalden sonra dokulu panoda iki UV, diğerlerinde dört renk bileşeni.
+  const tex = mesh.kind === 'tex';
   for (let i = 0; i < 3; i++) {
     gl.enableVertexAttribArray(i);
-    gl.vertexAttribPointer(i, i === 2 ? 4 : 3, gl.FLOAT, false, 40, i * 12);
+    gl.vertexAttribPointer(i, i === 2 ? (tex ? 2 : 4) : 3, gl.FLOAT, false, tex ? 32 : 40, i * 12);
   }
   X.lastBuf = mesh.b;
   const u = X.cur.u;
@@ -617,12 +619,12 @@ function bindIndexed(X, mesh, model, glow) {
   if (u.uAlpha) gl.uniform1f(u.uAlpha, 1);
   if (u.uTint) gl.uniform3fv(u.uTint, ONE3);
   if (u.uGlow) gl.uniform1f(u.uGlow, glow);
-  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ib);
+  if (mesh.ib) gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ib);
 }
 
 function drawIndexed(X, mesh, model = ONE_M) {
   const gl = X.gl;
-  bindIndexed(X, mesh, model, 1);
+  bindSurface(X, mesh, model, 1);
   gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
 }
@@ -879,7 +881,18 @@ function staticMesh(X, fill, indexed = false, gapTriangles = 0) {
   split();
   const packed = indexed && indexStatic(mb);
   const mesh = packed ? buildIndexed(X, packed) : mb.build(X);
+  return staticRanges(X, mesh, parts, gapTriangles);
+}
+
+function staticRanges(X, mesh, parts, gapTriangles) {
   mesh.parts = parts;
+  // İki ayrı çizim arasında en az bir görünmeyen parça vardır.
+  // En çok gereken aralıkları saha kurulurken bir kez ayır.
+  if (X?.surfaceDraw && parts.length > 2) {
+    const size = Math.ceil(parts.length / 2);
+    mesh.starts = new Int32Array(size);
+    mesh.counts = new Int32Array(size);
+  }
   mesh.maxGap = gapTriangles * 3;
   mesh.range = { b: mesh.b, kind: mesh.kind, o: 0, n: 0 };
   return mesh;
@@ -923,10 +936,7 @@ function quadBlocks(data, stride, crowd = false, group = 16) {
 
 function quadMesh(X, mb, stride, group, gapTriangles = 0) {
   const mesh = mb.build(X);
-  mesh.parts = quadBlocks(mb.d, stride, false, group);
-  mesh.maxGap = gapTriangles * 3;
-  mesh.range = { b: mesh.b, kind: mesh.kind, o: 0, n: 0 };
-  return mesh;
+  return staticRanges(X, mesh, quadBlocks(mb.d, stride, false, group), gapTriangles);
 }
 
 // Saydam ağda karışım sırası, seyircilerde düşük kalite öneki değişmesin.
@@ -972,20 +982,30 @@ class ContactShadows {
   }
 }
 
+function surfaceDrawExtension(gl) {
+  const ext = gl.getExtension?.('WEBGL_multi_draw');
+  return ext?.multiDrawArraysWEBGL && ext.multiDrawElementsWEBGL ? ext : null;
+}
+
 function drawStatic(X, mesh, vp, glow = 1) {
   // Küçük boşluklarda ek çağrı açma. Sınır, indeksli ve düz tamponlarda
   // ilk köşeden itibaren sayılır. Saydam yüzler bu yolu kullanmaz.
-  const { parts, range, maxGap = 0 } = mesh;
-  let gl = null;
+  const { parts, range, maxGap = 0, starts, counts } = mesh;
+  const ext = starts && X.surfaceDraw;
+  let gl = null, n = 0;
   range.n = 0;
   for (let i = 0; i <= parts.length; i++) {
     const part = parts[i];
     if (part && !boxInFrame(part, vp)) continue;
     if (range.n && (!part || part.first > range.o + range.n + maxGap)) {
-      if (mesh.ib) {
-        // Aynı tribünün ayrı görünür bölümleri için tamponu bir kez bağla.
-        if (!gl) { bindIndexed(X, mesh, ONE_M, glow); gl = X.gl; }
-        gl.drawElements(gl.TRIANGLES, range.n, gl.UNSIGNED_SHORT, range.o * Uint16Array.BYTES_PER_ELEMENT);
+      if (mesh.ib || ext) {
+        if (!gl) { bindSurface(X, mesh, ONE_M, glow); gl = X.gl; }
+        // İndeksli başlangıç bayt, düz başlangıç köşe cinsindendir.
+        const offset = mesh.ib ? range.o * Uint16Array.BYTES_PER_ELEMENT : range.o;
+        if (ext) {
+          starts[n] = offset;
+          counts[n++] = range.n;
+        } else gl.drawElements(gl.TRIANGLES, range.n, gl.UNSIGNED_SHORT, offset);
       } else drawMesh(X, range, ONE_M, ONE, 1, glow);
       range.n = 0;
     }
@@ -994,7 +1014,14 @@ function drawStatic(X, mesh, vp, glow = 1) {
       range.n = part.end - range.o;
     }
   }
-  if (gl) gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
+  if (n === 1) {
+    if (mesh.ib) gl.drawElements(gl.TRIANGLES, counts[0], gl.UNSIGNED_SHORT, starts[0]);
+    else gl.drawArrays(gl.TRIANGLES, starts[0], counts[0]);
+  } else if (n > 1) {
+    if (mesh.ib) ext.multiDrawElementsWEBGL(gl.TRIANGLES, counts, 0, gl.UNSIGNED_SHORT, starts, 0, n);
+    else ext.multiDrawArraysWEBGL(gl.TRIANGLES, starts, 0, counts, 0, n);
+  }
+  if (gl && mesh.ib) gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
 }
 
 function drawPitchLines(X, mesh, vp) {
@@ -6418,6 +6445,7 @@ Object.assign(Game.prototype, {
   },
   initGL() {
     const X = this.X;
+    X.surfaceDraw = surfaceDrawExtension(X.gl);
     const mk = (fn, kind = 'lit') => { const mb = new MB(kind); fn(mb); return mb.build(X); };
     this.mk = mk;
     this.athR = new AthR(X);
