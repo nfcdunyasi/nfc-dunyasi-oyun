@@ -272,3 +272,95 @@ test("Gol sırasındaki geçici çözünürlük maçın kalite sayacına karış
     assert.ok(390*q.fit(1.1,844,390,true)>=240);
   }
 });
+
+test("Uzun kare oranı iki pencerede %5'e ulaşırsa bir kademe düşer, 33,4 ms takılma sayılmaz", () => {
+  for (const late of [0,2,3]) {
+    const q = new PitchDensity();
+    q.level=2;
+    for (let i=0; i<2; i++) {
+      // 60 aralık tam 1500 ms. Son aralıkta pencere kapanır.
+      for (let j=0; j<60; j++) q.step(j<late ? 50 : j<2*late ? 16 : j<3*late ? 9 : 25,true,true);
+      assert.equal(q.level, i && late===3 ? 3 : 2);
+    }
+    for (let j=0; j<150; j++) q.step(33.4,true,true);
+    assert.equal(q.level,late===3 ? 3 : 2);
+  }
+});
+
+test("Saha keskinliği yalnız çizim boyu gerçekten kısıtlıysa kalite artışını bekletir", () => {
+  const body = src.slice(src.indexOf("  fitCanvas(w, h) {"),src.indexOf("  skyOf() {"));
+  for (const dpr of [1,1.5,2]) {
+    const methods = Function("window","return ({"+body+"})")({devicePixelRatio:dpr});
+    const g = {...methods,el:{cv:{}},vw:844,vh:390,scale:0.55,view:{phase:"play",sub:"live"},
+      pitchDensity:new PitchDensity(),q:{lv:6}};
+    for (const level of [3,2,1,0]) {
+      g.pitchDensity.level = level;
+      const [w,h,aspect] = g.resize();
+      assert.equal(g.pitchDensity.limited, w<Math.round(844*dpr*.55));
+      assert.equal(aspect,844/390);
+      assert.deepEqual([g.el.cv.width,g.el.cv.height],[w,h]);
+    }
+    g.pitchDensity.level = 3;
+    g.view.phase = "ready";
+    g.resize();
+    assert.equal(g.pitchDensity.limited,false);
+    g.q.lv=3;
+    g.scale=.76;
+    g.view.phase = "play";
+    assert.equal(g.resize()[0],Math.round(844*dpr*.76));
+    assert.equal(g.pitchDensity.limited,false);
+  }
+});
+
+test("Gölgeli orta kademede yüksek piksel yoğunluğu için tek örnek, üst kalitede ve son işlemde normal çizim", () => {
+  const body = src.slice(src.indexOf("  beginSurface(w, h) {"),src.indexOf("  initGL() {"));
+  class Surface {
+    begin(w,h) { this.fb = [w,h]; return true; }
+    release() { this.fb = null; }
+  }
+  const methods = Function("MatchSurface","return ({"+body+"})")(Surface);
+  const gl = {getContextAttributes:()=>({antialias:true}),bindFramebuffer:()=>{}};
+  const X = {gl,postOff:true,shdOff:false};
+  const g = {...methods,X,vw:844,view:{phase:"play"},q:{lv:3},pitchDensity:new PitchDensity()};
+  for (const lv of [3,4,5]) {
+    g.q.lv=lv;
+    X.shdOff=lv!==3;
+    assert.equal(g.beginSurface(641,296),false);
+    assert.equal(g.beginSurface(1283,593),true);
+    assert.deepEqual(X.surface.fb,[1283,593]);
+    assert.equal(g.beginSurface(2048,1024),false);
+    assert.equal(X.surface.fb,null);
+  }
+  g.q.lv=3;
+  X.postOff=false;
+  assert.equal(g.beginSurface(1283,593),false);
+  X.postOff=true;
+  g.view.phase="final";
+  assert.equal(g.beginSurface(1283,593),false);
+  g.view.phase="play";
+  g.q.lv=2;
+  assert.equal(g.beginSurface(1283,593),false);
+  gl.getContextAttributes=()=>({antialias:false});
+  g.q.lv=4;
+  g.X={gl,postOff:true,shdOff:true};
+  assert.equal(g.beginSurface(1283,593),false);
+  assert.equal(g.X.surface,null);
+});
+
+test("Dönüşte geçici kare tampon küçüktür, değişmeyen kenar sıfırlanmaz", () => {
+  const body = src.slice(src.indexOf("  fitCanvas(w, h) {"),src.indexOf("  resize() {"));
+  const methods = Function("return ({"+body+"})")();
+  const steps=[];
+  const cv=new Proxy({width:593,height:1283},{set(o,k,v) {
+    o[k]=v;
+    steps.push([o.width,o.height]);
+    return true;
+  }});
+  const g={...methods,el:{cv}};
+  g.fitCanvas(1283,593);
+  g.fitCanvas(593,1283);
+  g.fitCanvas(593,1283);
+  g.fitCanvas(593,1083);
+  g.fitCanvas(590,1083);
+  assert.deepEqual(steps,[[593,593],[1283,593],[593,593],[593,1283],[593,1083],[590,1083]]);
+});

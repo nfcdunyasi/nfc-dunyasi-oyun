@@ -3370,7 +3370,7 @@ class PitchDensity {
     const mean = this.elapsed / this.frames;
     // Ortalama iyi görünse de 60 Hz'de üç yenileme süren kareleri yakala.
     // 30 FPS sınırındaki 33,3 / 33,4 ms farkı kaliteyi düşürmesin.
-    const uneven = this.drops >= 3 && this.drops * 12 >= this.frames;
+    const uneven = this.drops >= 3 && this.drops * 20 >= this.frames;
     this.slow = mean > 37.5 || uneven ? this.slow + 1 : 0;
     this.fast = mean < 25 && !uneven ? this.fast + 1 : 0;
     if (this.level < 3 && (mean > (this.level < 2 ? 42 : 50) || this.slow >= 2)) {
@@ -5600,21 +5600,44 @@ void main(){
 
 // Halı saha zemini: motorun ışıklı gölgelendiricisinin sahaya özel kopyası. Çok ölçekli lif dokusu ve renk dalgası,
 // bakış yönüne göre değişen tarama şeritleri, dört projektörün sentetik liflerdeki parlaması (ıslakken keskinleşir), gölge, sis.
-const TURF_VS = `attribute vec3 aP;attribute vec3 aN;attribute vec4 aC;
-uniform mat4 uVP;uniform mat4 uM;uniform vec3 uCam;uniform mat4 uLVP;
-varying vec4 vC;varying vec3 vR;varying vec4 vS;varying vec3 vW;
-void main(){vec4 w=uM*vec4(aP,1.0);vC=aC;vR=w.xyz-uCam;vS=uLVP*w;vW=w.xyz;gl_Position=uVP*w;}`;
-// Gölgesiz modda pahalı yansımaları saha ağının köşelerinde hesapla.
-// Liflere bağlı parlaklık, biçim izleri ve kar deseni piksel başına kalır.
-const TURF_LIGHT = `float lob(vec3 L,vec3 p,vec3 v,float e){
+// Orta kademede geniş projektör parlamaları köşelerden enterpole edilir.
+// Dört gölge örneği, ıslak çim ve güneş yansıması piksel başına kalır.
+const TURF_LAMPS = `float lob(vec3 L,vec3 p,vec3 v,float e){
   vec3 h=normalize(normalize(L-p)+v);
   return pow(max(h.y,0.0),e);
 }
+float lampSum(vec3 p,vec3 v,float wt){
+  float ex=22.0+70.0*wt;
+  return lob(vec3(23.6,15.3,15.9),p,v,ex)+lob(vec3(-23.6,15.3,15.9),p,v,ex)
+          +lob(vec3(23.6,15.3,-15.9),p,v,ex)+lob(vec3(-23.6,15.3,-15.9),p,v,ex);
+}`;
+const TURF_VS = `attribute vec3 aP;attribute vec3 aN;attribute vec4 aC;
+uniform mat4 uVP;uniform mat4 uM;uniform vec3 uCam;uniform mat4 uLVP;
+varying vec4 vC;varying vec3 vR;varying vec4 vS;varying vec3 vW;
+#ifdef TURF_MID
+uniform float uWet;
+varying float vLamps;
+${TURF_LAMPS}
+#endif
+void main(){vec4 w=uM*vec4(aP,1.0);vC=aC;vR=w.xyz-uCam;vS=uLVP*w;vW=w.xyz;gl_Position=uVP*w;
+#ifdef TURF_MID
+vLamps=lampSum(vW,-normalize(vR),uWet*step(vC.a,0.25));
+#endif
+}`;
+// Gölgesiz modda pahalı yansımaları saha ağının köşelerinde hesapla.
+// Liflere bağlı parlaklık, biçim izleri ve kar deseni piksel başına kalır.
+const TURF_LIGHT = `#ifdef TURF_MID
+varying float vLamps;
+#else
+${TURF_LAMPS}
+#endif
 // RGB: güneş ve gökyüzü yansıması. A: dört projektörün toplamı.
 vec4 turfLight(vec3 p,vec3 v,float alpha,float wt,float sh){
-  float ex=22.0+70.0*wt;
-  float fl=lob(vec3(23.6,15.3,15.9),p,v,ex)+lob(vec3(-23.6,15.3,15.9),p,v,ex)
-          +lob(vec3(23.6,15.3,-15.9),p,v,ex)+lob(vec3(-23.6,15.3,-15.9),p,v,ex);
+#ifdef TURF_MID
+  float fl=vLamps;
+#else
+  float fl=lampSum(p,v,wt);
+#endif
   float sp=max(-alpha,wt*0.92);
   vec3 spec=vec3(0.0);
   if(sp>0.0){
@@ -5825,10 +5848,13 @@ const ONE = new Float32Array([1, 1, 1]);
 Object.assign(Game.prototype, {
   beginSurface(w, h) {
     const X = this.X;
-    // Çözünürlük ilk kez yükseldiğinde aynı karede çoklu örneklemeyi de
-    // açma. Normal yoğunluğa dönünce ara tamponu serbest bırak.
-    const keep = this.pitchDensity.level === 1 && X.surface?.fb;
-    if (this.q?.lv !== 6 || (this.pitchDensity.level < 2 && !keep) || !X.shdOff || !X.postOff) {
+    // Yüksek piksel yoğunluğunda orta kademelerin de çoklu örnekleme
+    // maliyetini azalt. Gölge haritasının kendi derinlik tamponu ayrı.
+    const lv = this.q?.lv;
+    const heavy = lv >= 3 && lv <= 5 && this.view?.phase === 'play' &&
+      w >= 1.2 * this.vw && w * h <= 1250000;
+    const low = lv === 6 && X.shdOff && (this.pitchDensity.level >= 2 || X.surface?.fb);
+    if ((!low && !heavy) || !X.postOff) {
       if (X.surface?.fb) X.surface.release();
       return false;
     }
@@ -5858,8 +5884,11 @@ Object.assign(Game.prototype, {
     this.arenaProg = null;
     try { this.arenaProg = X.mkProg(ARENA_VS, ARENA_FS, ['aP', 'aN', 'aC']); }
     catch (err) { console.warn('[hs] standart tribün ışığına dönüldü', err && err.message); }
-    this.fastTurf = null;
+    this.fastTurf = this.midTurf = null;
     if (this.turfProg) {
+      const mid = '#define TURF_MID\n';
+      try { this.midTurf = X.mkProg(mid + TURF_VS, mid + TURF_FS, ['aP', 'aN', 'aC']); }
+      catch (err) { console.warn('[hs] standart gölgeli zemine dönüldü', err && err.message); }
       try { this.fastTurf = X.mkProg(TURF_FAST_VS, '#define TURF_FAST\n' + TURF_FS, ['aP', 'aN', 'aC']); }
       catch (err) { console.warn('[hs] hızlı zemin kullanılamıyor', err && err.message); }
     }
@@ -5875,7 +5904,7 @@ Object.assign(Game.prototype, {
       grass: this.turfProg ? repTex(X, grassCanvas()) : null,
     };
     this.adsImg = null;
-    this.grassWide = false;
+    this.grassFilter = null;
     this.grassMax = X.aniso ? Math.min(8, X.gl.getParameter(X.aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 1) : 1;
     this.makeAds();
     this.W = null;
@@ -6646,15 +6675,29 @@ Object.assign(Game.prototype, {
     if (cw <= 0.1) return null;
     return [((cx / cw) * 0.5 + 0.5) * (this.vw || 1), (1 - ((cy / cw) * 0.5 + 0.5)) * (this.vh || 1)];
   },
+  // İki atama da tamponu yenileyebilir. Dönüşte önce küçülen kenarı
+  // değiştir. Örneğin dikeyden yataya geçerken geçici dev kare oluşmasın.
+  fitCanvas(w, h) {
+    const cv = this.el.cv;
+    if (cv.width === w && cv.height === h) return;
+    const heightFirst = cv.width * h < w * cv.height;
+    if (heightFirst && cv.height !== h) cv.height = h;
+    if (cv.width !== w) cv.width = w;
+    if (!heightFirst && cv.height !== h) cv.height = h;
+  },
   resize() {
-    const cv = this.el.cv, w = this.vw || 1, h = this.vh || 1;
+    const w = this.vw || 1, h = this.vh || 1;
     const density = Math.min(window.devicePixelRatio || 1, 2);
     const target = this.eco ? Math.min(1.2, density * Math.min(this.scale, 0.8)) : density * this.scale;
     const dpr = this.view?.phase !== 'play'
       ? Math.min(target, 0.9, Math.sqrt(300000 / (w * h)))
       : this.q?.lv === 6 ? this.pitchDensity.fit(target, w, h, this.view.sub === 'goal') : target;
     const W = Math.max(2, Math.round(w * dpr)), H = Math.max(2, Math.round(h * dpr));
-    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+    // Eski çözünürlüğe dönmeden üst kaliteye atlama. DPR düşükse
+    // kademe değişmiş olsa da gerçek tampon boyu zaten hedefte olabilir.
+    this.pitchDensity.limited = this.view?.phase === 'play' && this.q?.lv === 6 &&
+      (W < Math.round(w * target) || H < Math.round(h * target));
+    this.fitCanvas(W, H);
     return [W, H, w / h];
   },
   skyOf() {
@@ -6747,15 +6790,17 @@ Object.assign(Game.prototype, {
     const rain = this.rainy(), snow = this.snowy();
     const F = { VP: mt.VP, V: mt.V, fov: this.fov, asp, shift: 0, cx: c.ex, cy: c.ey, cz: c.ez, sun, fog: hexRGB(tod.fog), top: hexRGB(tod.top), hor: hexRGB(tod.hor), sunVis: moon, lx: 0, ly: -50, lz: 0, lampC: tod.lampC, wet: rain ? 0.62 : snow ? 0.16 : 0 };
     this.Fr = F;
-    // gerçek gölgeler (projektör ışığı)
+    // Boyut değiştiğinde tamponun uygunluğunu gölge komutlarından önce sına.
+    // Aksi halde WebGL, ilk gölge çiziminin bitmesini burada bekleyebilir.
+    const surface = this.beginSurface(Wp, Hp);
     if (shadowBegin(X, sun, c.tx, 0, c.tz, 25, 25 * 2.2 + 10, 0.55)) this.casters((mesh, mm) => shadowCast(X, mesh, mm), replay);
     shadowEnd(X, Wp, Hp);
-    const surface = this.beginSurface(Wp, Hp);
+    if (surface && !X.shdOff) gl.bindFramebuffer(gl.FRAMEBUFFER, X.surface.fb);
     gl.viewport(0, 0, Wp, Hp);
     gl.clearColor(F.fog[0], F.fog[1], F.fog[2], 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
-    if (!this.athR.fieldView || !groundFillsView(mt.V, mt.P, c.ex + jx, c.ey + jy, c.ez)) {
+    if (!(this.q?.lv >= 3) || !groundFillsView(mt.V, mt.P, c.ex + jx, c.ey + jy, c.ez)) {
       drawSky(X, F, tod);
     }
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
@@ -6763,7 +6808,8 @@ Object.assign(Game.prototype, {
     const fogA = rain ? 48 : snow ? 38 : 70, fogB = rain ? 160 : snow ? 150 : 210;
     if (X.lit.u.uFogR) gl.uniform2f(X.lit.u.uFogR, fogA, fogB);
     // halı saha zemini (kendi gölgelendiricisi: lif dokusu, tarama şeritleri, projektör parlaması) + çizgiler
-    const turf = X.shdOff && this.fastTurf ? this.fastTurf : this.turfProg;
+    const mid = !X.shdOff && this.q?.lv === 3 && this.midTurf;
+    const turf = X.shdOff && this.fastTurf ? this.fastTurf : mid || this.turfProg;
     if (turf) {
       useProg(X, turf, F, tod);
       const tu = turf.u;
@@ -6776,9 +6822,10 @@ Object.assign(Game.prototype, {
         if (tu.uWide) gl.uniform1f(tu.uWide, wide ? 1 : 0);
         gl.activeTexture(gl.TEXTURE3);
         gl.bindTexture(gl.TEXTURE_2D, this.tex.grass);
-        if (X.aniso && this.grassWide !== wide) {
-          gl.texParameterf(gl.TEXTURE_2D, X.aniso.TEXTURE_MAX_ANISOTROPY_EXT, wide ? 1 : this.grassMax);
-          this.grassWide = wide;
+        const filter = wide ? 1 : mid ? Math.min(2, this.grassMax) : this.grassMax;
+        if (X.aniso && this.grassFilter !== filter) {
+          gl.texParameterf(gl.TEXTURE_2D, X.aniso.TEXTURE_MAX_ANISOTROPY_EXT, filter);
+          this.grassFilter = filter;
         }
         gl.uniform1i(tu.uGrass, 3);
         gl.activeTexture(gl.TEXTURE0);
@@ -7091,9 +7138,8 @@ Object.assign(Game.prototype, {
   draw2d(replay) {
     const g = this.g2;
     if (!g) return;
-    const cv = this.el.cv, w = this.vw || 1, h = this.vh || 1, dpr = Math.min(window.devicePixelRatio || 1, 2);
-    if (cv.width !== Math.round(w * dpr)) cv.width = Math.round(w * dpr);
-    if (cv.height !== Math.round(h * dpr)) cv.height = Math.round(h * dpr);
+    const w = this.vw || 1, h = this.vh || 1, dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.fitCanvas(Math.round(w * dpr), Math.round(h * dpr));
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.fillStyle = '#0d1a2a'; g.fillRect(0, 0, w, h);
     // Yatayda iki başparmağın arasında, dikeyde kontrol sırasının üstünde.
@@ -7567,6 +7613,7 @@ Object.assign(Game.prototype, {
       // çizimler ise kalite ayarından tümüyle kaçmasın.
       this.slowFrames = !document.hidden && raw > 0.25 && raw < 1.5 ? (this.slowFrames || 0) + 1 : 0;
       if (!this.q || this.view?.phase === 'play' || window.__qKilit != null) {
+        if (this.pitchDensity?.limited && this.q?.lv === 6) this.fastFor = 0;
         autoRes(this, this.slowFrames >= 3 ? 0.24 : raw);
       }
     } catch (e) {

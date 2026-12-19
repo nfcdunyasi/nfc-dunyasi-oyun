@@ -544,3 +544,15 @@ test("Ortak şut kılavuzu yön değişiminde kıvrımı yeniler ve tekrara kar�
   g.seg.own = 1;
   assert.equal(g.shotGuide(),null);
 });
+
+test("Düşük çözünürlükte geçen akıcı süre üst kaliteye geçiş için birikmez", () => {
+  const g = runPitch(30);
+  for (const [lv, limited, expected] of [[6,true,0],[6,false,2.4],[5,true,2.4]]) {
+    g.q = {lv};
+    g.pitchDensity = {limited};
+    g.fastFor = 2.4;
+    g.frame(g.lastT+16);
+    assert.equal(g.fastFor,expected);
+    assert.ok(!g.errLogged);
+  }
+});
