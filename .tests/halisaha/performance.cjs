@@ -644,6 +644,66 @@ test("Ağır başlangıçtan sonra 608 ile 760 arasında çözünürlüğü sın
   assert.equal(width(),928);
 });
 
+test("675 pikselde ilk ölçüm takılıp hedefi kaçırırsa 760 için üç iyi ölçüm bekler", () => {
+  // Yağmurlu maçın 429–670. ve aynı pozisyonları oynatmanın 266–419. aralıkları.
+  for (const windows of [
+    [
+      [[39,16.7],[22,16.6],[7,33.3],[4,33.4],[2,16.8],[1,50],[1,33.2]],
+      [[46,16.7],[24,16.6],[8,33.3],[1,16.8],[2,33.4]],
+      [[35,16.6],[35,16.7],[8,16.8],[2,33.4],[5,33.3]]
+    ],
+    [
+      [[27,16.7],[19,16.6],[13,33.3],[6,16.8],[3,33.4],[1,16.5],[1,33.2],[1,50.1]],
+      [[46,16.7],[26,16.6],[8,33.3],[3,16.8]]
+    ]
+  ]) {
+    const {q,width,feed,recover} = measuredPitch();
+    recover();
+    for (const window of windows) {
+      for (const [n,ms] of window) feed(n,ms);
+      assert.equal(q.frames,0);
+      assert.equal(width(),675);
+    }
+    if (windows.length===2) {
+      feed(84,18);
+      assert.equal(width(),675);
+    }
+    feed(84,18);
+    assert.equal(width(),760);
+    feed(84,18);
+    assert.equal(width(),928);
+  }
+});
+
+test("Ara boyutta toparlanırken tek bir yeni takılma temiz seriyi baştan başlatır", () => {
+  const {width,feed,recover} = measuredPitch();
+  recover();
+  feed(1,50); feed(4,33.4); feed(74,18);
+  feed(84,18);
+  feed(1,50); feed(81,18);
+  feed(168,18);
+  assert.equal(width(),675);
+  feed(84,18);
+  assert.equal(width(),760);
+});
+
+test("Ara boyutta moladan önceki uyarı, tek takılma veya yuvarlama artışı geciktirmez", () => {
+  for (const mode of ["mola","uzun ara","takılma","yuvarlama"]) {
+    const {q,width,feed,recover} = measuredPitch();
+    recover();
+    if (mode==="takılma") { feed(1,50); feed(81,18); }
+    else if (mode==="yuvarlama") { feed(5,33.4); feed(75,18); }
+    else {
+      feed(1,50); feed(4,33.4); feed(74,18);
+      q.step(mode==="mola" ? 18 : 501,mode!=="mola",true);
+    }
+    assert.equal(q.frames,0);
+    assert.equal(width(),675);
+    feed(84,18);
+    assert.equal(width(),760,mode);
+  }
+});
+
 test("Ara denemede takılma önceki çözünürlüğe döner, en düşük kademeye atlamaz", () => {
   const { q, width, feed, recover } = measuredPitch();
   recover();
@@ -861,6 +921,32 @@ test("Kale önünde ikinci ölçüm ağırlaşınca üçüncüyü beklemeden son
   assert.equal(width(),608);
   feed(84,18);
   assert.equal(width(),760);
+});
+
+test("Doğrudan 760 piksele geçince iki ölçüm süren yük ve takılmada akıcı boyuta döner", () => {
+  for (const mode of ["yük","mola","yuvarlama","toparlandı"]) {
+    const {q,width,feed} = measuredPitch();
+    width();
+    feed(3*84,18);
+    assert.equal(width(),760);
+    // 5'e 5 maçta 500–564. ve 565–625. kare aralıkları.
+    feed(22,16.7); feed(15,16.6); feed(14,33.3); feed(10,33.4); feed(2,16.8); feed(2,33.2);
+    assert.equal(q.frames,0);
+    assert.equal(width(),760);
+    if (mode==="mola") q.step(50,false,true);
+    if (mode==="toparlandı") feed(64,23.5);
+    feed(22,16.7); feed(9,16.6); feed(22,33.3); feed(1,16.8); feed(5,33.4);
+    if (mode==="yuvarlama") feed(2,33.4);
+    else feed(2,50);
+    assert.equal(q.frames,0);
+    assert.equal(width(),mode==="yük" ? 608 : 760,mode);
+    if (mode==="yük") {
+      feed(168,18);
+      assert.equal(width(),608);
+      feed(84,18);
+      assert.equal(width(),760);
+    }
+  }
 });
 
 test("Ara boyut iki bitişik ölçümde gerçek yük artışı olmadan erken düşmez", () => {
