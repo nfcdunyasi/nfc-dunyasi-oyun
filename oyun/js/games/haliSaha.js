@@ -5683,7 +5683,7 @@ class Game {
     // Ad ve dayanıklılık son değerleriyle birlikte aynı etikette kalmalı.
     // Antrenman geçişinde yalnız sahadan ayrılanların etiketini kaldır.
     old.forEach((e) => {
-      if (used.has(e)) { e.lblDy = null; e.ballLift = 0; return; }
+      if (used.has(e)) { e.lblDy = null; e.ballLift = 0; e.duelLabel = false; return; }
       e.lbl?.remove();
       this.freeEnt(e);
     });
@@ -9083,6 +9083,42 @@ Object.assign(Game.prototype, {
       q.y -= o.ballLift;
     }
   },
+  clearPlayerLabels(L, mine, ball) {
+    if (!mine || L.length < 2) return;
+    // SEN ile ayak arasındaki mesafe kameraya göre değişir. İzdüşümü
+    // yalnız bir kez al, genişlik için etiketin kayıtlı ölçüsünü kullan.
+    const foot = this.project(mine.o.rx, 0, mine.o.rz);
+    for (const q of L) {
+      if (q === mine) continue;
+      const o = q.o, half = (o.lblW || 110) * q.sc / 2;
+      const dx = Math.abs(q.x - mine.x), dy = q.y - mine.y;
+      // Sınırda ileri geri geçen bir ad hemen gövdeye dönmesin.
+      const margin = o.duelLabel ? 6 : 0;
+      const covers = foot && dy >= 0 && q.y + (o.lblDy || 0) <= foot[1] + 24 + margin &&
+        q.x + half >= Math.min(mine.x, foot[0]) - 12 - margin &&
+        q.x - half <= Math.max(mine.x, foot[0]) + 12 + margin;
+      o.duelLabel = !!covers;
+      if (!covers && !(dx <= 75 && Math.abs(dy) <= 25)) continue;
+      let y = mine.y - 25;
+      if (ball && Math.abs(q.x - ball[0]) < half + ball[2] && y - 24 < ball[1] + ball[2]) {
+        y = Math.min(y, ball[1] - ball[2] - 4);
+      }
+      if (y >= 24) q.y = y;
+      else {
+        // Üst kenarda ikinci satır sığmıyorsa boş tarafta göster.
+        const gap = half + (mine.o.lblW || 40) * mine.sc / 2 + 4;
+        q.y = Math.max(24, q.y);
+        const free = x => x >= half + 2 && x <= this.vw - half - 2 &&
+          (!ball || Math.abs(x - ball[0]) > half + ball[2] ||
+            q.y + 4 < ball[1] - ball[2] || q.y - 24 > ball[1] + ball[2]);
+        const side = mine.x < this.vw / 2 ? gap : -gap;
+        if (free(mine.x + side)) q.x = mine.x + side;
+        else if (free(mine.x - side)) q.x = mine.x - side;
+        else q.op = 0;
+      }
+      o.lblDy = mine.o.lblDy = 0;
+    }
+  },
   labels() {
     const ball = this.ballFocus();
     const v = this.view, edge = this.el.edge;
@@ -9102,10 +9138,11 @@ Object.assign(Game.prototype, {
     if (!v || v.phase !== 'play' || !this.X || this.rpOn || (this.cam.pk || 0) > 0.3) { if (this.lblOn) { this.el.lbls.style.display = 'none'; this.lblOn = false; } return; }
     if (!this.lblOn) { this.el.lbls.style.display = ''; this.lblOn = true; }
     const L = [], own = this.actSeg ? this.actSeg.own : -1;
+    let mine;
     this.ents.forEach((e, i) => {
       if (e.rx === undefined) return;
       const show = e === this.mark || !e.bot || i === own || i === this.meI || ((e.st & 64) && e.team === this.myTeam);
-      if (!show) { if (e.lbl) e.lbl.style.display = 'none'; return; }
+      if (!show) { if (e.lbl) e.lbl.style.display = 'none'; e.duelLabel = false; return; }
       if (!e.lbl) { e.lbl = document.createElement('div'); this.el.lbls.appendChild(e.lbl); }
       const call = (e.st & 64) && e.team === this.myTeam;
       const meL = i === this.meI, st = meL ? this.me.stam : 1;
@@ -9121,19 +9158,10 @@ Object.assign(Game.prototype, {
       if (!p) { e.lbl.style.display = 'none'; return; }
       const d = Math.hypot(e.rx - this.cam.ex, e.rz - this.cam.ez);
       L.push({ o: e, x: p[0], y: p[1], op: i === this.meI || call ? 1 : 0.85, sc: clamp(22 / d, 0.75, 1.05) });
+      if (meL) mine = L[L.length - 1];
     });
-    // İkili mücadelede etiketlerin kayarak birbirinin üstünden geçmesini engelle.
-    const self = this.ents[this.meI]?.lbl;
-    const mine = self && L.find(q => q.o.lbl === self);
-    if (mine) {
-      for (const q of L) {
-        if (q === mine || Math.abs(q.x - mine.x) > 75 || Math.abs(q.y - mine.y) > 25) continue;
-        q.y = mine.y - 25;
-        q.o.lblDy = 0;
-        mine.o.lblDy = 0;
-      }
-    }
     this.clearBallLabels(L, ball);
+    this.clearPlayerLabels(L, mine, ball);
     placeLabels(L, 1);
   },
 

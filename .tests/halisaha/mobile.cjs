@@ -1057,6 +1057,65 @@ test("SEN, dayanıklılık ve rakip etiketi topa yer açar, sonra yumuşak döne
   assert.equal(high[0].y, 170);
 });
 
+// 844 × 390 ekran, 140. kare. Başlar arasındaki fark 49 px olduğu
+// için eski 25 px kuralı rakibin adını seçili oyuncunun gövdesinde bıraktı.
+function duelLabels() {
+  const g = field();
+  const [me, rival] = g.ents;
+  me.lblW = 35;
+  rival.lblW = 74;
+  g.vw = 844;
+  g.project = () => [452, 198];
+  const place = (x, y, ball = null, top = 139) => {
+    const mine = { o: me, x:454, y:top, sc:1.05 };
+    const name = { o: rival, x, y, sc:1.05 };
+    const list = [name,mine];
+    g.clearBallLabels(list,ball);
+    g.clearPlayerLabels(list,mine,ball);
+    return { mine, name };
+  };
+  return { g, rival, place };
+}
+
+test("Düşey hizalanan rakibin adı gövdeyi, SEN'i ve dayanıklılığı örtmez", () => {
+  const {place} = duelLabels();
+  for (const x of [495,454,414]) {
+    const {mine,name} = place(x,188);
+    assert.equal(mine.y,139);
+    assert.equal(name.x,x);
+    assert.ok(name.y<=mine.y-25);
+  }
+  assert.equal(place(340,188).name.y,188);
+  assert.equal(place(454,240).name.y,240);
+  assert.equal(place(454,95).name.y,95);
+});
+
+test("Etiket yüksekliği kamera ve yazı genişliğini izler, sınırda titremez", () => {
+  const {g,rival,place} = duelLabels();
+  assert.equal(place(520,188).name.y,188);
+  rival.lblW = 120;
+  assert.equal(place(520,188).name.y,114);
+  assert.equal(place(520,223).name.y,114);
+  assert.equal(place(520,245).name.y,245);
+  g.project = () => [452,250];
+  assert.equal(place(520,245).name.y,114);
+  g.project = () => null;
+  assert.equal(place(520,245).name.y,245);
+  assert.equal(place(454,155).name.y,114);
+});
+
+test("Rakip adı yukarı alınırken havadaki topa ve ekranın üst sınırına yer kalır", () => {
+  const {place} = duelLabels();
+  const {name} = place(454,188,[454,101,9]);
+  assert.ok(name.y+4<=92);
+  const edge = place(454,92,null,40).name;
+  assert.ok(edge.y>=24 && Math.abs(edge.x-454)>48);
+  assert.ok(edge.x>=40 && edge.x<=804);
+  const highBall = place(454,92,[392,80,8],40).name;
+  assert.ok(highBall.x>454);
+  assert.ok(highBall.x-39>400);
+});
+
 test("Antrenman değişince SEN ve dayanıklılık korunur, ayrılan oyuncunun etiketi kaldırılır", () => {
   const g = field();
   g.ents = [];
