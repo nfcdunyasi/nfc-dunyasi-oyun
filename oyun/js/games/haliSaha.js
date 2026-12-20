@@ -4174,12 +4174,13 @@ class FrameStats {
     this.firstPeriod = this.lastPeriod = null;
     this.periodTime = this.periodCount = 0;
     this.nextPeriod = 30000;
-    this.touchCount = this.touchTotal = this.deliveryTotal = 0;
+    this.touchCount = this.touchTotal = this.deliveryTotal = this.maxTouch = 0;
     this.pause();
   }
   pause() {
     this.last = null;
     this.pending = this.stamps = this.delivery = 0;
+    this.earliest = Infinity;
   }
   // Tarayıcının dokunma olayından ilk çizim komutlarının bitimine kadar.
   // Aynı karede iki parmak da sayılır. Panelin fiziksel gecikmesini içermez.
@@ -4187,6 +4188,7 @@ class FrameStats {
     if (this.last == null || e.pointerType !== 'touch' || e.isTrusted === false) return;
     const received = performance.now();
     if (!(e.timeStamp > 0 && e.timeStamp <= received)) return;
+    this.earliest = Math.min(this.earliest, e.timeStamp);
     this.delivery += received - e.timeStamp;
     this.pending++;
     this.stamps += e.timeStamp;
@@ -4196,7 +4198,10 @@ class FrameStats {
     if (this.pending) {
       this.touchCount += this.pending;
       this.deliveryTotal += this.delivery;
-      this.touchTotal += performance.now() * this.pending - this.stamps;
+      const finished = performance.now();
+      this.touchTotal += finished * this.pending - this.stamps;
+      this.maxTouch = Math.max(this.maxTouch, finished - this.earliest);
+      this.earliest = Infinity;
       this.pending = this.stamps = this.delivery = 0;
     }
     const last = this.last;
@@ -4915,7 +4920,8 @@ class Game {
         const latency = touches
           ? average(this.perf.touchTotal) + ' (' + touches + ' dokunuş)' +
             '\nGiriş → oyun ' + average(this.perf.deliveryTotal) +
-            ' · Oyun → çizim ' + average(this.perf.touchTotal - this.perf.deliveryTotal)
+            ' · Oyun → çizim ' + average(this.perf.touchTotal - this.perf.deliveryTotal) +
+            '\nEn uzun dokunuş gecikmesi ' + num(this.perf.maxTouch) + ' ms'
           : '—';
         const { firstPeriod: first, lastPeriod: last } = this.perf;
         const period = p => matchTime(p.start) + '–' + matchTime(p.end) + ' ' + num(p.fps) + ' FPS';
@@ -5029,6 +5035,8 @@ class Game {
     };
     // Ara noktaları aynı parmak ve zaman sırasıyla işle. İlk seçimde durulabilir.
     const visitMoves = (e, since, visit, state) => {
+      // Gecikmiş bir paketin son noktası da yönü geriye almamalı.
+      if (e.pointerType === 'touch' && e.timeStamp > 0 && e.timeStamp < since) return;
       if (e.type === 'pointermove' && e.isTrusted && e.pointerType === 'touch' && e.getCoalescedEvents) {
         const samples = e.getCoalescedEvents();
         // Zaman damgaları yuvarlanabilir. Yalnızca son nokta asıl
@@ -5045,15 +5053,15 @@ class Game {
           if (visit(p, state)) return;
         }
       }
-      visit(e, state);
+      if (Number.isFinite(e.clientX) && Number.isFinite(e.clientY)) visit(e, state);
     };
     // Parmağın geri döndüğü karede bile eşiği geçtiği ilk yönü kilitle.
     const swipe = (btn, press, state, choose) => {
       const h = state();
       if (!h || h.mode || h.x == null || !this.iOwn() || active.get(btn)?.id !== press.pointerId) return;
       const since = h.lastMove ?? h.t0;
-      if (press.timeStamp >= since) h.lastMove = press.timeStamp;
       visitMoves(press, since, p => {
+        if (p.timeStamp >= since) h.lastMove = p.timeStamp;
         const dx = p.clientX - h.x, dy = p.clientY - h.y;
         if (!(Math.max(Math.abs(dx), Math.abs(dy)) >= 25)) return false;
         h.mode = choose(dx, dy);

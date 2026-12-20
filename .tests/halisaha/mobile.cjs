@@ -1761,6 +1761,31 @@ function stickSample(timeStamp, clientX, extra) {
   return { timeStamp, clientX, clientY: 600, pointerType: "touch", pointerId: 4, isTrusted: true, ...extra };
 }
 
+test("Geç ulaşan eski yön ve bozuk son nokta deparı veya adımlarını değiştirmez", t => {
+  const { g, touch, frame } = timedStick(t);
+  touch("pointermove", 1050, 155);
+  touch("pointermove", 1090, 45, {timeStamp: 1020});
+  assert.equal(g.joy.x, 1);
+  touch("pointermove", 1100, NaN);
+  assert.equal(g.joy.at, 1050);
+  assert.deepEqual(frame(1125), [0,0,0,1,1,1,1,1]);
+});
+
+test("Eski kaydırma ve geçersiz son nokta normal pası veya şutu değiştirmez", t => {
+  const { g, send, kicks } = timedControls(t);
+  for (const [key, hold, at] of [["sbt", "passHold", 1000], ["pb", "charge", 1500]]) {
+    const input = (type, now, stamp, x) => send(key, type, at + now, at + stamp, stickSample(at + stamp, x));
+    input("pointerdown", 5, 0, 100);
+    input("pointermove", 95, 90, 104);
+    input("pointermove", 110, 20, 160);
+    input("pointermove", 120, 115, Infinity);
+    assert.equal(g[hold].mode, undefined);
+    assert.equal(g[hold].lastMove, at + 90);
+    input("pointerup", 160, 150, 100);
+  }
+  assert.deepEqual(kicks, [["pass", 150/320, false, undefined, 2], ["shot", 150/900, true, undefined]]);
+});
+
 test("Birleştirilen sürüklemede ara yönler ayrı dokunuşlarla aynı adımlara düşer", t => {
   const { g, touch, frame } = timedStick(t);
   const batch = [stickSample(1010, 155), stickSample(1040, 45), stickSample(1090, 155)];

@@ -86,12 +86,17 @@ test("Aynı karedeki iki dokunuş ayrı sayılır, duraklama bekleyen örneği i
   stats.sample(105, true);
   assert.equal(stats.touchCount, 2);
   assert.equal(stats.touchTotal, 50);
+  assert.equal(stats.maxTouch, 30);
   press(109);
   stats.sample(120, false);
   now = 400;
   stats.sample(350, true);
   assert.equal(stats.touchCount, 2);
+  press(395);
+  stats.sample(400, true);
+  assert.equal(stats.maxTouch, 30);
   stats.reset();
+  assert.equal(stats.maxTouch, 0);
   assert.equal(stats.touchCount + stats.touchTotal, 0);
 });
 
