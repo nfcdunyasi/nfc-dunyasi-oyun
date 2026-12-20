@@ -1322,7 +1322,10 @@ function drawPitchDetail(X, compact, draw, mesh, matrix) {
 function environmentMesh(X, sign, seed) {
   // Ağaçlarda komşu halka köşeleri 12 noktadan daha uzakta olabilir.
   // Yalnız çevre kurulurken son 20 köşede tam eşleşme ara.
-  const mesh = staticMesh(X, (mb, split) => envModel(mb, sign, seed, split), true, 42, 4, 20);
+  // Çoklu çizimde kısa boşluklar da atlanabilir. Uzantı yoksa
+  // birbirine yakın parçaları tek WebGL çağrısında tut.
+  const gap = X?.surfaceDraw ? 12 : 48;
+  const mesh = staticMesh(X, (mb, split) => envModel(mb, sign, seed, split), true, gap, 4, 20);
   // İlk grup iki binanın dış duvarları. İki görünüm aynı tamponları kullanır.
   mesh.field = { ...mesh, parts: mesh.parts.slice(1) };
   return mesh;
@@ -1400,7 +1403,8 @@ function envModel(mb, mbT, seed, split) {
     const [x0, z0, nx0, nz0] = P[i], [x1, z1, nx1, nz1] = P[i + 1];
     mb.quadN([x0, 0.01, z0], [x1, 0.01, z1], [x1 - nx1 * 2.6, 0.01, z1 - nz1 * 2.6], [x0 - nx0 * 2.6, 0.01, z0 - nz0 * 2.6], up, up, up, up, pave);
   }
-  split(12);
+  // Kamera kaleye döndüğünde beton şeridi ikişer dilim halinde ele.
+  split(4);
   // Cephe önce derinlik yazsın. Pencere ve panoların örttüğü
   // taşıyıcı duvarı daha sonra çizerek piksel yükünü azalt.
   // Kale arkasındaki camlı kulüp katı, oyuncu tüneli ve kafese asılı skor ekranı.
@@ -1419,19 +1423,19 @@ function envModel(mb, mbT, seed, split) {
       facade(0.04, 5.52, z, 0.09, 1.26, led);
       facade(0.03, 3.55, z, 2.36, 1.26, C(k % 3 ? '#436b92' : '#82afca', -0.25));
       if (k < -2 || k >= 2) facade(0.03, 0.1, z, 2.68, 1.26, dark);
+      // Pencere ile altındaki duvar birlikte, bitişik bölümden bağımsız.
+      split();
     }
     facade(0.04, 0, -2.54, 2.68, 5.08, C('#050910'));
     facade(0.05, 2.82, -10.93, 0.22, 21.86, accent);
+    split(2);
     // Çatı saçağı duvarla aynı yükseklikte, en üstte kalmalı.
     club(s, false);
     facade(1.81, 6.11, -11.25, 0.1, 22.5, led);
     mb.box(front - s * 0.8 - 1, 6.02, -11.3, front - s * 0.8 + 1, 6.5, 11.3, dark);
-    // Skor panosunun yakın çerçevesi, gerideki saçak ve duvarların
-    // sınırlarını genişletmesin.
-    split(12);
+    split(6);
     const face = x - s * 0.17;
     mbT.tquad([face, 4.1, -s * 3.76], [face, 4.1, s * 3.76], [face, 5.98, s * 3.76], [face, 5.98, -s * 3.76], 0, 0, 1, 1, [x, 4, 0]);
-    split(12);
   }
   // uzak apartmanlar (ışıklı pencereler)
   for (let i = 0; i < 46; i++) {
@@ -1470,7 +1474,8 @@ function envModel(mb, mbT, seed, split) {
       mb.box(bx - 2.2, 0.42, z - 0.25, bx + 2.2, 0.5, z + 0.25, C('#c46a2b', -0.2));
       mb.box(bx - 2.2, 0.5, z + s * 0.2, bx + 2.2, 0.95, z + s * 0.28, C('#c46a2b', -0.2));
       for (const lx of [-1.9, 1.9]) mb.box(bx + lx - 0.04, 0, z - 0.2, bx + lx + 0.04, 0.42, z + 0.2, C('#555555'));
-      split();
+      // Oturak, sırtlık ve iki ayak ayrı kutular.
+      split(12);
     }
   }
   // En geniş yüzeyi sona bırak. Bina ve kaldırımın arkasındaki asfaltı derinlik testi eler.

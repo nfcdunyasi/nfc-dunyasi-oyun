@@ -1684,3 +1684,43 @@ test("Kale kamerasında çoklu çizim daha az tribün üçgeni gönderir ve gör
     }
   }
 });
+
+test("İki kalede saha kenarı çizimi azalır, elenen her üçgen tamamen kadraj dışındadır", () => {
+  const P = M.make(), V = M.make(), vp = M.make();
+  M.persp(P, 0.56, 844 / 390, 0.4, 420);
+  // İki maçtan kamera konumları ve önceki sürümde sol / sağ kale üçgen sayıları.
+  const views = [
+    [77, 13.29, 12.28, 19.92, 1.93, 356, 408],
+    [35, 15.17, 11.76, 9.12, -8.04, 252, 248]
+  ];
+  for (const multi of [false, true]) {
+    const X = stadiumContext(multi);
+    X.cur = { u: {} };
+    X.gl.uniformMatrix4fv = () => {};
+    for (const [seed,x,y,z,target,left,right] of views) {
+      const mesh = environmentMesh(X, new MB("tex"), seed).field;
+      const indices = mesh.ib.data;
+      for (const side of [-1,1]) {
+        M.look(V, side*x, y, z, side*x, 1, target);
+        M.mul(vp, P, V);
+        X.calls.length = 0;
+        drawStatic(X, mesh, vp);
+        const sent = new Uint8Array(mesh.count);
+        for (const [start,n] of X.calls) sent.fill(1, start, start+n);
+        const total = X.calls.reduce((sum, [,n]) => sum+n/3, 0);
+        assert.ok(total > 0 && total < (side < 0 ? left : right));
+        // Dış duvarlar alan görünümüne dahil değil.
+        for (let i=mesh.parts[0].first; i<mesh.count; i+=3) if (!sent[i]) {
+          let mask = 15;
+          for (let j=i; j<i+3; j++) {
+            const o = indices[j]*10, d = mesh.b;
+            const clip = a => d[o]*vp[a] + d[o+1]*vp[a+4] + d[o+2]*vp[a+8] + vp[a+12];
+            const u = clip(0), v = clip(1), w = clip(3);
+            mask &= (u < -w ? 1 : u > w ? 2 : 0) | (v < -w ? 4 : v > w ? 8 : 0);
+          }
+          assert.ok(mask, 'Görülebilen üçgen elendi ' + i/3);
+        }
+      }
+    }
+  }
+});
