@@ -163,6 +163,24 @@ test("Saha kapanınca tüm köşe ve indeks tamponları yalnız bir kez silinir"
   assert.equal(removed.length,expected.length);
 });
 
+test("Kale çubuklarında sıfır alanlı üçgen, dikey direklerde zemin kapağı kalmaz", () => {
+  for (const side of [-1, 1]) {
+    const { b, parts, n } = staticMesh(null, (mb, split) => goalFrameModel(mb, side, split));
+    assert.equal(parts.length, 11);
+    // 2 × 12 ve 2 × 8 dilimli direkler, 7 × 10 dilimli çubuklar.
+    assert.equal(n / 3, 2 * (12 + 8) * 3 + 7 * 10 * 4);
+    for (const { first, end, lo, hi } of parts) {
+      const vertical = hi[1] - lo[1] > 1;
+      for (let i = first * 10; i < end * 10; i += 30) {
+        const edge = j => [0, 1, 2].map(k => b[i + j + k] - b[i + k]);
+        const [x, y, z] = edge(10), [u, v, w] = edge(20);
+        assert.ok(Math.hypot(y*w - z*v, z*u - x*w, x*v - y*u) > 0);
+        if (vertical) assert.ok(b[i + 1] > 0 || b[i + 11] > 0 || b[i + 21] > 0);
+      }
+    }
+  }
+});
+
 test("Yalnız kale ortası kadrajdaysa iki yan direk elenir ve enine çubuklar kalır", () => {
   for (const side of [-1,1]) {
     const fill = (mb,split) => goalFrameModel(mb,side,split);

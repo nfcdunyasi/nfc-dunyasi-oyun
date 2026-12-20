@@ -780,10 +780,11 @@ function goalFrameModel(mb, s, split) {
   const Wc = C('#ebf1f5', 1), G = C('#c9ccd2', -0.5);
   const x0 = s * HX, x1 = s * (HX + GD);
   for (const z of [-GW / 2, GW / 2]) {
-    mb.cyl(x0, 0, z, PR, GH, PR, 12, Wc);
+    // Kafes direkleri gibi zemine oturur. Alt kapak görünmez.
+    mb.cyl(x0, 0, z, PR, GH, PR, 12, Wc, Wc, 't');
     split();
     // arka direkler ve yan alt çubuk
-    mb.cyl(x1, 0, z, 0.03, GH * 0.82, 0.03, 8, G);
+    mb.cyl(x1, 0, z, 0.03, GH * 0.82, 0.03, 8, G, G, 't');
     split();
     limbBar(mb, [x0, GH, z], [x1, GH * 0.82, z], 0.03, G);
     split();
@@ -800,8 +801,20 @@ function goalFrameModel(mb, s, split) {
 function limbBar(mb, a, b, r, col) {
   const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], L = Math.hypot(dx, dy, dz) || 1e-6;
   mb.push().T(a[0], a[1], a[2], Math.atan2(dx, dz), Math.acos(clamp(dy / L, -1, 1)));
+  const d = mb.d, start = d.length;
   mb.lathe(0, 0, 0, [[0, -r * 0.2], [r, 0], [r, L], [0, L + r * 0.2]], 10, col);
   mb.pop();
+  // Profilin iki ucunda bir kenar tek noktaya kapanır. Aynı konumlu
+  // iki köşesi olan üçgenleri indeks ve gölge tamponlarına göndermeyelim.
+  const same = (i, j) => d[i] === d[j] && d[i + 1] === d[j + 1] && d[i + 2] === d[j + 2];
+  let end = start;
+  for (let i = start; i < d.length; i += 30) {
+    if (same(i, i + 10) || same(i + 10, i + 20)) continue;
+    if (i !== end) d.copyWithin(end, i, i + 30);
+    end += 30;
+  }
+  d.length = end;
+
 }
 // Topun dalgalandırdığı file her iki yönde en fazla 0,84 m esner.
 const GOAL_NET_BOUNDS = [-1, 1].map(s => {
