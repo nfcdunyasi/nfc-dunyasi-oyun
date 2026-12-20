@@ -921,7 +921,7 @@ function floodBeams(mb, lamps, wide) {
 // çevre: asfalt, kaldırım, kulüp binası, ağaçlar, uzak apartmanlar, banklar
 // Yan yana üçgenler ortak köşenin ışığını bir kez hesaplayabilsin.
 // Konum, normal ve renk veya doku koordinatlarının tamamı eşleşmeli.
-function indexStatic(mb) {
+function indexStatic(mb, reuse = 12) {
   const stride = mb.kind === 'tex' ? 8 : 10;
   const n = mb.d.length / stride;
   if (n > 65535) return null;
@@ -931,7 +931,7 @@ function indexStatic(mb) {
     const src = i * stride;
     let dst = end;
     // Dörtgenlerin ortak iki köşesi ve komşu yüzler için kısa bir pencere yeterli.
-    for (let j = end - stride; j >= 0 && j >= end - 12 * stride; j -= stride) {
+    for (let j = end - stride; j >= 0 && j >= end - reuse * stride; j -= stride) {
       let k = 0;
       while (k < stride && data[j + k] === data[src + k]) k++;
       if (k === stride) { dst = j; break; }
@@ -948,7 +948,7 @@ function indexStatic(mb) {
 
 // Sabit, aydınlatılan nesneler aynı WebGL tamponunda kalır. Dünya konumundaki
 // köşelerden her grubun sınırlarını sadece saha oluşturulurken hesapla.
-function staticMesh(X, fill, indexed = false, gapTriangles = 0, blockSize = 0) {
+function staticMesh(X, fill, indexed = false, gapTriangles = 0, blockSize = 0, reuse = 12) {
   const mb = new MB(), parts = [];
   let start = 0;
   function bounds(first, end) {
@@ -981,7 +981,7 @@ function staticMesh(X, fill, indexed = false, gapTriangles = 0, blockSize = 0) {
       parts[i].block = blockBounds(parts, i, Math.min(i + blockSize, parts.length));
     }
   }
-  const packed = indexed && indexStatic(mb);
+  const packed = indexed && indexStatic(mb, reuse);
   const mesh = packed ? buildIndexed(X, packed) : mb.build(X);
   return staticRanges(X, mesh, parts, gapTriangles);
 }
@@ -1308,7 +1308,9 @@ function drawPitchDetail(X, compact, draw, mesh, matrix) {
 }
 
 function environmentMesh(X, sign, seed) {
-  const mesh = staticMesh(X, (mb, split) => envModel(mb, sign, seed, split), true, 42, 4);
+  // Ağaçlarda komşu halka köşeleri 12 noktadan daha uzakta olabilir.
+  // Yalnız çevre kurulurken son 20 köşede tam eşleşme ara.
+  const mesh = staticMesh(X, (mb, split) => envModel(mb, sign, seed, split), true, 42, 4, 20);
   // İlk grup iki binanın dış duvarları. İki görünüm aynı tamponları kullanır.
   mesh.field = { ...mesh, parts: mesh.parts.slice(1) };
   return mesh;
@@ -1444,6 +1446,8 @@ function envModel(mb, mbT, seed, split) {
     if (Math.abs(x) < HX + 16 && Math.abs(z) < HZ + 8) continue;
     const h = 4 + R() * 3, gc = ['#24552e', '#2c6236', '#1f4a2a'][i % 3];
     mb.cyl(x, 0, z, 0.22, h * 0.45, 0.16, 7, C('#4a3426'));
+    // Kadraja yalnız gövde girerse yaprakları, yalnız tepe girerse gövdeyi ele.
+    split();
     mb.sphereS(x, h * 0.62, z, h * 0.32, h * 0.38, h * 0.32, C(gc), 10, 7);
     split();
   }

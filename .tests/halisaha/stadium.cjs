@@ -1437,3 +1437,60 @@ test("Gölge indeksleri yalnız kapasite büyüdüğünde yüklenir, sonraki çi
     ["indices", 4 * 48], ["vertices", 2 * 18 * 7]
   ]);
 });
+
+test("Çevre tamponunda komşu ağaç halkaları aynı köşeleri paylaşır, üçgen sırası korunur", () => {
+  for (const seed of [7, 41, 58, 90, 103]) {
+    const X = stadiumContext(false);
+    const narrow = staticMesh(X, (mb, split) => envModel(mb, new MB("tex"), seed, split), true, 42, 4);
+    const mesh = environmentMesh(X, new MB("tex"), seed);
+    assert.ok(mesh.b.byteLength < 0.9 * narrow.b.byteLength);
+    assert.equal(mesh.count, narrow.count);
+    assert.deepEqual(mesh.parts, narrow.parts);
+    for (let i = 0; i < mesh.count; i++) {
+      const a = mesh.ib.data[i] * 10, b = narrow.ib.data[i] * 10;
+      // Sıfırın işareti köşe eşlemesinde ve bu yüzeylerin çiziminde kullanılmıyor.
+      for (let j = 0; j < 10; j++) assert.ok(mesh.b[a + j] === narrow.b[b + j]);
+    }
+  }
+});
+
+test("Gövde ve yapraklar kadraj kenarında bağımsız elenir, görünen üçgenler kaybolmaz", () => {
+  const P = M.make(), V = M.make(), vp = M.make();
+  for (const multi of [false, true]) {
+    const X = stadiumContext(multi);
+    X.cur = { u: {} };
+    X.gl.uniformMatrix4fv = () => {};
+    const mesh = environmentMesh(X, new MB("tex"), 90).field;
+    // Gövde 7 dilimli kapalı silindir, tepe 10 × 7 dilimli küre.
+    const trees = mesh.parts.filter((p, i, parts) =>
+      p.end - p.first === 28 * 3 && parts[i + 1]?.end - p.end === 120 * 3);
+    assert.ok(trees.length > 0);
+    let partial = 0;
+    for (const [x, y, z, target] of [[5.96, 11.68, 12.84, -4.21], [4.8, 11.65, 10.73, -6.25],
+                                    [2.12, 11.63, 9.42, -7.55], [-0.88, 11.63, 8.4, -8.55]]) {
+      M.persp(P, 0.56, 844 / 390, 0.4, 420);
+      M.look(V, x, y, z, x, 1, target);
+      M.mul(vp, P, V);
+      X.calls.length = 0;
+      drawStatic(X, mesh, vp);
+      const sent = new Uint8Array(mesh.count);
+      for (const [start, count] of X.calls) sent.fill(1, start, start + count);
+      for (const tree of trees) {
+        if (sent[tree.first] !== sent[tree.end]) partial++;
+        for (let k = tree.first; k < tree.end + 120 * 3; k += 3) {
+          if (sent[k]) continue;
+          // Elenen üçgenin üç köşesi de aynı kırpma düzleminin dışında olmalı.
+          let mask = 15;
+          for (let i = k; i < k + 3; i++) {
+            const j = 10 * mesh.ib.data[i], d = mesh.b;
+            const clip = a => d[j] * vp[a] + d[j + 1] * vp[a + 4] + d[j + 2] * vp[a + 8] + vp[a + 12];
+            const u = clip(0), v = clip(1), w = clip(3);
+            mask &= (u < -w ? 1 : 0) | (u > w ? 2 : 0) | (v < -w ? 4 : 0) | (v > w ? 8 : 0);
+          }
+          assert.ok(mask);
+        }
+      }
+    }
+    assert.ok(partial > 0);
+  }
+});
