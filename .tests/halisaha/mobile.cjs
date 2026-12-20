@@ -352,6 +352,28 @@ test("Topu örten oyuncuyu iki kamera yönünde tanır, boşta ve yüksekte işa
   }
 });
 
+test("Hakem görüşü kapatınca top işareti görünür, kalabalık hesabına girmez", () => {
+  for (const side of [1, -1]) {
+    const g = field();
+    g.cam = { ex: 0, ey: 11, ez: side * 17 };
+    g.ball = { x: 0, y: 0.17, z: 0 };
+    g.ents = [{ rx: -0.8, rz: 0 }];
+    const a = { x: 0, z: side };
+    g.ref = { a };
+    assert.equal(g.ballObscured(), true);
+    a.visible = false;
+    assert.equal(g.ballObscured(), false);
+    a.visible = true;
+    a.x = 0.75;
+    assert.equal(g.ballObscured(), false);
+    a.x = 0;
+    a.z = -side;
+    assert.equal(g.ballObscured(), false);
+    a.z = 4 * side;
+    assert.equal(g.ballObscured(), false);
+  }
+});
+
 test("Top yakın çizgiye hızla gelirken radar üstünde kalır", () => {
   for (const side of [1, -1]) for (const [vw, vh, height] of [[844,390,70],[568,320,55]]) {
     const g = Object.assign(field(), { vw, vh, cam: { side }, ball: { x: 0, y: 0.17, z: 0 } });

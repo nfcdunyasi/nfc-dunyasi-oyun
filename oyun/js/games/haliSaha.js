@@ -8620,7 +8620,14 @@ Object.assign(Game.prototype, {
     g.fillStyle = '#fff'; g.strokeStyle = '#111'; g.lineWidth = 1.5;
     g.beginPath(); g.arc(X2(B.x), Y2(B.z), 4, 0, TAU); g.fill(); g.stroke();
   },
-  // Kamerayla top arasındaki görüş çizgisini saha düzleminde oyuncularla karşılaştır.
+  // Top ile kamera arasındaki görüş çizgisi gövdeyi kesiyor mu?
+  blocksBall(x, z, dx, dz, len2) {
+    const u = (x * dx + z * dz) / len2;
+    const y = this.ball.y;
+    if (u <= 0 || u >= 1 || y + (this.cam.ey - y) * u > 1.9) return false;
+    const ox = x - u * dx, oz = z - u * dz;
+    return ox * ox + oz * oz < 0.34 * 0.34;
+  },
   ballObscured() {
     const b = this.ball, c = this.cam;
     if (b.y > 2.1) return false;
@@ -8632,12 +8639,11 @@ Object.assign(Game.prototype, {
       if (e.rx == null) continue;
       const x = e.rx - b.x, z = e.rz - b.z;
       if (b.y < 1.25 && x * x + z * z < 1.45 * 1.45 && ++near >= 2) return true;
-      const u = (x * dx + z * dz) / len2;
-      if (u <= 0 || u >= 1 || b.y + (c.ey - b.y) * u > 1.9) continue;
-      const ox = x - u * dx, oz = z - u * dz;
-      if (ox * ox + oz * oz < 0.34 * 0.34) return true;
+      if (this.blocksBall(x, z, dx, dz, len2)) return true;
     }
-    return false;
+    // Hakem topu örtebilir ama yakın markaj yapan oyuncu sayılmaz.
+    const ref = this.ref?.a;
+    return !!ref && ref.visible !== false && this.blocksBall(ref.x - b.x, ref.z - b.z, dx, dz, len2);
   },
   ballFocus() {
     const el = this.el.focus, b = this.ball;
