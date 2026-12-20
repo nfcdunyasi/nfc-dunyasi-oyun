@@ -1874,3 +1874,47 @@ test("Aşırtma önerisi maçta bir kez çıkar ve yerine gelen ipucunu kapatmaz
   refresh();
   assert.equal(visible(),false);
 });
+
+test("Hafif tanıtımda iki takımın kamera yolu aynalı kalır, ufuk çizilmez, santraya sıçramaz", () => {
+  const engine = readFileSync(join(__dirname, "../../oyun/js/games/kuryeYarisi.js"), "utf8");
+  const M = Function(engine.slice(engine.indexOf("const M = {"), engine.indexOf("/* ============================ WebGL")) + "return M;")();
+  const fills = Function(part("const ASPHALT_HALF =", "function envModel(") + "return groundFillsView;")();
+  const P = new Float32Array(16), V = new Float32Array(16);
+  for (const [w,h] of [[568,320],[844,390],[932,430],[915,412]]) {
+    const paths = [];
+    for (const side of [1,-1]) {
+      const g = Object.assign(field(), {vw:w,vh:h,cam:{side},q:{lv:6},ball:{x:0,y:.17,z:0}});
+      Object.assign(g.view,{sub:"intro",startAt:5000});
+      const c = g.cam, path = [];
+      for (let i=0; i<=129; i++) {
+        g.srvNow = () => 5000 + i*1000/30;
+        g.stepCam(1/30);
+        M.look(V,c.ex,c.ey,c.ez,c.lx,c.ly,c.lz);
+        M.persp(P,c.fov,w/h,.4,420);
+        assert.ok(fills(V,P,c.ex,c.ey,c.ez),w+" kare "+i);
+        path.push([c.ex*side,c.ey,c.ez*side]);
+      }
+      assert.ok(Math.abs(path[0][0])>6);
+      paths.push(path);
+      g.view.sub="ko";
+      g.stepCam(1/30);
+      assert.ok(Math.hypot(side*c.ex-path[129][0],c.ey-path[129][1],side*c.ez-path[129][2])<1e-5);
+    }
+    for(let j=0;j<130;j++) for(let k=0;k<3;k++) assert.ok(Math.abs(paths[0][j][k]-paths[1][j][k])<1e-5);
+  }
+});
+
+test("Tanıtımda kalite düşünce kamera kesme yapmaz, yeni maçta hafif açı seçilebilir", () => {
+  const g = Object.assign(field(),{vw:844,vh:390,cam:{side:1},q:{lv:2},ball:{x:0,y:.17,z:0}});
+  Object.assign(g.view,{sub:"intro",startAt:5000});
+  g.stepCam(1/60);
+  const y = g.cam.ey;
+  g.q.lv=6;
+  g.stepCam(1/60);
+  assert.equal(g.cam.ey,y);
+  g.view.sub="ko";
+  g.stepCam(1/60);
+  g.view.sub="intro";
+  g.stepCam(1/60);
+  assert.ok(g.cam.ey>y);
+});

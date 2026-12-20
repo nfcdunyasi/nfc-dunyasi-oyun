@@ -2330,6 +2330,13 @@ const STYLE_HS = `
 #ky.hs .ilu i{font:inherit;font-weight:900;font-size:10px;letter-spacing:.04em;color:#87f5d7}
 #ky.hs .ilu li.me{background:#ffda59;color:#09182a}
 #ky.hs .ilu .me b,#ky.hs .ilu .me i{color:inherit}
+#ky.hs .intro.instant .lineup{animation:none}
+@media (min-aspect-ratio:6/5) and (max-height:300px){
+ #ky.hs .intro{gap:5px 10vw;padding-top:calc(env(safe-area-inset-top,0px) + 42px);padding-bottom:calc(env(safe-area-inset-bottom,0px) + 9vh)}
+ #ky.hs .ihd{padding:3px 9px}
+ #ky.hs .lineup h3{min-height:24px}
+ #ky.hs .ilu li{height:clamp(16px,7.5vh,21px)}
+}
 @keyframes hsroster{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 @media (max-aspect-ratio:6/5){
  #ky.hs .intro{gap:14px 10px;align-content:end;padding-bottom:calc(10vh + env(safe-area-inset-bottom,0px))}
@@ -6265,6 +6272,8 @@ class Game {
     this.introOn = on;
     this.el.wrap.classList.toggle('intro', on);
     const el = this.el.intro;
+    // İlk 3B kare uzun sürse bile iki kadro ilk boyamada okunabilsin.
+    el.classList.toggle('instant', on && this.q?.lv >= 4);
     if (!on) { el.textContent = ''; return; }
     const side = (t) => {
       const players = this.ents.filter((e) => e.team === t).sort((a, b) => (a.kp - b.kp) || a.num - b.num);
@@ -8401,10 +8410,16 @@ Object.assign(Game.prototype, {
     // maç önü: stadyumu yukarıdan, köşeden süzülerek dolaşır ve yayın açısına iner
     if (v0 && v0.phase === 'play' && v0.sub === 'intro') {
       const u = clamp((this.srvNow() - (v0.startAt || 0)) / 4300, 0, 1), e = u * u * (3 - 2 * u);
-      const a1 = Math.atan2(c.ex, s * c.ez), r1 = Math.hypot(c.ex, c.ez), a = lerp(-0.7, a1, e), r = lerp(30, r1, e);
-      c.ex = Math.sin(a) * r; c.ez = s * Math.cos(a) * r; c.ey = lerp(14, c.ey, e);
+      // Tanıtımda kalite kademesi değişse de aynı yay üzerinde kal.
+      // Düşük kademede daha dik bir açıyla santra noktasını kartların
+      // arasında tut. Zemin dört köşeyi kapladığında gök geçişi gerekmez.
+      if (c.introLight == null) c.introLight = this.q?.lv >= 4;
+      const high = c.introLight && !narrow;
+      const a1 = Math.atan2(c.ex, s * c.ez), r1 = Math.hypot(c.ex, c.ez);
+      const a = lerp(high ? -0.35 * s : -0.7, a1, e), r = lerp(high ? 29 : 30, r1, e);
+      c.ex = Math.sin(a) * r; c.ez = s * Math.cos(a) * r; c.ey = lerp(high ? 20 : 14, c.ey, e);
       c.lx = lerp(0, c.lx, e); c.ly = lerp(0, c.ly, e); c.lz = lerp(-s * 2, c.lz, e);
-    }
+    } else c.introLight = null;
     const cel = v0 && v0.phase === 'play' && v0.sub === 'goal' ? v0.cel : null, ce = cel && this.ents[cel.i];
     const celOn = !!(ce && ce.rx !== undefined && !this.rpOn && (this.srvNow() - cel.at) < 3850);
     c.ce = (c.ce || 0) + ((celOn ? 1 : 0) - (c.ce || 0)) * (1 - Math.exp(-dt * (celOn ? 2.6 : 3)));
