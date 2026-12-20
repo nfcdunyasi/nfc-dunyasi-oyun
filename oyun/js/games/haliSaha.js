@@ -1989,8 +1989,10 @@ class HSnd extends Snd {
 
 /* ============================ stil ============================ */
 const STYLE_HS = `
-#ky.hs{background:#071022}
+/* Ekran dönerken düğme odağı sahayı kaydırmasın. Paneller kendi içinde kayar. */
+#ky.hs{background:#071022;overflow:clip}
 #ky.hs .hud .r1{gap:6px}
+#ky.hs .em-b:not(.side) b{width:36px;height:36px;font-size:23px;border-width:2px}
 #ky.hs .sb{position:absolute;left:50%;top:calc(env(safe-area-inset-top,0px) + 8px);transform:translateX(-50%);display:flex;align-items:stretch;border-radius:14px;overflow:hidden;box-shadow:0 4px 14px rgba(0,0,0,.45);font-weight:800;pointer-events:none;border:2px solid rgba(255,255,255,.85)}
 #ky.hs .sb .tn{display:flex;align-items:center;gap:6px;padding:4px 10px;font-size:13px;letter-spacing:.04em;color:#fff;text-shadow:0 1px 0 rgba(0,0,0,.35)}
 #ky.hs .sb .t0{background:linear-gradient(180deg,#ff5a4e,#c9281f)}#ky.hs .sb .t1{background:linear-gradient(180deg,#4b8dff,#1f4fc4)}
@@ -4155,6 +4157,7 @@ class Game {
       this.el.cv.addEventListener('webglcontextlost', this.onLost);
       this.el.cv.addEventListener('webglcontextrestored', this.onRestore = () => this.restore(), false);
     } else this.g2 = ctx2d(this.el);
+    this.watchViewport();
     this.bindInput();
     this.lastT = performance.now();
     this.frameB = (t) => this.frame(t);
@@ -4377,6 +4380,14 @@ class Game {
   }
 
   /* ---------- giriş ---------- */
+  watchViewport() {
+    // Kapsayıcı, tam ekran ve tarayıcı çubuğu dışında da boyut değiştirebilir.
+    // Art arda gelen değişiklikleri ilk çizimde bir kez ölç.
+    if (!window.ResizeObserver) return;
+    this.sizeDirty = true;
+    this.sizeObserver = new window.ResizeObserver(() => { this.sizeDirty = true; });
+    this.sizeObserver.observe(this.el.wrap);
+  }
   bindInput() {
     this.inputSince = performance.now();
     const w = this.el.wrap, pb = this.el.pb, sb = this.el.sbt;
@@ -4521,6 +4532,7 @@ class Game {
       sb.classList.remove('on');
     };
     this.onVisibility = () => {
+      this.sizeDirty = true;
       this.onBlur();
       // Sekme askıdayken geçen süre hız ve kalite ölçümüne girmesin.
       this.lastT = performance.now();
@@ -4532,6 +4544,7 @@ class Game {
     // Yön, genişlik veya kullanılabilir alan büyük ölçüde değişirse iptal et.
     let width = window.innerWidth, height = window.innerHeight;
     this.onResize = () => {
+      this.sizeDirty = true;
       const w = window.innerWidth, h = window.innerHeight;
       const bar = w === width && (w > h) === (width > height) &&
         Math.abs(h - height) <= Math.min(120, Math.max(h, height) * 0.25);
@@ -5151,7 +5164,20 @@ class Game {
   emoAnchor(pid) {
     const i = this.emoIdx(pid), e = this.ents[i];
     if (!e || !this.X) return null;
-    return this.project(e.rx, 2.35, e.rz);
+    const pose = this.rpOn ? this.drawPose(e, this.rp) : null;
+    if (this.rpOn && !pose) return null;
+    const x = pose ? pose.x : e.rx, z = pose ? pose.z : e.rz;
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
+    const p = this.project(x, 2.12, z);
+    if (!p || p[0] < 0 || p[0] > this.vw || p[1] < 30 || p[1] > this.vh) return null;
+    // Etiketin yanında kal, kamera ortadan geçerken yön değiştirme.
+    const gap = Math.ceil((e.lblW || 60) * 0.53) + 28;
+    let side = e.emoSide || (e.team === 0 ? -1 : 1);
+    if (p[0] + side * gap < 32 || p[0] + side * gap > this.vw - 32) side = -side;
+    e.emoSide = side;
+    // Ortak animasyon 2,7 sn boyunca 22 px/sn yükselir. Skorun altında yer bırak.
+    const minY = (this.vw > this.vh ? 46 : 92) + 46 + 60;
+    return [p[0] + side * gap, clamp(p[1], minY, this.vh - 10)];
   }
   emoName(pid) {
     const e = this.ents.find((x) => x.id === pid);
@@ -5190,8 +5216,8 @@ class Game {
     this.el.wrap.classList.toggle('celebration', goal);
     // Tek kişilik maçta sevinçten tekrara geçerken düğme parmağın altından kaymasın.
     const soloGoal = goal && v.skipGoal != null && this.meI >= 0;
-    this.el.skipGoal.hidden = !soloGoal;
-    this.el.replaySkip.hidden = soloGoal;
+    if (this.el.skipGoal.hidden === soloGoal) this.el.skipGoal.hidden = !soloGoal;
+    if (this.el.replaySkip.hidden !== soloGoal) this.el.replaySkip.hidden = soloGoal;
     if (!goal && prev?.sub === 'goal') {
       clearTimeout(this.gmT);
       this.el.gmsg.textContent = this.el.gfx.textContent = this.el.nextKO.textContent = '';
@@ -8707,8 +8733,11 @@ Object.assign(Game.prototype, {
     const raw = dt;
     dt = Math.min(dt, 0.05);
     try {
-      this.vw = this.el.wrap.clientWidth;
-      this.vh = this.el.wrap.clientHeight;
+      if (!this.sizeObserver || this.sizeDirty) {
+        this.vw = this.el.wrap.clientWidth;
+        this.vh = this.el.wrap.clientHeight;
+        this.sizeDirty = false;
+      }
       this.checkLink(performance.now());
       if (this.lost) return;
       if (this.stalled) {
@@ -8789,9 +8818,11 @@ Object.assign(Game.prototype, {
         this.perf.sample(now, active);
         this.lastDraw = now; this.drawWidth = this.vw; this.drawHeight = this.vh;
       } else if (!window.__hsNoDraw && this.view?.phase === 'ready') this.prepareRoster();
+      // Balon çizimi ekran boyutunu okur. Etiketleri oynatmadan önce,
+      // yalnızca görünür veya süresi dolmak üzere olan tepki varsa çalıştır.
+      if (this.emo.live?.length) this.emo.frame((pid) => this.emoAnchor(pid), (pid) => this.emoName(pid));
       this.labels();
       this.hud(dt);
-      this.emo.frame((pid) => this.emoAnchor(pid), (pid) => this.emoName(pid));
       // Uzun bir duraklama sekme değişimi olabilir. Sürekli 250 ms'yi aşan
       // çizimler ise kalite ayarından tümüyle kaçmasın.
       this.slowFrames = !document.hidden && raw > 0.25 && raw < 1.5 ? (this.slowFrames || 0) + 1 : 0;
@@ -8836,6 +8867,7 @@ Object.assign(Game.prototype, {
     document.removeEventListener('visibilitychange', this.onVisibility);
     window.removeEventListener('pagehide', this.onBlur);
     window.removeEventListener('resize', this.onResize);
+    this.sizeObserver?.disconnect();
     clearTimeout(this.tipT);
     clearTimeout(this.msgT);
     clearTimeout(this.gmT);

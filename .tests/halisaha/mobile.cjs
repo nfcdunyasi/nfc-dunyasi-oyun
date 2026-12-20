@@ -1275,3 +1275,92 @@ test("Geç ulaşan şut parmak bırakılmadan otomatik vuruşa dönmez", t => {
   assert.equal(kicks.length, 2);
   assert.equal(kicks[1][1],1);
 });
+
+test("Sabit sahada boyut yalnız açılışta okunur, alan değişince bir kez yenilenir", () => {
+  const g = runPitch(30);
+  let notify, observed, reads = 0, w = 844, h = 390;
+  Object.defineProperties(g.el.wrap, {
+    clientWidth: { get() { reads++; return w; } },
+    clientHeight: { get() { reads++; return h; } }
+  });
+  viewport.ResizeObserver = class {
+    constructor(fn) { notify = fn; }
+    observe(el) { observed = el; }
+  };
+  try {
+    g.watchViewport();
+    assert.equal(observed, g.el.wrap);
+    for (let i = 1; i <= 10; i++) g.frame(2000 + 16 * i);
+    assert.deepEqual([reads,g.vw,g.vh], [2,844,390]);
+    w = 390; h = 844;
+    notify();
+    notify();
+    g.frame(2180);
+    g.frame(2200);
+    assert.deepEqual([reads,g.vw,g.vh], [4,390,844]);
+    assert.ok(!g.errLogged);
+  } finally {
+    delete viewport.ResizeObserver;
+  }
+});
+
+test("Tepki yokken balon yerleşimi çalışmaz, yeni tepkiler ilk karede görünür", () => {
+  const g = runPitch(30);
+  const shown = [];
+  g.emo = {
+    live: [],
+    frame(anchor, name) {
+      assert.equal(typeof anchor, "function");
+      shown.push(name(this.live.shift()));
+    }
+  };
+  Object.assign(g.ents[1], { id:"guest", n:"Ece" });
+  g.frame(2020);
+  assert.deepEqual(shown, []);
+  g.emo.live.push("guest");
+  g.frame(2040);
+  assert.deepEqual(shown, ["Ece"]);
+  g.frame(2060);
+  assert.deepEqual(shown, ["Ece"]);
+});
+
+test("Golü ve tekrarı geçme düğmeleri yalnız durum değiştiğinde güncellenir", () => {
+  const g = field();
+  let changes = 0;
+  function button(value) {
+    return {
+      get hidden() { return value; },
+      set hidden(next) { changes++; value = next; }
+    };
+  }
+  Object.assign(g.el, {
+    ex:{style:{}}, wrap:{classList:{toggle(){}}}, skipGoal:button(true), replaySkip:button(false)
+  });
+  Object.assign(g, { ingest(){}, panel(){} });
+  const update = skipGoal => g.update(null, { view:{phase:"play",sub:"goal",skipGoal} });
+  update(null);
+  update(null);
+  assert.equal(changes,0);
+  update(120);
+  update(120);
+  assert.deepEqual([g.el.skipGoal.hidden,g.el.replaySkip.hidden,changes], [false,true,2]);
+  update(null);
+  assert.deepEqual([g.el.skipGoal.hidden,g.el.replaySkip.hidden,changes], [true,false,4]);
+});
+
+test("Tepki, SEN etiketinin yanında kalır ve en üst konumda skoru kapatmaz", () => {
+  const g = Object.assign(field(), { X: {}, vw: 568, vh: 320, project: (x, y, z) => [x, z] });
+  const e = Object.assign(g.ents[0], { id: "p", lblW: 44 });
+  assert.equal(g.emoAnchor("p"), null);
+  for (const x of [10, 60, 290, 552]) {
+    Object.assign(e, { rx: x, rz: 105 });
+    const [u, v] = g.emoAnchor("p");
+    assert.ok(Math.abs(u - x) >= 50 && u >= 32 && u <= g.vw - 32);
+    assert.ok(v - 2.7 * 22 - 46 >= 42);
+  }
+  Object.assign(g, { vw: 390, vh: 844, rpOn: true, rp: { poses: [{ visible: true, x: 180, z: 201 }] } });
+  const [x, y] = g.emoAnchor("p");
+  assert.ok(Math.abs(x - 180) < 80 && y - 2.7 * 22 - 46 >= 88);
+  g.rp.poses[0].visible = false;
+  assert.equal(g.emoAnchor("p"), null);
+});
