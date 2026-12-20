@@ -13,7 +13,7 @@ function part(a, b, text = src) {
 }
 
 // Gerçek tribün ve çit modellerini üret. Yalnız WebGL yükleme ve çizim çağrılarını taklit et.
-const { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, envModel, environmentMesh, standMeshes, standModel, fenceModel, goalFrameModel, lightMastModel, staticMesh, surfaceDrawExtension, boxInFrame, drawStatic, drawEnvironment, groundFillsView, crowdVerts, crowdMesh, crowdVisible, bindCrowd, quadBlocks, quadMesh, visibleQuads, buildNet, drawNet, visibleGoalNet, FENCE_TINT, ContactShadows, goalNetModel, GOAL_NET_BOUNDS } =
+const { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, envModel, environmentMesh, standMeshes, standModel, fenceModel, goalFrameModel, lightMastModel, staticMesh, surfaceDrawExtension, blockBounds, boxInFrame, drawStatic, drawGoalFrame, drawEnvironment, groundFillsView, crowdVerts, crowdMesh, crowdVisible, bindCrowd, quadBlocks, quadMesh, visibleQuads, buildNet, drawNet, visibleGoalNet, FENCE_TINT, ContactShadows, goalNetModel, GOAL_NET_BOUNDS } =
   Function("clamp", "upload", "drawMesh", "detailOn", [
     part("const M = {", "/* ============================ WebGL", engine),
     part("const hexRGB =", "\n", engine), part("const C = (h,", "\n", engine),
@@ -23,7 +23,7 @@ const { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, en
     part("function crowdVerts(", "// sabit tohumlu rastgele"), part("const KY_R =", "\n"),
     part("const { HX, HZ, GW, GH, GD,", "// tribün seyircileri:"),
     "const ONE = [], ONE_M = [];",
-    "return { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, envModel, environmentMesh, standMeshes, standModel, fenceModel, goalFrameModel, lightMastModel, staticMesh, surfaceDrawExtension, boxInFrame, drawStatic, drawEnvironment, groundFillsView, crowdVerts, crowdMesh, crowdVisible, bindCrowd, quadBlocks, quadMesh, visibleQuads, buildNet, drawNet, visibleGoalNet, FENCE_TINT, ContactShadows, goalNetModel, GOAL_NET_BOUNDS };"
+    "return { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, envModel, environmentMesh, standMeshes, standModel, fenceModel, goalFrameModel, lightMastModel, staticMesh, surfaceDrawExtension, blockBounds, boxInFrame, drawStatic, drawGoalFrame, drawEnvironment, groundFillsView, crowdVerts, crowdMesh, crowdVisible, bindCrowd, quadBlocks, quadMesh, visibleQuads, buildNet, drawNet, visibleGoalNet, FENCE_TINT, ContactShadows, goalNetModel, GOAL_NET_BOUNDS };"
   ].join("\n"))((v, a, b) => Math.min(b, Math.max(a, v)),
     (_, d, kind) => ({ b: d, n: d.length / ({lit: 10, tex: 8, un: 7})[kind], kind }),
     (calls, r) => calls.push([r.o, r.n]),
@@ -1055,6 +1055,55 @@ test("Çim tek komutta çizilir ve yalnız kadraj dışı üçgenler elenir", ()
   }
 });
 
+test("Kale borularının tüm üçgenleri dışarıdan saat yönünde", () => {
+  for (const side of [-1, 1]) {
+    const mb = new MB("lit");
+    let start = 0;
+    goalFrameModel(mb, side, () => {
+      const d = mb.d, center = [0, 0, 0];
+      const count = (d.length - start) / 10;
+      for (let i = start; i < d.length; i += 10) {
+        for (let k = 0; k < 3; k++) center[k] += d[i + k] / count;
+      }
+      // Boru içindeki noktaya göre işaretli hacim tüm yüzlerde aynı olmalı.
+      const vertex = i => center.map((x, k) => d[i + k] - x);
+      for (let i = start; i < d.length; i += 30) {
+        const [a,b,c] = [vertex(i), vertex(i + 10), vertex(i + 20)];
+        const volume = a[0] * (b[1]*c[2] - b[2]*c[1]) +
+          a[1] * (b[2]*c[0] - b[0]*c[2]) + a[2] * (b[0]*c[1] - b[1]*c[0]);
+        assert.ok(volume < 0, "Kale " + side + ", üçgen " + i / 30);
+      }
+      start = d.length;
+    });
+    assert.equal(start, mb.d.length);
+    assert.equal(start / 30, 400);
+  }
+});
+
+test("Geniş kamerada kale iç yüzleri elenir, yakın kamera ve sonraki çizimler çift taraflı kalır", () => {
+  const frame = staticMesh(null, (mb, split) => goalFrameModel(mb, 1, split));
+  frame.bounds = blockBounds(frame.parts);
+  const calls = [], vp = new Float32Array(16);
+  const gl = {
+    CULL_FACE: "cull", FRONT: "front", BACK: "back",
+    enable: v => calls.push("+" + v), disable: v => calls.push("-" + v),
+    cullFace: v => calls.push(v)
+  };
+  calls.gl = gl;
+  vp[15] = 1;
+  drawGoalFrame(calls, frame, vp, true);
+  drawGoalFrame(calls, frame, vp, false);
+  assert.deepEqual(calls.splice(0), ["+cull", "front", [0, 1200], "back", "-cull", [0, 1200]]);
+  vp[0] = 1;
+  drawGoalFrame(calls, frame, vp, true);
+  drawGoalFrame(calls, frame, vp, false);
+  assert.equal(calls.length, 0);
+  vp[0] = 0;
+  Object.defineProperty(frame, "range", { get() { throw Error("çizim hatası"); } });
+  assert.throws(() => drawGoalFrame(calls, frame, vp, true), /çizim hatası/);
+  assert.deepEqual(calls.splice(0), ["+cull", "front", "back", "-cull"]);
+});
+
 test("İki kale ve dört projektör sahada indeksli kurulur", () => {
   const gl = {
     createBuffer: () => ({}),
@@ -1062,11 +1111,12 @@ test("İki kale ve dört projektör sahada indeksli kurulur", () => {
     bufferData(_,data) { this.ib.data = data; }
   };
   const build = Function("X","W","glow","HX","HZ","MB","staticMesh","goalFrameModel","goalNetModel",
-    "lightMastModel","buildNet",part("    W.goalF = ", "    const sign = new MB('tex');"));
+    "lightMastModel","buildNet","blockBounds",part("    W.goalF = ", "    const sign = new MB('tex');"));
   const W = {}, glow = [];
-  build({gl}, W, glow, HS.HX, HS.HZ, MB, staticMesh, goalFrameModel, goalNetModel, lightMastModel, buildNet);
+  build({gl}, W, glow, HS.HX, HS.HZ, MB, staticMesh, goalFrameModel, goalNetModel, lightMastModel, buildNet, blockBounds);
   assert.equal(glow.length,32);
   assert.equal(W.goalF.length,2);
+  for (const frame of W.goalF) assert.deepEqual(frame.bounds, blockBounds(frame.parts));
   for (const mesh of [...W.goalF,W.masts]) {
     assert.ok(mesh.ib.data instanceof Uint16Array);
     assert.equal(mesh.ib.data.length,mesh.count);

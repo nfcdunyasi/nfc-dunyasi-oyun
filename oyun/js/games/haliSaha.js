@@ -1337,6 +1337,22 @@ function drawStatic(X, mesh, vp, glow = 1, bind) {
   if (gl && mesh.ib) gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
 }
 
+// Uzak kaleyi tek kutuyla ele. Geniş kamerada kapalı boruların dış
+// yüzleri saat yönünde. File, yakın çekim ve gölge geçişi çift taraflı.
+function drawGoalFrame(X, frame, vp, wide) {
+  if (!boxInFrame(frame.bounds, vp)) return;
+  if (!wide) return drawStatic(X, frame, vp);
+  const gl = X.gl;
+  gl.enable(gl.CULL_FACE);
+  gl.cullFace(gl.FRONT);
+  try {
+    drawStatic(X, frame, vp);
+  } finally {
+    gl.cullFace(gl.BACK);
+    gl.disable(gl.CULL_FACE);
+  }
+}
+
 function drawPitchLines(X, mesh, vp) {
   const gl = X.gl;
   gl.enable(gl.POLYGON_OFFSET_FILL);
@@ -7728,8 +7744,11 @@ Object.assign(Game.prototype, {
     });
     W.fieldFence = W.fence.map(({ sd, N }) => ({ sd, N: N.field || N }));
     // Çoklu çizim yoksa görünen ilk ve son çubuk arasını tek çağrıda tut.
-    W.goalF = [-1, 1].map(s => staticMesh(X,
-      (mb, split) => goalFrameModel(mb, s, split), true, X.surfaceDraw ? 24 : Infinity));
+    W.goalF = [-1, 1].map(s => {
+      const frame = staticMesh(X, (mb, split) => goalFrameModel(mb, s, split), true, X.surfaceDraw ? 24 : Infinity);
+      frame.bounds = blockBounds(frame.parts);
+      return frame;
+    });
     W.goalN = [-1, 1].map(s => buildNet(X, goalNetModel(new MB('tex'), s), 12));
     W.masts = staticMesh(X, (mb, split) => {
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
@@ -8831,7 +8850,7 @@ Object.assign(Game.prototype, {
     detailOn(X, 0);
     for (const f of W.fence) if (both || f.sd !== c.side) drawStatic(X, f.L, mt.VP);
     drawStatic(X, W.masts, mt.VP, 1.6);
-    for (const goal of W.goalF) drawStatic(X, goal, mt.VP);
+    for (const goal of W.goalF) drawGoalFrame(X, goal, mt.VP, this.athR.fieldView);
     // futbolcular: iskeletli tek ağ; dört projektör (biri gölgeli ana ışık, üçü dolgu) + soğuk kenar ışığı
     {
       const R = this.athR, sc = tod.sunC, sd = tod.sunD;
