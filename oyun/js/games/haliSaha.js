@@ -3951,29 +3951,44 @@ class PitchDensity {
     this.elapsed = this.frames = this.shortFrames = this.nearLimit = this.overBudget = this.drops = 0;
     this.missPeriods = 0;
   }
-  // 6 → 5 geçişinde çözünürlüğü değiştirmeden uzak ayrıntıyı yönet.
-  // Bu ölçümler 6. kademenin çözünürlük denemelerine karışmasın.
+  // Küçük sahada 6 → 5 geçişinde önce çözünürlük artsın. Üç yarım
+  // saniye boyunca uzak ayrıntıları sabit tutarken yeni yükü ölç.
+  wideField(lowest, eligible) {
+    if (eligible && this.wasLowest) this.fieldTrial = 3;
+    this.wasLowest = lowest;
+    return lowest || (eligible && this.lightField);
+  }
+  get lightField() {
+    return this.fieldTrial > 0 || this.fieldBusy;
+  }
+  // Geçiş süresi tek başına yük kanıtı sayılmaz. Süre bitiminde ancak
+  // üst üste iki ağır ölçüm görüldüyse azaltılmış ayrıntıyı koru.
   sampleField(ms, enabled) {
     if (!enabled || !(ms > 0 && ms <= 500)) {
-      this.lightField = false;
-      this.fieldChecks = this.fieldTime = this.fieldFrames = this.fieldLate = this.fieldDrops = 0;
+      this.fieldBusy = false;
+      this.fieldTrial = 0;
+      this.fieldChecks = this.fieldTime = this.fieldFrames = this.fieldQuick = this.fieldLate = this.fieldDrops = 0;
       return;
     }
     this.fieldTime += Math.min(ms, 80);
     this.fieldFrames++;
+    if (ms <= 20) this.fieldQuick++;
     if (ms > 33.3 + 1e-6) this.fieldLate++;
     if (ms > 42) this.fieldDrops++;
     if (this.fieldTime + 1e-6 < 500) return;
-    // 33,4 ms yuvarlaması veya tek bir uzun kare düşüşe yetmez.
+    // Artıştan sonra 16 ve 33 ms arasında gidip gelen çizim de yük belirtisi.
+    // Hızlı kare koşulu, sabit 30 Hz ekranın yuvarlama payını dışarıda tutar.
     const mean = this.fieldTime / this.fieldFrames;
-    const busy = mean > 23 && this.fieldDrops > 0 && this.fieldLate * 10 > this.fieldFrames;
+    const uneven = this.fieldTrial > 0 && mean > 20.5 && this.fieldQuick * 4 >= this.fieldFrames;
+    const busy = this.fieldLate * 10 > this.fieldFrames && (uneven || (mean > 23 && this.fieldDrops > 0));
+    if (this.fieldTrial > 0) this.fieldTrial--;
     const clear = mean <= 20.5 && !this.fieldDrops && this.fieldLate * 20 <= this.fieldFrames;
-    this.fieldChecks = (this.lightField ? clear : busy) ? this.fieldChecks + 1 : 0;
-    if (this.fieldChecks >= (this.lightField ? 3 : 2)) {
-      this.lightField = !this.lightField;
+    this.fieldChecks = (this.fieldBusy ? clear : busy) ? this.fieldChecks + 1 : 0;
+    if (this.fieldChecks >= (this.fieldBusy ? 3 : 2)) {
+      this.fieldBusy = !this.fieldBusy;
       this.fieldChecks = 0;
     }
-    this.fieldTime = this.fieldFrames = this.fieldLate = this.fieldDrops = 0;
+    this.fieldTime = this.fieldFrames = this.fieldQuick = this.fieldLate = this.fieldDrops = 0;
   }
   step(ms, active, lowest) {
     if (!lowest) { this.level = 0; this.midStep = this.waitForStable = this.holdDetail = false; }
@@ -8025,7 +8040,7 @@ Object.assign(Game.prototype, {
     this.athR.compactReplay = !!replay && this.compactPitch();
     const distance = Math.hypot(c.ex - c.lx, c.ey - c.ly, c.ez - c.lz);
     this.measureField = this.canTrimField(Wp, distance);
-    const wide = this.q?.lv === 6 || (this.measureField && this.pitchDensity.lightField);
+    const wide = this.pitchDensity.wideField(this.q?.lv === 6, this.measureField);
     this.athR.fieldView = wide && v.phase === 'play' && !this.rpOn &&
       v.sub !== 'pen' && v.sub !== 'goal' && !(c.pk > 0.02 || c.ce > 0.02) &&
       distance >= 10;
@@ -8037,7 +8052,7 @@ Object.assign(Game.prototype, {
     // Boyut değiştiğinde tamponun uygunluğunu gölge komutlarından önce sına.
     // Aksi halde WebGL, ilk gölge çiziminin bitmesini burada bekleyebilir.
     const surface = this.beginSurface(Wp, Hp);
-    this.athR.microField = surface && this.athR.fieldView && Wp <= 540 && this.compactPitch(Wp);
+    this.athR.microField = surface && this.athR.fieldView && Wp <= 540 && (this.measureField || this.compactPitch(Wp));
     if (shadowBegin(X, sun, c.tx, 0, c.tz, 25, 25 * 2.2 + 10, 0.55)) this.casters(replay);
     shadowEnd(X, Wp, Hp);
     if (surface && !X.shdOff) gl.bindFramebuffer(gl.FRAMEBUFFER, X.surface.fb);

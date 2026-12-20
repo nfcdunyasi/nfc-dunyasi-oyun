@@ -1126,6 +1126,85 @@ test("Küçük sahada kalite 6'dan 5'e çıkarken tek örnekli çizim kesilmez",
   }
 });
 
+test("6’dan 5’e geçişte önce çözünürlük yükselir, akıcı sahada üç ölçüm sonra ayrıntı açılır", () => {
+  const q = new PitchDensity();
+  assert.equal(q.wideField(false, true), false);
+  assert.equal(q.wideField(true, false), true);
+  q.sampleField(16, false);
+  for (let i = 0; i < 75; i++) {
+    assert.equal(q.wideField(false, true), true);
+    q.sampleField(20, true);
+  }
+  assert.equal(q.wideField(false, true), false);
+  assert.equal(q.lightField, false);
+  // Aynı kademede tekrar ölçüm yapmak yeni bir geçiş başlatmaz.
+  for (let i = 0; i < 40; i++) {
+    assert.equal(q.wideField(false, true), false);
+    q.sampleField(16, true);
+  }
+});
+
+test("Geçişteki iki ağır ölçüm korunur, 30 Hz sınırı ve tek takılma kalıcı kayba yol açmaz", () => {
+  for (const kind of ["yoğun", "sabit", "tek"]) {
+    const q = new PitchDensity();
+    q.wideField(true, false);
+    const feed = (n, ms) => {
+      for (let i = 0; i < n; i++) {
+        q.wideField(false, true);
+        q.sampleField(ms, true);
+      }
+    };
+    if (kind === "yoğun") feed(30, 50);
+    if (kind === "sabit") feed(45, 33.4);
+    if (kind === "tek") { feed(1, 140); feed(71, 20); }
+    assert.equal(q.lightField, kind === "yoğun", kind);
+    feed(75, 20);
+    assert.equal(q.lightField, false);
+  }
+});
+
+test("Çözünürlük artışında iki düzensiz pencere ayrıntıyı bekletir, tek pencere veya sabit ritim bekletmez", () => {
+  for (const mode of ["iki", "tek", "sabit", "aynı kademe"]) {
+    const q = new PitchDensity();
+    q.wideField(mode !== "aynı kademe", false);
+    const feed = (n, ms) => {
+      for (let i = 0; i < n; i++) {
+        q.wideField(false, true);
+        q.sampleField(ms, true);
+      }
+    };
+    feed(30, 16.7);
+    for (let i = 0; i < 2; i++) {
+      if (mode === "sabit") { feed(8, 33.3); feed(7, 33.4); }
+      else if (i && mode === "tek") feed(25, 20);
+      else {
+        // İlk kamerada geri dönüşten sonra 23 kare, ortalama 22,5 ms.
+        feed(15, 16.7);
+        feed(4, 33.3);
+        feed(4, 33.4);
+      }
+    }
+    assert.equal(q.lightField, mode === "iki", mode);
+    feed(75, 20);
+    assert.equal(q.lightField, false);
+  }
+});
+
+test("Dar saha geçişi uygun olmayan kamerada başlamaz, arada kesilirse kaldığı yerden sürmez", () => {
+  for (const gap of [0, 501, null]) {
+    const q = new PitchDensity();
+    q.wideField(true, false);
+    assert.equal(q.wideField(false, false), false);
+    assert.equal(q.wideField(false, true), false);
+    q.wideField(true, false);
+    assert.equal(q.wideField(false, true), true);
+    q.sampleField(50, true);
+    q.sampleField(gap || 0, gap !== null);
+    assert.equal(q.wideField(false, true), false);
+    assert.equal(q.fieldFrames, 0);
+  }
+});
+
 test("Küçük saha iki ağır ölçümden sonra hafifler, üç akıcı ölçümle ayrıntıyı geri alır", () => {
   const q = new PitchDensity();
   const run = (n,ms) => { for(let i=0;i<n;i++) { q.step(ms,true,false); q.sampleField(ms,true); } };
