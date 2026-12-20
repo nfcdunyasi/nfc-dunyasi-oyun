@@ -1559,6 +1559,52 @@ test("Bir dilimdeki yığılma, kesinti ve tam süzme tek ölçümde çözünür
   }
 });
 
+// Yağmurlu 5'e 5 maçın 1.821–1.879. aralıkları. 59 kareden 29'u uzun.
+// İlk takılmanın bitişiyle sonuncunun başlangıcı arasında 766,7 ms var.
+const spacedBoxReplay = [
+  16.6,49.9,33.4,16.7,33.3,33.3,16.7,33.4,16.6,33.3,16.7,33.3,16.7,33.3,16.7,
+  33.3,16.7,33.3,16.7,33.4,16.6,33.4,16.6,16.7,33.3,33.3,16.7,16.6,33.4,16.6,
+  16.8,49.9,50,16.7,16.6,33.4,16.6,16.8,33.2,16.7,33.3,16.7,33.4,16.6,33.3,
+  33.3,16.8,33.3,16.6,33.3,16.7,33.3,16.7,33.4,16.7,33.3,16.7,33.3,16.6
+];
+
+test("Kale önünde ayrı takılmalarla süren yükte 608'e atlamadan 675'e döner", () => {
+  const {q,width,feed} = steadyPitch();
+  q.step(17,false,true);
+  for (const ms of spacedBoxReplay) {
+    assert.equal(width(),760);
+    feed(1,ms);
+  }
+  assert.equal(q.frames,0);
+  assert.equal(width(),675);
+  assert.equal(q.waitForStable,true);
+  assert.equal(q.fieldStall,false);
+  feed(168,18);
+  assert.equal(width(),675);
+  feed(84,18);
+  assert.equal(width(),760);
+});
+
+test("Tek küme, iki takılma, kesinti veya tam ayrıntıda erken dönüş olmaz", () => {
+  for (const mode of ["küme","iki","mola","ekran","tam","seyrek"]) {
+    const {q,width,feed} = mode==="tam" ? fullDetailPitch() : steadyPitch();
+    const times = spacedBoxReplay.slice();
+    // Süreleri ve üç dilimdeki aşımları koru, takılmaları ortada topla.
+    if (mode==="küme") [times[1],times[27]] = [times[27],times[1]];
+    if (mode==="iki") times[31] = 33.4;
+    if (mode==="seyrek") {
+      for (let i=0; i<times.length; i++) if (times[i]===33.4) times[i]=33.3;
+    }
+    for (const [i,ms] of times.entries()) {
+      if (i===30 && mode==="mola") q.step(16,false,true);
+      if (i===30 && mode==="ekran") q.fit(1.1,640,280);
+      feed(1,ms);
+    }
+    if (mode!=="mola" && mode!=="ekran") assert.equal(q.frames,0,mode);
+    assert.equal(width(),760,mode);
+  }
+});
+
 // Yağmurlu 5'e 5 maçın 1.357–1.414. aralıkları, aynı süreler gruplanmış.
 function busyField(feed) {
   feed(17,16.7); feed(10,16.6); feed(2,33.2); feed(15,33.3); feed(13,33.4); feed(1,50);

@@ -4480,7 +4480,10 @@ class PitchDensity {
     // Tekrar ve santra yükseliş denemesini sıfırlar. Sonraki tam ölçümde
     // üç dilime yayılan sık gecikmeler ve yoğun takılma birlikteyse bir
     // kademe in. Tek bir gecikme kümesi için ikinci ölçümü bekle.
-    const sustained = !this.riseChecks && saturated && uneven && frequentMiss && spread;
+    // Hafif süzmede uzun kareler azınlıkta kalsa da ayrı takılmalar
+    // ortalamayı bozabilir. Arayı ölçerken iki takılmanın süresini çıkar.
+    const spacedStalls = this.holdDetail && mean > 25 && this.lastDropStart - this.firstDropEnd >= 500;
+    const sustained = !this.riseChecks && uneven && frequentMiss && spread && (saturated || spacedStalls);
     // Tekrar sonrasında üç dilimde de iki yenileme süren kareler baskınsa
     // ve gerçek bir takılma da varsa kale önünde bir ölçüm daha bekleme.
     const persistentLoad = this.holdDetail && (sustained || (this.busySlices === 3 && this.drops > 0 && spread));
