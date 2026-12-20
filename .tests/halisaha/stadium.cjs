@@ -1632,6 +1632,32 @@ test("Çevre tamponunda komşu ağaç halkaları aynı köşeleri paylaşır, ü
   }
 });
 
+test("Çoklu çizimde beton şerit ve ağaç tepeleri bölünürken aynı köşeler aynı sırada kalır", () => {
+  for (const seed of [7, 41, 90]) {
+    const old = environmentMesh(stadiumContext(false), new MB("tex"), seed);
+    const fine = environmentMesh(stadiumContext(true), new MB("tex"), seed);
+    assert.deepEqual(fine.b, old.b);
+    assert.deepEqual(fine.ib.data, old.ib.data);
+    assert.equal(fine.parts[1].end - fine.parts[1].first, 2 * 3);
+    assert.equal(old.parts[1].end - old.parts[1].first, 4 * 3);
+    let i = 0, crowns = 0;
+    for (const part of old.parts) {
+      let first = part.first;
+      const crown = part.end - first === 120 * 3;
+      if (crown) crowns++;
+      while (first < part.end) {
+        const piece = fine.parts[i++];
+        assert.equal(piece.first, first);
+        assert.ok(piece.end > first && piece.end <= part.end);
+        if (crown) assert.equal(piece.end - first, 10 * 3);
+        first = piece.end;
+      }
+    }
+    assert.ok(crowns > 0);
+    assert.equal(i, fine.parts.length);
+  }
+});
+
 test("Gövde ve yapraklar kadraj kenarında bağımsız elenir, görünen üçgenler kaybolmaz", () => {
   const P = M.make(), V = M.make(), vp = M.make();
   for (const multi of [false, true]) {
@@ -1641,11 +1667,12 @@ test("Gövde ve yapraklar kadraj kenarında bağımsız elenir, görünen üçge
     const mesh = environmentMesh(X, new MB("tex"), 90).field;
     // Gövde 7 dilimli kapalı silindir, tepe 10 × 7 dilimli küre.
     const trees = mesh.parts.filter((p, i, parts) =>
-      p.end - p.first === 28 * 3 && parts[i + 1]?.end - p.end === 120 * 3);
+      p.end - p.first === 28 * 3 && parts[i + (multi ? 12 : 1)]?.end - p.end === 120 * 3);
     assert.ok(trees.length > 0);
-    let partial = 0;
+    let partial = 0, clippedCrowns = 0;
     for (const [x, y, z, target] of [[5.96, 11.68, 12.84, -4.21], [4.8, 11.65, 10.73, -6.25],
-                                    [2.12, 11.63, 9.42, -7.55], [-0.88, 11.63, 8.4, -8.55]]) {
+                                    [2.12, 11.63, 9.42, -7.55], [-0.88, 11.63, 8.4, -8.55],
+                                    [-14, 12, 12, -13]]) {
       M.persp(P, 0.56, 844 / 390, 0.4, 420);
       M.look(V, x, y, z, x, 1, target);
       M.mul(vp, P, V);
@@ -1655,6 +1682,8 @@ test("Gövde ve yapraklar kadraj kenarında bağımsız elenir, görünen üçge
       for (const [start, count] of X.calls) sent.fill(1, start, start + count);
       for (const tree of trees) {
         if (sent[tree.first] !== sent[tree.end]) partial++;
+        const leaves = sent.subarray(tree.end, tree.end + 120 * 3);
+        if (leaves.includes(0) && leaves.includes(1)) clippedCrowns++;
         for (let k = tree.first; k < tree.end + 120 * 3; k += 3) {
           if (sent[k]) continue;
           // Elenen üçgenin üç köşesi de aynı kırpma düzleminin dışında olmalı.
@@ -1670,6 +1699,7 @@ test("Gövde ve yapraklar kadraj kenarında bağımsız elenir, görünen üçge
       }
     }
     assert.ok(partial > 0);
+    assert.equal(clippedCrowns > 0, multi);
   }
 });
 

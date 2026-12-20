@@ -1365,8 +1365,8 @@ function environmentMesh(X, sign, seed) {
   // Yalnız çevre kurulurken son 20 köşede tam eşleşme ara.
   // Çoklu çizimde kısa boşluklar da atlanabilir. Uzantı yoksa
   // birbirine yakın parçaları tek WebGL çağrısında tut.
-  const gap = X?.surfaceDraw ? 12 : 48;
-  const mesh = staticMesh(X, (mb, split) => envModel(mb, sign, seed, split), true, gap, 4, 20);
+  const multi = !!X?.surfaceDraw;
+  const mesh = staticMesh(X, (mb, split) => envModel(mb, sign, seed, split, multi), true, multi ? 12 : 48, 4, 20);
   // İlk grup iki binanın dış duvarları. İki görünüm aynı tamponları kullanır.
   mesh.field = { ...mesh, parts: mesh.parts.slice(1) };
   return mesh;
@@ -1421,7 +1421,7 @@ function groundFillsView(V, P, x, y, z) {
   return true;
 }
 
-function envModel(mb, mbT, seed, split) {
+function envModel(mb, mbT, seed, split, multi = false) {
   const R = KY_R(seed);
   const asph = C('#2c3038'), curb = C('#8e96a1'), pave = C('#4a4f58');
   const up = [0, 1, 0];
@@ -1444,8 +1444,8 @@ function envModel(mb, mbT, seed, split) {
     const [x0, z0, nx0, nz0] = P[i], [x1, z1, nx1, nz1] = P[i + 1];
     mb.quadN([x0, 0.01, z0], [x1, 0.01, z1], [x1 - nx1 * 2.6, 0.01, z1 - nz1 * 2.6], [x0 - nx0 * 2.6, 0.01, z0 - nz0 * 2.6], up, up, up, up, pave);
   }
-  // Kamera kaleye döndüğünde beton şeridi ikişer dilim halinde ele.
-  split(4);
+  // Çoklu çizimde her beton dilimini ayrı sına, tekli çizimde çiftleri koru.
+  split(multi ? 2 : 4);
   // Cephe önce derinlik yazsın. Pencere ve panoların örttüğü
   // taşıyıcı duvarı daha sonra çizerek piksel yükünü azalt.
   // Kale arkasındaki camlı kulüp katı, oyuncu tüneli ve kafese asılı skor ekranı.
@@ -1506,7 +1506,9 @@ function envModel(mb, mbT, seed, split) {
     // Kadraja yalnız gövde girerse yaprakları, yalnız tepe girerse gövdeyi ele.
     split();
     mb.sphereS(x, h * 0.62, z, h * 0.32, h * 0.38, h * 0.32, C(gc), 10, 7);
-    split();
+    // Uzak kanada bakarken kadraja yalnızca ağacın tepesi girebilir.
+    // Kutuplar onar, aradaki her kuşak yirmişer üçgenden oluşuyor.
+    split(multi ? 10 : 0);
   }
   // yedek kulübesi bankları (uzun kenarların dışında)
   for (const s of [-1, 1]) {
