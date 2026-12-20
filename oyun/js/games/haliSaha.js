@@ -1127,9 +1127,35 @@ function visibleQuads(mesh, vp, limit = mesh.count ?? mesh.n) {
   return true;
 }
 
+// Geniş kamerada aynı düzlemdeki tel dilimlerini tek dörtgen olarak çiz.
+// Virajda ve kale ağzında yükseklik değişirken dilimleri olduğu gibi bırak.
+function fieldFenceIndices(ix, parts) {
+  const indices = new Uint16Array(ix.length * 2);
+  indices.set(ix);
+  let next = ix.length;
+  const field = parts.map(({ first, end, lo, hi }) => {
+    const start = next;
+    let flat = lo[0] === hi[0] || lo[2] === hi[2];
+    // Komşu dilimler aynı alt ve üst köşeyi (XYZ ve UV) paylaşmalı.
+    for (let i = first + 6; flat && i < end; i += 6) {
+      flat = ix[i - 5] === ix[i] && ix[i - 4] === ix[i + 5];
+    }
+    if (flat) {
+      const a = ix[first], b = ix[end - 5], c = ix[end - 4], d = ix[first + 5];
+      indices.set([a, b, c, a, c, d], next);
+      next += 6;
+    } else {
+      indices.set(ix.subarray(first, end), next);
+      next += end - first;
+    }
+    return { first: start, end: next, lo, hi };
+  });
+  return { indices: indices.subarray(0, next), parts: field };
+}
+
 // Fileler dünya konumunda ve ışıksız. Yalnız XYZ ve UV yükle.
 // Çitte kutular, saydam üçgenlerin özgün sırasına göre hesaplanır.
-function buildNet(X, { mb, ix }, group) {
+function buildNet(X, { mb, ix }, group, fence = false) {
   const parts = group && quadBlocks(mb.d, 8, false, group, ix);
   if (!ix) ix = indexStatic(mb)?.ix;
   const gl = X.gl, src = mb.d;
@@ -1142,7 +1168,13 @@ function buildNet(X, { mb, ix }, group) {
   const mesh = { b: gl.createBuffer(), n, count: n };
   gl.bindBuffer(gl.ARRAY_BUFFER, mesh.b);
   gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-  if (ix) addIndices(X, mesh, ix);
+  if (ix && fence && parts) {
+    // İki görünüm de aynı tamponları kullanır. Yakın çekim ilk aralıkta kalır.
+    const field = fieldFenceIndices(ix, parts);
+    addIndices(X, mesh, field.indices);
+    mesh.field = { ...mesh, parts: field.parts, range: { o: ix.length, n: mesh.count - ix.length } };
+    mesh.count = ix.length;
+  } else if (ix) addIndices(X, mesh, ix);
   if (parts) { mesh.parts = parts; mesh.range = { o: 0, n: mesh.count }; }
   return mesh;
 }
@@ -7622,8 +7654,9 @@ Object.assign(Game.prototype, {
       const L = staticMesh(X, (mb, split) => fenceModel(mb, net, sd, split, layered), true, layered ? 12 : 48);
       // Her kale arkasında 58 file dilimi var. İkişer dilimlik kutular
       // bir kalenin sonuyla diğerinin başını aynı sınıra almaz.
-      return { L, N: buildNet(X, { mb: net }, sd ? 4 : 2), sd };
+      return { L, N: buildNet(X, { mb: net }, sd ? 4 : 2, true), sd };
     });
+    W.fieldFence = W.fence.map(({ sd, N }) => ({ sd, N: N.field || N }));
     // Çoklu çizim yoksa görünen ilk ve son çubuk arasını tek çağrıda tut.
     W.goalF = [-1, 1].map(s => staticMesh(X,
       (mb, split) => goalFrameModel(mb, s, split), true, X.surfaceDraw ? 24 : Infinity));
@@ -8888,7 +8921,8 @@ Object.assign(Game.prototype, {
     }
     gl.disable(gl.POLYGON_OFFSET_FILL);
     // Kadrajda file yoksa ayrı programa ve dokulara geçme.
-    this.drawNets(F, tod, fogA, fogB, both ? null : c.side);
+    const fieldFence = this.athR.fieldView && v.sub === 'live' && !v.drill && this.compactPitch(Wp);
+    this.drawNets(F, tod, fogA, fogB, both ? null : c.side, fieldFence ? W.fieldFence : W.fence);
     // katkılı: ışık konileri, projektör parıltıları, iz, parçacıklar
     drawBeams(X, this.beamProg, F, tod, fogA, fogB, distant ? W.wideCones : W.cones);
     // sen oku
@@ -8918,11 +8952,11 @@ Object.assign(Game.prototype, {
     if (surface) { X.surface.end(); return; }
     postFX(X, Wp, Hp, snow ? { bloom: 0.62, th: 0.8, white: 0.2, sat: 0.8, con: 0.17, vig: 0.85 } : rain ? { bloom: 0.66, th: 0.8, white: 0.18, sat: 0.84, con: 0.22, vig: 0.9 } : tod.stars ? { bloom: 0.62, th: 0.82, white: 0.16, sat: 0.94, con: 0.2, vig: 0.85 } : { bloom: 0.48, th: 0.84, white: 0.22, sat: 0.96, con: 0.17, vig: 0.75 });
   },
-  drawNets(F, tod, fogA, fogB, hiddenSide) {
+  drawNets(F, tod, fogA, fogB, hiddenSide, fence = this.W.fence) {
     const { X, W, netProg } = this, gl = X.gl;
     let fences = 0, goals = 0, moving = 0;
-    for (let i = 0; i < W.fence.length; i++) {
-      const f = W.fence[i];
+    for (let i = 0; i < fence.length; i++) {
+      const f = fence[i];
       if (f.sd !== hiddenSide && visibleQuads(f.N, F.VP)) fences |= 1 << i;
     }
     const time = this.rpOn && this.rp ? this.rp.time : this.time;
@@ -8945,8 +8979,8 @@ Object.assign(Game.prototype, {
     if (fences) {
       gl.uniform4f(uHit, 0, 0, 0, 0);
       gl.bindTexture(gl.TEXTURE_2D, this.tex.fence);
-      for (let i = 0; i < W.fence.length; i++) {
-        if (fences & (1 << i)) drawNet(X, W.fence[i].N, 0.55, FENCE_TINT);
+      for (let i = 0; i < fence.length; i++) {
+        if (fences & (1 << i)) drawNet(X, fence[i].N, 0.55, FENCE_TINT);
       }
     }
     if (!goals) return;

@@ -1172,7 +1172,7 @@ test("Kafes filesinin iki kale arasındaki boşluğu, sırası, saydamlığı ve
     fenceModel(new MB(),raw,sd,()=>{});
     assert.ok(N.ib && N.n<N.count);
     assert.equal(N.count,raw.d.length/8);
-    const ix=N.ib.data;
+    const ix=N.ib.data.subarray(0,N.count);
     assert.equal(N.b.data.byteLength, N.n * 20);
     for (let i=0;i<ix.length;i++) for (const [k,c] of [0,1,2,6,7].entries()) {
       assert.equal(N.b.data[ix[i]*5+k], Math.fround(raw.d[i*8+c]));
@@ -1201,6 +1201,76 @@ test("Kafes filesinin iki kale arasındaki boşluğu, sırası, saydamlığı ve
     X.calls.length=0;
   }
   assert.ok(partial);
+});
+
+test("Geniş canlı kamerada düz tel parçaları birleşir, köşeler ve kale ağzı aynı kalır", () => {
+  const build = Function("X","W","MB","staticMesh","buildNet","fenceModel",
+    part("    W.fence = ", "    W.goalF = "));
+  for (const multi of [false, true]) {
+    const X = stadiumContext(multi), W = {goalN: []};
+    build(X, W, MB, staticMesh, buildNet, fenceModel);
+    const game = netPass(X, W);
+    const P = M.make(), V = M.make(), VP = M.make();
+    M.persp(P, 0.7, 2.16, 0.4, 420);
+    let original = 0, reduced = 0, bends = 0, openings = 0;
+    for (const { sd, N } of W.fence) {
+      const wide = W.fieldFence.find(f => f.sd === sd).N;
+      assert.equal(wide.ib, N.ib);
+      assert.equal(wide.b, N.b);
+      assert.equal(wide.parts.length, N.parts.length);
+      const ix = N.ib.data;
+      let next = N.count;
+      for (const [i, p] of N.parts.entries()) {
+        const q = wide.parts[i];
+        assert.deepEqual([q.lo, q.hi], [p.lo, p.hi]);
+        assert.equal(q.first, next);
+        next = q.end;
+        const src = ix.slice(p.first, p.end), dst = ix.slice(q.first, q.end);
+        original += src.length;
+        reduced += dst.length;
+        const flat = p.lo[0] === p.hi[0] || p.lo[2] === p.hi[2];
+        const floor = j => N.b.data[j * 5 + 1];
+        const step = src.some((j, k) => k % 6 === 0 && floor(j) !== floor(src[0]));
+        if (!flat) bends++;
+        if (floor(src[0]) > 2) openings++;
+        if (!flat || step || src.length === 6) assert.deepEqual(dst, src);
+        else {
+          assert.deepEqual([...dst], [src[0], src.at(-5), src.at(-4), src[0], src.at(-4), src[5]]);
+          // Tam genişlik boyunca dünya konumu ve UV doğrusal kalmalı.
+          for (let k = 0; k < src.length; k += 6) for (const corner of [0, 5]) {
+            const val = (j, c) => N.b.data[j * 5 + c];
+            for (let c = 0; c < 5; c++) {
+              const a = val(src[corner], c), b = val(src.at(corner ? -4 : -5), c);
+              assert.ok(Math.abs(val(src[k + corner], c) - (a + (b - a) * k / src.length)) < 0.00003);
+            }
+          }
+        }
+      }
+      assert.equal(next, ix.length);
+    }
+    assert.ok(bends && openings && reduced < original * 0.6);
+    for (const side of [-1,1]) for (const x of [-16,0,16]) {
+      M.look(V, x, 10, side * 14, x, 0, -side * 7);
+      M.mul(VP, P, V);
+      for (const list of [W.fence, W.fieldFence, W.fence]) {
+        X.calls.length = 0;
+        game.render({VP}, {}, 48, 160, side, list);
+        const expected = list.filter(f => f.sd !== side && visibleQuads(f.N, VP))
+          .map(f => [f.N.range.o, f.N.range.n]);
+        assert.ok(expected.length);
+        assert.deepEqual(X.calls, expected);
+      }
+    }
+  }
+});
+
+test("Düz uzanan telde farklı alt kenarlar tek üçgene bağlanmaz", () => {
+  const X = stadiumContext(false), mb = new MB("tex");
+  for (const [i, y] of [[0, 1], [1, 2.2]]) {
+    mb.tquad([i,y,0], [i+1,y,0], [i+1,6,0], [i,6,0], i, 0, i+1, 6-y);
+  }
+  const N = buildNet(X, { mb }, 2, true);
+  assert.deepEqual(N.ib.data.slice(N.count), N.ib.data.slice(0, N.count));
 });
 
 test("Pano indeksleri dokunun iki kenarını ve aydınlatılmış kaplamayı korur", () => {
