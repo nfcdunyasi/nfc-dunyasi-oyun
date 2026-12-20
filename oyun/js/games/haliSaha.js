@@ -4295,10 +4295,12 @@ class PitchDensity {
       (!this.riseChecks || (this.holdDetail && this.riseChecks === 1)) &&
       frequentMiss && underLoad && this.nearLimit * 10 <= this.frames * 9 &&
       (this.drops > 0 || this.shortFrames * 4 > this.frames);
-    // Süzme zaten hafifse ve boyut denemesi bittiyse, yoğun takılma
-    // ile birlikte üç dilimde de gecikme varsa ikinci ölçümü bekleme.
-    const sustainedField = this.holdDetail && !this.riseChecks && saturated && uneven && spread;
-    const returnToMid = (this.fieldStall || sustainedField) && fieldStall && this.slow < 2 && mean <= 37.5;
+    // Tekrar ve santra yükseliş denemesini sıfırlar. Sonraki tam ölçümde
+    // üç dilime yayılan sık gecikmeler ve yoğun takılma birlikteyse bir
+    // kademe in. Tek bir gecikme kümesi için ikinci ölçümü bekle.
+    const sustained = !this.riseChecks && saturated && uneven && frequentMiss && spread;
+    const returnToMid = (this.fieldStall || (this.holdDetail && sustained)) && fieldStall && this.slow < 2 && mean <= 37.5;
+    const leaveMid = this.midStep && sustained;
     // 0,72'de ağır yük ölçümün tamamına yayılıyorsa 1,5 sn daha bekleme.
     // İlk ve son takılmanın kendi sürelerini aralığa katma. Sabit düşük
     // FPS ile karıştırmamak için en az %10 hızlı kare de arıyoruz.
@@ -4315,7 +4317,7 @@ class PitchDensity {
     // Son ölçüm temiz olsa da önceki iki ölçümde birden fazla uzun kare
     // varsa ara boyutu dene. Yeni seriye eski gecikmeleri taşıma.
     this.riseNearLimit = this.fast > 1 ? this.riseNearLimit + this.nearLimit : this.nearLimit;
-    if (this.level < 3 && (returnToMid || rollback || sustainedDrops || mean > (this.level < 2 ? 42 : 50) || this.slow >= 2)) {
+    if (this.level < 3 && (returnToMid || leaveMid || rollback || sustainedDrops || mean > (this.level < 2 ? 42 : 50) || this.slow >= 2)) {
       this.fieldStall = false;
       this.waitForStable = returnToMid || rollback || this.midStep;
       this.holdDetail = false;

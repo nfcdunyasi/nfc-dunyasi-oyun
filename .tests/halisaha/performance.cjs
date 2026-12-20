@@ -1844,6 +1844,59 @@ test("Doğrudan yükselişte yinelenen ağır takılmalarda 1,5 saniye beklemez"
   }
 });
 
+// Yağmurlu 5'e 5, gol tekrarından sonraki ilk tam ölçüm (1.524–1.579).
+// 675 pikselde 56 aralığın 13'ü bütçeyi, üçü 42 ms'yi aştı.
+const afterReplay = [
+  49.9,33.4,16.6,33.4,33.3,33.3,33.4,33.3,33.3,16.7,16.7,33.3,33.4,16.6,
+  33.4,16.6,33.3,16.7,33.3,16.7,50,33.4,16.6,33.3,16.7,50,16.6,33.3,
+  16.7,33.4,16.6,33.4,16.7,33.3,33.3,16.7,33.4,16.6,33.3,16.6,33.4,16.7,
+  33.3,16.7,33.3,16.7,33.3,33.3,16.7,33.3,16.7,33.3,16.7,16.7,33.3,33.3
+];
+
+test("Tekrardan sonra ara boyutta yoğun takılma üç dilime yayılırsa ilk ölçümde geri döner", () => {
+  const {q, width, feed, recover} = measuredPitch();
+  recover();
+  q.step(40,false,true);
+  assert.equal(q.riseChecks,0);
+  for (const ms of afterReplay) {
+    assert.equal(width(),675);
+    feed(1,ms);
+  }
+  assert.equal(q.frames,0);
+  assert.equal(width(),608);
+  assert.equal(q.waitForStable,true);
+  assert.equal(q.slow,0);
+  feed(168,18);
+  assert.equal(width(),608);
+  feed(84,18);
+  assert.equal(width(),760);
+});
+
+test("Ara boyut bir gecikme kümesinde, kesintide veya sabit 30 FPS'de korunur", () => {
+  for (const mode of ["küme","kesinti","tek","sınır","sabit","seyrek"]) {
+    const {q, width, feed, recover} = measuredPitch();
+    recover();
+    q.step(40,false,true);
+    const times = afterReplay.slice();
+    if (mode==="küme") times.sort((a,b)=>b-a);
+    if (mode==="tek") times[20]=times[25]=33.4;
+    if (mode==="sınır") times[20]=times[25]=42;
+    if (mode==="sabit") times.fill(33.4);
+    if (mode==="seyrek") {
+      for (let i=0;i<times.length;i++) if (times[i]===33.4 && i!==36) times[i]=33.3;
+    }
+    for (const [i,ms] of times.entries()) {
+      if (mode==="kesinti" && i===29) q.step(40,false,true);
+      feed(1,ms);
+      if (!q.frames) break;
+    }
+    // Süresi kısalan ölçümü hızlı karelerle tamamla.
+    for (let i=0; q.frames && i<90; i++) feed(1,16.7);
+    assert.equal(q.frames,0,mode);
+    assert.equal(width(),675,mode);
+  }
+});
+
 test("Ara boyut denemesinde sık bütçe aşımı ve iki takılma varsa ikinci ölçümü beklemez", () => {
   for (const reason of ["tekrar", "tek", "seyrek", "mola", "eşik"]) {
     const { q, feed, width, recover } = measuredPitch();
