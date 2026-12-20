@@ -1580,3 +1580,29 @@ test("Gecikmiş pas uyarısı yalnız takım arkadaşının devam eden pasında 
     assert.equal(g.ptAt >= 0,expected);
   }
 });
+
+test("Yeni sahada ilk hareketten önce eski yön ve pas silinir, adres çubuğu koşuyu kesmez", t => {
+  const {g, page, send, kicks} = timedControls(t);
+  const seen = [];
+  Object.assign(g, {
+    snd: { syncMute() {} }, contactEvents: [], vw: 390, vh: 844,
+    checkLink() { seen.push([!!this.joy, !!this.passHold]); this.stalled = true; }
+  });
+  g.el.joy = {style: {}};
+  g.joy = {id: 2, x: 1, y: 0, height: 844};
+  send("sbt", "pointerdown", 1000, 1000);
+  // ResizeObserver'ın boyutu güncel ama pencerenin resize olayı henüz gelmedi.
+  function frame(w, h, now) {
+    page.innerWidth = g.el.wrap.clientWidth = w;
+    page.innerHeight = g.el.wrap.clientHeight = h;
+    g.sizeDirty = true;
+    g.frame(now);
+    assert.ok(!g.errLogged);
+    assert.equal(g.sizeDirty, false);
+  }
+  frame(390, 784, 1016);
+  frame(844, 390, 1032);
+  assert.deepEqual(seen, [[true, true], [false, false]]);
+  send("sbt", "pointerup", 1070, 1070);
+  assert.equal(kicks.length, 0);
+});

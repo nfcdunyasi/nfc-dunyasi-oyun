@@ -8996,8 +8996,12 @@ Object.assign(Game.prototype, {
     dt = Math.min(dt, 0.05);
     try {
       if (!this.sizeObserver || this.sizeDirty) {
-        this.vw = this.el.wrap.clientWidth;
-        this.vh = this.el.wrap.clientHeight;
+        const w = this.el.wrap.clientWidth, h = this.el.wrap.clientHeight;
+        // Kapsayıcı pencerenin resize olayından önce dönebilir. Eski
+        // yönü yeni sahada yürütmeden ve sunucuya göndermeden önce denetle.
+        if (w !== this.vw || h !== this.vh) this.syncInputSize?.();
+        this.vw = w;
+        this.vh = h;
         this.sizeDirty = false;
       }
       this.checkLink(performance.now());
