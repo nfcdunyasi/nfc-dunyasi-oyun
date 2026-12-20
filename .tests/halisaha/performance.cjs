@@ -1294,3 +1294,86 @@ test("On dakikada dönem sınırını aşan kareler süre kaydırmaz", () => {
   assert.equal(stats.lastPeriod.end, 600);
   assert.ok(Math.abs(stats.lastPeriod.fps - 1000 / 29) < 1e-6);
 });
+
+test("Son ölçüm temiz olsa da toparlanma boyunca yinelenen uzun karelerde ara boyutu dener", () => {
+  // Yağmurlu 5'e 5 maçta 31,89 sn'den önce alınan üç ölçüm.
+  const { q, width, feed } = measuredPitch();
+  assert.equal(width(),608);
+  for (const window of [
+    [[51,16.7],[32,16.6],[3,16.8],[1,33.4],[1,33.3]],
+    [[48,16.7],[4,16.8],[2,33.3],[1,33.4],[1,16.5],[32,16.6]],
+    [[50,16.7],[35,16.6],[5,16.8]]
+  ]) {
+    for (const [n,ms] of window) feed(n,ms);
+    assert.equal(q.frames,0);
+  }
+  assert.equal(width(),675);
+  feed(84,18);
+  assert.equal(width(),760);
+  feed(84,18);
+  assert.equal(width(),928);
+});
+
+test("Ara boyut kararı yalnız kesintisiz üç ölçümdeki gecikmeleri sayar", () => {
+  for (const reason of ["iki", "tek", "mola", "uzun ara", "yük", "yeniden"]) {
+    const { q, width, feed } = measuredPitch();
+    width();
+    feed(1,33.3); feed(82,18);
+    if (reason==="iki" || reason==="tek") {
+      if (reason==="iki") { feed(1,33.3); feed(82,18); }
+      else feed(84,18);
+    } else {
+      if (reason==="yeniden") q.startLow();
+      if (reason==="mola") q.step(19,false,true);
+      if (reason==="uzun ara") q.step(520,true,true);
+      if (reason==="yük") { feed(1,50); feed(81,18); }
+      feed(168,18);
+      assert.equal(width(),608,reason);
+    }
+    feed(84,18);
+    assert.equal(width(),reason==="iki" ? 675 : 760,reason);
+  }
+});
+
+test("Doğrudan yükselişte yinelenen ağır takılmalarda 1,5 saniye beklemez", () => {
+  for (const reason of ["yük", "tek", "kesinti", "sabit"]) {
+    const {q, width, feed} = measuredPitch();
+    width();
+    feed(252,18);
+    assert.equal(width(),760);
+    const frames = [33.3,50,33.3,33.3,33.4,50,33.3,33.3,33.3,33.3,33.4,33.3,33.4,16.7,49.9];
+    if (reason==="tek") { frames[5]=33.4; frames[14]=33.4; }
+    if (reason==="sabit") frames.fill(33.4);
+    for (const [i,ms] of frames.entries()) {
+      if (reason==="kesinti" && i===7) q.step(50,false,true);
+      if (i<14) assert.equal(width(),760);
+      feed(1,ms);
+    }
+    assert.equal(width(),reason==="yük" ? 608 : 760,reason);
+  }
+});
+
+test("Ara boyut denemesinde sık bütçe aşımı ve iki takılma varsa ikinci ölçümü beklemez", () => {
+  for (const reason of ["tekrar", "tek", "seyrek", "mola", "eşik"]) {
+    const { q, feed, width, recover } = measuredPitch();
+    recover();
+    // Kale önü atağında 675 pikselde 62 aralık. 27'si 25 ms'nin, 10'u 33,3 ms'nin üzerinde.
+    if (reason==="tekrar" || reason==="mola") {
+      if (reason==="mola") q.step(80,false,true);
+      for (const [n,ms] of [[18,16.7],[14,16.6],[3,16.8],[2,33.2],[15,33.3],[6,33.4],[1,50.1],[1,49.9],[1,33.5]]) feed(n,ms);
+      assert.equal(width(),675);
+      feed(1,33.4);
+    } else {
+      // Tek takılma, seyrek uzun kare veya tam %10 bütçe aşımı geri dönüş için yetmez.
+      const drops = reason==="tek" ? 1 : 2;
+      const late = reason==="eşik" ? 7 : 9;
+      const near = reason==="seyrek" ? 15 : 22;
+      feed(drops,50);
+      feed(late-drops,33.4);
+      feed(near-late,33.3);
+      feed(70-near,(1500-drops*50-(late-drops)*33.4-(near-late)*33.3)/(70-near));
+    }
+    assert.equal(q.frames,0,reason);
+    assert.equal(width(),reason==="tekrar" ? 608 : 675,reason);
+  }
+});

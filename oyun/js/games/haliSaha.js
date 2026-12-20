@@ -3852,7 +3852,7 @@ class PitchDensity {
     this.level = 0;
     this.goalFrames = this.goalDrops = 0;
     this.goalSlow = false;
-    this.riseChecks = 0;
+    this.riseChecks = this.riseNearLimit = 0;
     this.fromMid = this.waitForStable = this.wasBusy = this.riseStall = this.fieldStall = false;
     this.midStep = this.midRecovery = this.canStep = false;
     this.holdDetail = false;
@@ -3930,16 +3930,18 @@ class PitchDensity {
     this.level = 2;
     this.midStep = this.midRecovery = false;
     this.holdDetail = false;
-    this.riseChecks = 0;
-    this.riseStall = this.fieldStall = false;
+    this.resetSamples();
     this.waitForStable = true;
+  }
+  resetSamples() {
+    this.riseChecks = this.riseNearLimit = 0;
+    this.riseStall = this.fieldStall = this.midRecovery = this.wasBusy = false;
+    this.elapsed = this.frames = this.nearLimit = this.overBudget = this.drops = this.slow = this.fast = 0;
   }
   step(ms, active, lowest) {
     if (!lowest) { this.level = 0; this.midStep = this.waitForStable = this.holdDetail = false; }
     if (!lowest || !active || ms <= 0 || ms > 500) {
-      this.riseChecks = 0;
-      this.riseStall = this.fieldStall = this.midRecovery = false;
-      this.elapsed = this.frames = this.nearLimit = this.overBudget = this.drops = this.slow = this.fast = 0;
+      this.resetSamples();
       return;
     }
     this.elapsed += ms;
@@ -3956,8 +3958,11 @@ class PitchDensity {
     const saturated = (this.level < 2 || this.midStep) && mean > 25 && this.nearLimit * 2 > this.frames;
     // Yeni boyutta bir takılmaya sık bütçe aşımı da eşlik ediyorsa
     // tam ölçümü bekleme. Tek gecikme veya 33,4 ms yuvarlaması yetmez.
-    const stalling = saturated && this.drops > 0 && this.overBudget * 10 > this.frames;
-    const early = this.holdDetail && this.riseChecks > 0 && stalling && this.elapsed + 1e-6 >= 500;
+    const frequentMiss = this.overBudget * 10 > this.frames;
+    const stalling = saturated && this.drops > 0 && frequentMiss;
+    // Doğrudan yükselişte tampon değişiminin tek seferlik maliyetini ayır.
+    const directStall = this.level === 1 && !this.fromMid && this.canStep && this.drops >= 2;
+    const early = (this.holdDetail || directStall) && this.riseChecks > 0 && stalling && this.elapsed + 1e-6 >= 500;
     if (!early && this.elapsed + 1e-6 < 1500) return;
     // Ortalama iyi görünse de 60 Hz'de üç yenileme süren kareleri yakala.
     // 30 FPS sınırındaki 33,3 / 33,4 ms farkı kaliteyi düşürmesin.
@@ -3997,7 +4002,9 @@ class PitchDensity {
     // uzun kareyle geri dönme, akıcı bir ölçümde denemeyi hemen bitir.
     // Geri döndüğümüz ara boyutta da dört kareden biri iki yenileme
     // sürüyor ve zaman bütçesi aşılıyorsa ikinci kez aynı boyutu seçme.
-    const stillBusy = this.waitForStable && midBusy;
+    // İlk ara boyut denemesinde de aralıkların %10'dan fazlası bütçeyi
+    // aştıysa ve iki ayrı takılma olduysa ikinci ölçümü bekleme.
+    const stillBusy = midBusy && (this.waitForStable || (frequentMiss && this.drops >= 2));
     const rollback = this.riseChecks > 0 && (uneven || saturated || stillBusy || worsening);
     // Yükselişten çok sonra da kale önü ağırlaşabilir. İki tam ölçümde
     // de takılma ve sık bütçe aşımı varsa önce ara boyuta dön. Sabit 30
@@ -4016,6 +4023,9 @@ class PitchDensity {
     this.riseChecks = headroom ? 0 : Math.max(0, this.riseChecks - 1);
     const quickRise = !busy && mean <= 20 && this.drops === 0 && !this.waitForStable && !this.midRecovery;
     this.fast = mean < 25 && headroom ? this.fast + 1 : 0;
+    // Son ölçüm temiz olsa da önceki iki ölçümde birden fazla uzun kare
+    // varsa ara boyutu dene. Yeni seriye eski gecikmeleri taşıma.
+    this.riseNearLimit = this.fast > 1 ? this.riseNearLimit + this.nearLimit : this.nearLimit;
     if (this.level < 3 && (returnToMid || rollback || sustainedDrops || mean > (this.level < 2 ? 42 : 50) || this.slow >= 2)) {
       this.fieldStall = false;
       this.waitForStable = returnToMid || rollback || this.midStep;
@@ -4037,7 +4047,8 @@ class PitchDensity {
       } else {
         this.fromMid = this.midStep;
         this.holdDetail = this.fromMid && this.nearLimit > 0;
-        this.midStep = !this.fromMid && this.level === 2 && this.canStep && this.waitForStable && this.nearLimit > 0;
+        this.midStep = !this.fromMid && this.level === 2 && this.canStep && this.waitForStable &&
+          (this.nearLimit > 0 || this.riseNearLimit >= 2);
         if (!this.midStep) this.level--;
       }
       this.riseChecks = 2;
