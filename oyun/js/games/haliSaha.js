@@ -3859,6 +3859,7 @@ class PitchDensity {
     this.fromMid = this.waitForStable = this.midStep = this.canStep = false;
     this.holdDetail = false;
     this.firstDropEnd = this.lastDropStart = 0;
+    this.sampleField(0, false);
     this.resetSamples();
     this.opening = true;
     this.introLate = this.probes = this.late = this.probeTime = 0;
@@ -3944,6 +3945,30 @@ class PitchDensity {
   resetWindow() {
     this.elapsed = this.frames = this.shortFrames = this.nearLimit = this.overBudget = this.drops = 0;
     this.missPeriods = 0;
+  }
+  // 6 → 5 geçişinde çözünürlüğü değiştirmeden uzak ayrıntıyı yönet.
+  // Bu ölçümler 6. kademenin çözünürlük denemelerine karışmasın.
+  sampleField(ms, enabled) {
+    if (!enabled || !(ms > 0 && ms <= 500)) {
+      this.lightField = false;
+      this.fieldChecks = this.fieldTime = this.fieldFrames = this.fieldLate = this.fieldDrops = 0;
+      return;
+    }
+    this.fieldTime += Math.min(ms, 80);
+    this.fieldFrames++;
+    if (ms > 33.3 + 1e-6) this.fieldLate++;
+    if (ms > 42) this.fieldDrops++;
+    if (this.fieldTime + 1e-6 < 500) return;
+    // 33,4 ms yuvarlaması veya tek bir uzun kare düşüşe yetmez.
+    const mean = this.fieldTime / this.fieldFrames;
+    const busy = mean > 23 && this.fieldDrops > 0 && this.fieldLate * 10 > this.fieldFrames;
+    const clear = mean <= 20.5 && !this.fieldDrops && this.fieldLate * 20 <= this.fieldFrames;
+    this.fieldChecks = (this.lightField ? clear : busy) ? this.fieldChecks + 1 : 0;
+    if (this.fieldChecks >= (this.lightField ? 3 : 2)) {
+      this.lightField = !this.lightField;
+      this.fieldChecks = 0;
+    }
+    this.fieldTime = this.fieldFrames = this.fieldLate = this.fieldDrops = 0;
   }
   step(ms, active, lowest) {
     if (!lowest) { this.level = 0; this.midStep = this.waitForStable = this.holdDetail = false; }
@@ -6879,10 +6904,17 @@ Object.assign(Game.prototype, {
     return this.q?.lv === 6 && (this.pitchDensity?.level >= 2 ||
       (this.vw > 0 && width > 0 && width <= Math.round(this.vw * 0.72)));
   },
+  canTrimField(width, distance) {
+    return this.q?.lv === 5 && window.__qKilit == null && width <= Math.round(this.vw * 0.72) &&
+      this.view.phase === 'play' && this.view.sub === 'live' && !this.view.drill && !this.rpOn &&
+      !this.stalled && this.perf.last != null && this.drawWidth === this.vw && this.drawHeight === this.vh &&
+      !(this.cam.pk > 0.02 || this.cam.ce > 0.02) && distance >= 13;
+  },
   // Ara boyuttan çıkarken ve yükün sürüp sürmediğini ölçerken önce
   // çim ve çevre süzmesini hafiflet. Tekrar ve yakın çekimi koru.
   compactField() {
     const density = this.pitchDensity;
+    if (this.q?.lv === 5) return !!this.measureField && density.lightField;
     return this.compactPitch() || (this.q?.lv === 6 && !this.rpOn && this.view?.sub === 'live' &&
       (density?.holdDetail === true || density?.fieldStall === true));
   },
@@ -7985,9 +8017,12 @@ Object.assign(Game.prototype, {
     this.athR.vp = mt.VP;
     this.athR.playerPixels = 1.8 * Hp * mt.P[5] * 0.5;
     this.athR.compactReplay = !!replay && this.compactPitch();
-    this.athR.fieldView = this.q?.lv === 6 && v.phase === 'play' && !this.rpOn &&
+    const distance = Math.hypot(c.ex - c.lx, c.ey - c.ly, c.ez - c.lz);
+    this.measureField = this.canTrimField(Wp, distance);
+    const wide = this.q?.lv === 6 || (this.measureField && this.pitchDensity.lightField);
+    this.athR.fieldView = wide && v.phase === 'play' && !this.rpOn &&
       v.sub !== 'pen' && v.sub !== 'goal' && !(c.pk > 0.02 || c.ce > 0.02) &&
-      Math.hypot(c.ex - c.lx, c.ey - c.ly, c.ez - c.lz) >= 10;
+      distance >= 10;
     const sun = norm3c(tod.sunD);
     const moon = tod.stars ? norm3c([-0.35 * c.side, 0.42, -0.85 * c.side]) : [0, -1, 0];
     const rain = this.rainy(), snow = this.snowy();
@@ -8009,8 +8044,7 @@ Object.assign(Game.prototype, {
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
     const fogA = rain ? 48 : snow ? 38 : 70, fogB = rain ? 160 : snow ? 150 : 210;
     const mid = !X.shdOff && this.q?.lv === 3 && this.midTurf;
-    const distant = X.shdOff && !snow && !this.rpOn && this.q?.lv === 6 &&
-      Math.hypot(c.ex - c.lx, c.ey - c.ly, c.ez - c.lz) >= 13;
+    const distant = X.shdOff && !snow && !this.rpOn && wide && distance >= 13;
     const turf = (distant && this.wideTurf) || (X.shdOff && this.fastTurf) || mid || this.turfProg;
     const env = X.shdOff && this.envProg;
     // Uzak kamerada kaleler ve oyuncular çimden önce derinlik yazsın.
@@ -8856,6 +8890,7 @@ Object.assign(Game.prototype, {
         pauseRecovery = lowest && !sample;
         this.lastDrillRun = drillRun;
         this.pitchDensity.step(raw * 1000, sample, lowest);
+        this.pitchDensity.sampleField(raw * 1000, automatic && sample && this.measureField);
         this.pitchDensity.goalSample(raw * 1000, lowest && match && v.sub === 'goal');
         this.perf.sample(now, active);
         this.lastDraw = now; this.drawWidth = this.vw; this.drawHeight = this.vh;
@@ -8874,7 +8909,7 @@ Object.assign(Game.prototype, {
         this.fastFor = this.slowFor = this.frameAvg = 0;
         this.q.act = 0;
       } else if (!this.q || this.view?.phase === 'play' || window.__qKilit != null) {
-        if (this.pitchDensity?.limited && this.q?.lv === 6) this.fastFor = 0;
+        if ((this.pitchDensity?.limited && this.q?.lv === 6) || this.pitchDensity?.lightField) this.fastFor = 0;
         autoRes(this, this.slowFrames >= 3 ? 0.24 : raw);
       }
     } catch (e) {

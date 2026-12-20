@@ -1126,6 +1126,63 @@ test("Küçük sahada kalite 6'dan 5'e çıkarken tek örnekli çizim kesilmez",
   }
 });
 
+test("Küçük saha iki ağır ölçümden sonra hafifler, üç akıcı ölçümle ayrıntıyı geri alır", () => {
+  const q = new PitchDensity();
+  const run = (n,ms) => { for(let i=0;i<n;i++) { q.step(ms,true,false); q.sampleField(ms,true); } };
+  run(10,50);
+  assert.equal(q.lightField,false);
+  run(10,50);
+  assert.equal(q.lightField,true);
+  assert.equal(q.level,0);
+  run(50,20);
+  assert.equal(q.lightField,true);
+  run(25,20);
+  assert.equal(q.lightField,false);
+  run(20,50);
+  q.sampleField(16,false);
+  assert.equal(q.lightField,false);
+});
+
+test("Tek takılma, 30 Hz yuvarlaması veya kesintili yük küçük sahayı hafifletmez", () => {
+  const q = new PitchDensity();
+  const run = (n,ms) => { for(let i=0;i<n;i++) q.sampleField(ms,true); };
+  run(60,33.4);
+  run(1,140);
+  run(90,16.7);
+  assert.equal(q.lightField,false);
+  for (const gap of [0,501,null]) {
+    run(10,50);
+    q.sampleField(gap || 0,gap!==null);
+    run(10,50);
+    assert.equal(q.lightField,false);
+    q.sampleField(16,false);
+  }
+});
+
+test("Ayrıntı azaltma yalnız küçük tamponlu otomatik canlı geniş kameraya aittir", () => {
+  const body = src.slice(src.indexOf("  compactPitch(width"),src.indexOf("  initGL() {"));
+  const win = {};
+  const methods = Function("window","return ({" + body + "})")(win);
+  const base = { ...methods, view:{phase:"play",sub:"live"}, q:{lv:5}, vw:844, vh:390,
+    drawWidth:844, drawHeight:390, perf:{last:123}, cam:{}, pitchDensity:{lightField:true} };
+  function check(allowed, changes={}, width=540, distance=15) {
+    const g = {...base,el:{cv:{width}},...changes};
+    g.measureField = g.canTrimField(width,distance);
+    assert.equal(g.measureField,allowed);
+    assert.equal(g.compactField(),allowed);
+    assert.equal(g.compactPitch(width),false);
+  }
+  check(true);
+  check(true,{},608,13);
+  check(false,{},609);
+  check(false,{},540,12);
+  for (const sub of ["ko","intro","goal","pen"]) check(false,{view:{phase:"play",sub}});
+  for (const alt of [{view:{...base.view,drill:{}}},{rpOn:true},{stalled:true},{perf:{last:null}},
+    {q:{lv:4}},{drawHeight:844},{cam:{ce:0.5}},{cam:{pk:0.5}}]) check(false,alt);
+  win.__qKilit=5;
+  check(false);
+});
+
 test("Santra, tekrar ve bağlantı dönüşü düşük kalitede sahte hızlanma oluşturmaz", () => {
   const body = src.slice(src.indexOf("  frame(now) {"),src.indexOf("  restore() {"));
   const win = {}, empty = () => {};
