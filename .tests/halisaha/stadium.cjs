@@ -893,7 +893,7 @@ test("Çizgiler ve çevre ortak köşeleri paylaşırken tüm renkler, normaller
   }
 });
 
-test("Yüksek iç kamerada yalnız iki binanın arka duvarı atlanır", () => {
+test("Yüksek iç kamerada bina, saçak ve panonun yalnız alt ve dış yüzleri atlanır", () => {
   const gl = {
     createBuffer: () => ({}),
     bindBuffer(_, buffer) { this.bound = buffer; },
@@ -904,12 +904,20 @@ test("Yüksek iç kamerada yalnız iki binanın arka duvarı atlanır", () => {
   assert.equal(mesh.field.ib, mesh.ib);
   assert.deepEqual(mesh.field.parts, mesh.parts.slice(1));
   assert.equal(mesh.parts[0].first, 0);
-  assert.equal(mesh.parts[0].end, 12);
-  for (let i = 0; i < 12; i++) {
+  const ends = [HS.HX + 11.6, HS.HX + 5.8, HS.HX + 0.17];
+  const bottoms = [0, 6.02, 3.98];
+  assert.equal(mesh.parts[0].end, 72);
+  for (let i = 0; i < 72; i++) {
     const offset = mesh.ib.data[i] * 10;
-    const side = i < 6 ? -1 : 1;
-    assert.equal(mesh.b[offset], Math.fround(side * (HS.HX + 11.6)));
-    assert.equal(mesh.b[offset + 3], side);
+    const side = i < 36 ? -1 : 1;
+    const box = Math.floor(i / 12) % 3;
+    if (i % 12 < 6) {
+      assert.equal(mesh.b[offset + 1], Math.fround(bottoms[box]));
+      assert.equal(mesh.b[offset + 4], -1);
+    } else {
+      assert.equal(mesh.b[offset], Math.fround(side * ends[box]));
+      assert.equal(mesh.b[offset + 3], side);
+    }
   }
   const submit = Function("HX", "detailOn", "drawPitchDetail", "drawStatic",
     part("function drawEnvironment(", "// Opak geçişten") + "return drawEnvironment;"

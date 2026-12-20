@@ -42,7 +42,7 @@ function timedControls(t) {
     perf: { touch() {} }, takeControl() {}, pickMate: () => 2,
     windUp: (...args) => kicks.push(args),
   });
-  const page = { addEventListener() {} };
+  const page = { innerWidth: 390, innerHeight: 844, addEventListener() {} };
   for (const k of ["pb","sbt","ubt","tbt","wrap","take","retry"]) {
     g.el[k] = {
       addEventListener(name, fn) { this[name] = fn; },
@@ -57,8 +57,33 @@ function timedControls(t) {
     g.el[button][type]({ type, timeStamp, pointerId: 4, pointerType: "touch", isTrusted: true,
       preventDefault() {}, stopPropagation() {}, ...extra });
   }
-  return { g, send, kicks, setNow(at) { now = at; }, advance(at) { now = at; g.releaseLongShot(); } };
+  return { g, send, kicks, page, setNow(at) { now = at; }, advance(at) { now = at; g.releaseLongShot(); } };
 }
+
+test("Kademeli daralmada ilk parmağı esas al, yeni dokunuşun ölçüsünü yenile", t => {
+  const { g, send, kicks, page } = timedControls(t);
+  Object.assign(g, { snd: { syncMute() {} }, contactEvents: [] });
+  g.el.joy = { style: {} };
+  g.perf.pause = () => {};
+  const resize = h => { page.innerHeight = h; g.onResize(); };
+  send("pb", "pointerdown", 1000, 1000);
+  resize(784);
+  resize(724);
+  assert.ok(g.charge);
+  resize(664);
+  assert.equal(g.charge, null);
+  send("pb", "pointerup", 1300, 1300);
+  assert.equal(kicks.length, 0);
+  send("sbt", "pointerdown", 1400, 1400);
+  resize(744);
+  assert.ok(g.passHold);
+  send("sbt", "pointercancel", 1500, 1500);
+  send("pb", "pointerdown", 1600, 1600);
+  resize(824);
+  assert.ok(g.charge);
+  send("pb", "pointerup", 1800, 1800);
+  assert.equal(kicks.length, 1);
+});
 
 test("Parmak düğmeye kilitlenemezse sahada bırakılan pas ve şut bir kez işlenir", t => {
   const { g, send, kicks } = timedControls(t);

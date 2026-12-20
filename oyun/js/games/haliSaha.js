@@ -1184,7 +1184,7 @@ function drawStatic(X, mesh, vp, glow = 1, bind) {
   range.n = 0;
   for (let i = 0; i <= parts.length; i++) {
     const part = parts[i];
-    // Alan görünümü ilk duvarı atlar. Parça sayısıyla ilerle, mutlak
+    // Alan görünümü ilk grubu atlar. Parça sayısıyla ilerle, mutlak
     // indeks kullanma. Döngünün son adımı bekleyen aralığı yine çizer.
     if (part?.block && !boxInFrame(part.block, vp)) {
       i += part.block.size - 1;
@@ -1243,13 +1243,13 @@ function drawPitchDetail(X, compact, draw, mesh, matrix) {
 
 function environmentMesh(X, sign, seed) {
   const mesh = staticMesh(X, (mb, split) => envModel(mb, sign, seed, split), true, 42, 4);
-  // İlk grup iki binanın dış duvarları. İki görünüm aynı tamponları kullanır.
+  // İlk grup alttan veya dışarıdan görünen yüzler. İki görünüm aynı tamponları kullanır.
   mesh.field = { ...mesh, parts: mesh.parts.slice(1) };
   return mesh;
 }
 
 function drawEnvironment(X, mesh, vp, compact = false, camera, wideLive = false) {
-  // Çatı 6,5 m. Yakın ve dış çekimlerde dört duvarı da koru.
+  // Çatı 6,5 m. Yakın ve dış çekimlerde tüm yüzleri koru.
   if (camera && Math.abs(camera.cx) < HX - 0.6 && camera.cy > 7) mesh = mesh.field;
   // Geniş oyun kamerasında asfalt ve binaların ince dokusu piksel
   // altında kalır. Geometri, yansıma ve renk aynı programda korunur.
@@ -1297,18 +1297,24 @@ function envModel(mb, mbT, seed, split) {
   const R = KY_R(seed);
   const asph = C('#2c3038'), curb = C('#8e96a1'), pave = C('#4a4f58');
   const up = [0, 1, 0];
-  // Kale arkasındaki binaların arka duvarlarını
-  // ilk grupta tut. Yüksek saha kamerası bunları göremez.
   const steel = C('#243249', -0.25), dark = C('#0e192b'), led = C('#cdf8ff', 0.85);
-  function club(s, outside) {
+  // Yüksek iç kamerada kapalı kutuların tabanını ve sahaya ters
+  // bakan yüzünü hiçbir açıdan göremeyiz. Dış çekimler için sakla.
+  const skipOutside = s => s > 0 ? 'br' : 'bl';
+  function club(s, skip) {
     const front = s * (HX + 5.6);
-    // MB.box solda l, sağda r yüzünü kullanır. İlk geçişte yalnız
-    // dış yüzü, ikinci geçişte kutunun kalan beş yüzünü ekle.
-    const skip = outside ? (s > 0 ? 'tbfkl' : 'tbfkr') : (s > 0 ? 'r' : 'l');
     mb.box(front + s * 3 - 3, 0, -11, front + s * 3 + 3, 6.5, 11, steel, skip);
+    mb.box(front - s * 0.8 - 1, 6.02, -11.3, front - s * 0.8 + 1, 6.5, 11.3, dark, skip);
   }
-  club(-1, true);
-  club(1, true);
+  function scoreboard(s, skip) {
+    const x = s * (HX + 0.04);
+    mb.box(x - 0.13, 3.98, -3.88, x + 0.13, 6.10, 3.88, dark, skip);
+  }
+  for (const s of [-1, 1]) {
+    const skip = s > 0 ? 'tfkl' : 'tfkr';
+    club(s, skip);
+    scoreboard(s, skip);
+  }
   split();
   // kafesin dibinde beton bant
   const P = rimPath(-0.08, 1);
@@ -1322,6 +1328,9 @@ function envModel(mb, mbT, seed, split) {
   // Kale arkasındaki camlı kulüp katı, oyuncu tüneli ve kafese asılı skor ekranı.
   for (const s of [-1, 1]) {
     const front = s * (HX + 5.6), accent = C(TEAM[s > 0 ? 1 : 0].hex, 1);
+    // Yakındaki pano, örttüğü cephe piksellerinden önce derinlik yazsın.
+    scoreboard(s, skipOutside(s));
+    split();
     const facade = (d, y, z, h, w, col) => {
       const x = front - s * d;
       mb.quad([x, y, z], [x, y, z + w], [x, y + h, z + w], [x, y + h, z], col, [x + s, y, z]);
@@ -1335,17 +1344,12 @@ function envModel(mb, mbT, seed, split) {
     facade(0.04, 0, -2.54, 2.68, 5.08, C('#050910'));
     facade(0.05, 2.82, -10.93, 0.22, 21.86, accent);
     // Çatı saçağı duvarla aynı yükseklikte, en üstte kalmalı.
-    club(s, false);
     facade(1.81, 6.11, -11.25, 0.1, 22.5, led);
-    mb.box(front - s * 0.8 - 1, 6.02, -11.3, front - s * 0.8 + 1, 6.5, 11.3, dark);
-    // Skor panosunun yakın çerçevesi, gerideki saçak ve duvarların
-    // sınırlarını genişletmesin.
+    club(s, skipOutside(s));
     split(12);
     const x = s * (HX + 0.04);
-    mb.box(x - 0.13, 3.98, -3.88, x + 0.13, 6.10, 3.88, dark);
     const face = x - s * 0.17;
     mbT.tquad([face, 4.1, -s * 3.76], [face, 4.1, s * 3.76], [face, 5.98, s * 3.76], [face, 5.98, -s * 3.76], 0, 0, 1, 1, [x, 4, 0]);
-    split(12);
   }
   // uzak apartmanlar (ışıklı pencereler)
   for (let i = 0; i < 46; i++) {
@@ -4572,6 +4576,11 @@ class Game {
     window.addEventListener('online', this.onRetry);
     // Her tuş yalnız kendi parmağını dinler. İptal edilen bir dokunuş vuruş üretmez.
     const active = new Map();
+    // Animasyonlu daralmada ikinci parmak ilk dokunuşun ölçüsünü değiştirmesin.
+    let touchHeight;
+    const beginTouch = () => {
+      if (!active.size && !this.joy) touchHeight = window.innerHeight;
+    };
     // Yakalama desteklenmezse parmak düğmeden sahaya kayabilir.
     // Aynı parmağın kalan hareketlerini oyun alanından takip et.
     const uncaptured = new Map();
@@ -4584,6 +4593,7 @@ class Game {
         if (!this.buttonMatches(btn)) return;
         this.takeControl();
         this.perf.touch(e);
+        beginTouch();
         active.set(btn, e.pointerId);
         btn.classList.add('on');
         try {
@@ -4633,6 +4643,7 @@ class Game {
       if ((this.lefty ? area.width - x : x) > area.width * 0.55) return;
       this.perf.touch(e);
       this.takeControl();
+      beginTouch();
       this.joy = { id: e.pointerId, bx: x, by: y, left: area.left, top: area.top, x: 0, y: 0 };
       this.el.joy.style.display = 'block';
       this.el.joyh.classList.add('off');
@@ -4734,8 +4745,10 @@ class Game {
     this.onResize = () => {
       this.sizeDirty = true;
       const w = window.innerWidth, h = window.innerHeight;
+      const smallChange = from => Math.abs(h - from) <= Math.min(120, Math.max(h, from) * 0.25);
+      const start = active.size || this.joy ? touchHeight : null;
       const bar = w === width && (w > h) === (width > height) &&
-        Math.abs(h - height) <= Math.min(120, Math.max(h, height) * 0.25);
+        smallChange(height) && (start == null || smallChange(start));
       width = w;
       height = h;
       if (!bar) this.onBlur();
