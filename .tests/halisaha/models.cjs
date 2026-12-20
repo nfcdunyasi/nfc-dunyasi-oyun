@@ -887,3 +887,40 @@ test("İlk dilim maskelenince kutupta kalan üçgenin yönü ve rengi korunur", 
     assert.deepEqual(points, upper ? [[0,1,0.5],[0,0,0],[1,0,0]] : [[1,0,0],[0,0,0],[0,1,1]]);
   }
 });
+
+test("Forma programı ilk kadro yüklenirken yalnız ara tampona ve bağlam başına bir kez hazırlanır", () => {
+  const gl = {
+    bindFramebuffer(_, fb) { calls.push(fb); },
+    enable() {}, disable() {}, clear() {},
+    bindTexture(_, tex) { assert.equal(tex, actor.tex); },
+    uniform1i(_, n) { assert.equal(n, 0); },
+    uniform4fv(_, bones) { assert.ok(bones.some(v => v !== 0) && bones.every(Number.isFinite)); }
+  };
+  const calls = [], actor = {tex:{}, distant:{n:120}}, saved = {...actor};
+  for (const fb of [1,2]) {
+    const r = new AthR({gl, mkProg: () => ({u:{}}), shdOff:true, surface:{fb}});
+    r.use = p => assert.equal(p, r.fast);
+    r.drawMesh = mesh => calls.push(mesh.n);
+    r.end = () => calls.push("end");
+    r.begin({}, {}, {});
+    r.primeField(actor, 3400);
+    r.primeField({}, 9000);
+    r.primeField(actor, 9000);
+    r.primeField(actor, 8000);
+    assert.deepEqual(actor, saved);
+  }
+  assert.deepEqual(calls, [1,120,"end",null,2,120,"end",null]);
+});
+
+test("Maç ışığı zaten kullanıldıysa veya tampon yoksa ek çizim yapılmaz", () => {
+  const r = new AthR({gl:{}, mkProg: () => ({u:{}}), shdOff:true});
+  const actor = {tex:{}, distant:{n:6}};
+  r.begin({}, {}, {});
+  r.primeField(actor, 8000);
+  r.X.surface = {fb:1};
+  r.closeLight = false;
+  r.primeField(actor, 8000);
+  r.closeLight = undefined;
+  r.fast = null;
+  r.primeField(actor, 8000);
+});

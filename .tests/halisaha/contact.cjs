@@ -316,3 +316,23 @@ test("Canlı vuruş sesi eksikse penaltı yolundan tek bir tekrar sesi kurtarıl
     assert.deepEqual(sounds,["replay","kick"]);
   }
 });
+
+test("Düşük kare hızında penaltı tek aralıkta çizgiyi geçerse tekrar vuruşu bir kez duyulur", () => {
+  for (const side of [-1,1]) for (const mode of ["lost","old","wide","other","short","live"]) {
+    const {g,goal,sounds} = deadBallReplay("pen");
+    const spot = side * 14.5;
+    const samples = [-1800,-1300,-850,-640,-505,-170,30,180,400];
+    g.rec = samples.map((t,i) => ({
+      t:goal+t, time:t/1000, E:[], penalty:i<5 && mode!=="live",
+      b:[i<5 ? spot : side*(mode==="other" ? -20.6 : mode==="short" ? 19 : 20.6),
+        HS.BR, i<5 ? 0 : mode==="wide" ? 4 : 2.25, ...new Float32Array(9)]
+    }));
+    g.rp.strike = mode==="old" ? {fx:"pass",at:goal-5000,power:1} : null;
+    assert.equal(g.stepReplay(),true);
+    g.rpOn = true;
+    g.rp.at = performance.now()-1360/0.6;
+    g.stepReplay();
+    g.stepReplay();
+    assert.deepEqual(sounds, ["old","lost"].includes(mode) ? ["replay","kick"] : ["replay"], mode);
+  }
+});

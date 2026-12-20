@@ -3312,6 +3312,31 @@ class AthR {
     }
     gl.activeTexture(gl.TEXTURE0); gl.uniform1i(u.uTex, 0);
   }
+  // İlk kullanımda sürücü iskeletli çizimi hazırlayabilir. Lobi görüntüsü
+  // ekrana aktarıldıktan sonra, boşta kalan saha tamponunu bir kez kullan.
+  // Geri sayımın sonuna yetişmeye çalışma. Yeni bağlamda AthR da yenilenir.
+  primeField(actor, timeLeft) {
+    const { gl, surface } = this.X;
+    if (!(timeLeft > 5000) || this.closeLight !== undefined || !this.fast ||
+        !this.frame || !surface?.fb || !actor?.distant || !actor.tex) return;
+    const pose = new Ath();
+    pose.solve(0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, surface.fb);
+    try {
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.enable(gl.DEPTH_TEST);
+      this.use(this.fast);
+      gl.uniform1i(this.fast.u.uClose, 0);
+      gl.bindTexture(gl.TEXTURE_2D, actor.tex);
+      gl.uniform4fv(this.fast.u.uB, pose.S);
+      this.drawMesh(actor.distant, false);
+      this.closeLight = false;
+    } finally {
+      this.end();
+      gl.disable(gl.DEPTH_TEST);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    }
+  }
   draw(actor, a, goalBackground = false) {
     const m = this.mesh(actor, a, true, goalBackground);
     if (!m || (m.bounds && !skinInFrame(a, this.vp, m.bounds))) return;
@@ -7511,6 +7536,10 @@ Object.assign(Game.prototype, {
   // Sıra bekleyen eski oyuncuları tutmamak için güncel kadroya bak.
   prepareRoster() {
     if (!this.X || this.lost || this.pitchDensity.opening || this.el.settings.open || document.hidden) return;
+    if (this.q?.lv === 6 && this.X.surface?.fb && this.athR.closeLight === undefined &&
+        this.ents[0]?.mm?.distant && this.lastT - this.lastDraw < 34) {
+      this.athR.primeField(this.ents[0].mm, this.view.startAt - this.srvNow());
+    }
     const e = this.ents.find(e => !e.mm);
     if (e) {
       const actor = this.entMesh(e);
@@ -7875,6 +7904,22 @@ Object.assign(Game.prototype, {
       // İlk dokunuşla atılan penaltı 800 ms'den kısa sürebilir. Yalnız
       // hazırlığı, vuruşu ve golü kapsayan kesintisiz kısa kaydı oynat.
       const brief = F.length > 0 && F[0].t > rp.g - 800;
+      // Seyrek kayıtta şutun bütün uçuşu iki poz arasına sığabilir.
+      // Yalnız doğrulanmış penaltı hazırlığından aynı kalenin içine
+      // geçişte, tekrarın topu hareket ettirdiği ilk ana ses bağla.
+      if (!brief && !rp.strike) {
+        for (let i = 2; i < F.length; i++) {
+          const prev = F[i - 1], next = F[i];
+          if (!prev.penalty || !F[i - 2].penalty || next.penalty || prev.t > rp.g) continue;
+          const [x, y, z] = next.b, dt = next.t - prev.t;
+          if (dt > 180 && dt <= 650 && Math.abs(x) >= HX && Math.abs(x) <= HX + GD + BR &&
+              Math.abs(z) <= GW / 2 && y <= GH && x * prev.b[0] > 0 &&
+              Math.hypot(prev.b[0] - F[i - 2].b[0], prev.b[2] - F[i - 2].b[2]) < 0.25) {
+            rp.strike = { at: prev.t, fx: 'kick', power: Math.min(1, Math.hypot(x - prev.b[0], z - prev.b[2]) * 1000 / (28 * dt)) };
+            break;
+          }
+        }
+      }
       const complete = !brief || (F[0].fromSpot && rp.strike?.at > F[0].t &&
         rp.strike.at <= rp.g && F[F.length - 1].t >= rp.g);
       if (F.length < 6 || !complete || F[F.length - 1].t < rp.g - 150 ||
