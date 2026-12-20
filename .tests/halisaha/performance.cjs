@@ -2835,3 +2835,61 @@ test("Geç giriş temiz seride doğrudan artışı ve moladan sonra yeni ölçü
   for (let i=0;i<3;i++) approachWindow(q,0,0);
   assert.equal(width(),675);
 });
+
+// Yağmurlu 5'e 5 maçında 760 → 675 sonrası ilk 766,6 ms.
+// 26 kareden 19'u uzun, altısı bütçeyi aşıyor. Takılma 516,6 ms'de başlıyor.
+const fallbackTimes = [
+  33.3,33.3,33.3,33.3,16.7,33.4,33.3,33.3,16.7,33.3,16.7,33.3,33.3,
+  16.7,16.7,33.3,33.4,33.3,50,16.6,33.3,33.4,33.4,16.6,33.4,33.3
+];
+
+function fallbackPitch() {
+  const stage = steadyPitch();
+  for (const dt of crowdedBox) stage.feed(1,dt);
+  assert.equal(stage.width(),675);
+  assert.equal(stage.q.waitForStable,true);
+  return stage;
+}
+
+test("760'tan indikten sonra yaygın ağır yük sürerse yarıda 608'e döner", () => {
+  const {q,feed,width} = fallbackPitch();
+  for (const dt of fallbackTimes.slice(0,-1)) feed(1,dt);
+  assert.equal(width(),675);
+  assert.equal(q.frames,25);
+  feed(1,fallbackTimes.at(-1));
+  assert.equal(width(),608);
+  assert.equal(q.frames,0);
+  assert.equal(q.waitForStable,true);
+  feed(168,18);
+  assert.equal(width(),608);
+  feed(84,18);
+  assert.equal(width(),760);
+});
+
+test("Ara boyuta inişte tek takılma, sabit yenileme ve kesinti erken düşürmez", () => {
+  for (const mode of ["toparlandı","tampon","yuvarlama","sabit","küme","ara"]) {
+    const {q,feed,width} = fallbackPitch();
+    const times = [...fallbackTimes];
+    if (mode==="toparlandı") times.splice(0,times.length,...midProbeEarly);
+    if (mode==="tampon") [times[0],times[18]] = [times[18],times[0]];
+    if (mode==="yuvarlama") times[18] = 33.4;
+    if (mode==="sabit") times.fill(33.4);
+    if (mode==="küme") times.sort((a,b)=>b-a);
+    for (const [i,dt] of times.entries()) {
+      if (mode==="ara" && i===16) q.step(16,false,true);
+      feed(1,dt);
+    }
+    assert.equal(width(),675,mode);
+    assert.ok(q.frames>0,mode);
+  }
+});
+
+test("İnişten sonra gecikme sürerse 750 ms sonrasındaki ilk takılmaya tepki verir", () => {
+  const {q,feed,width} = fallbackPitch();
+  for (const dt of fallbackTimes) feed(1,dt===50 ? 33.3 : dt);
+  feed(1,16.7);
+  assert.equal(width(),675);
+  feed(1,50);
+  assert.equal(width(),608);
+  assert.equal(q.frames,0);
+});

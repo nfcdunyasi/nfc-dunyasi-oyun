@@ -4483,10 +4483,12 @@ class PitchDensity {
     const midLoad = this.midStep && this.elapsed + 1e-6 >= 750 && this.missPeriods === 0b11 &&
       frequentMiss && this.shortFrames * 4 > this.frames;
     const halfway = this.elapsed - ms + 1e-6 < 750;
-    // İlk denemede tampon değişiminin ilk 100 ms'sindeki takılmayı sayma.
-    // Yarıda veya hemen ardından yeni bir takılma gelirse yükü kontrol et.
-    const failedTrial = midLoad && this.riseChecks === 2 && !this.waitForStable &&
-      this.nearLimit * 3 > this.frames && this.drops > 0 && this.lastDropStart >= 100 &&
+    // 760'tan inerken toparlanmaya fırsat ver. Ancak ortalama 25 ms'yi
+    // aşıyor ve karelerin çoğu uzunsa süre dolmadan 608'e dön.
+    // Tampon değişiminin ilk 100 ms'sindeki takılmayı sayma.
+    const trialLoad = this.waitForStable ? saturated : this.nearLimit * 3 > this.frames;
+    const failedTrial = midLoad && this.riseChecks === 2 && trialLoad &&
+      this.drops > 0 && this.lastDropStart >= 100 &&
       (halfway ? this.firstMissEnd <= 250 : ms > 42 && this.firstMissEnd <= 500);
     // Önceki ölçümde de takılma varsa ikinci denemede daha hafif yük yeter.
     const midOverload = midLoad && this.riseChecks === 1 && this.midRecovery &&
