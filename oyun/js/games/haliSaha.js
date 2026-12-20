@@ -4497,7 +4497,14 @@ class PitchDensity {
     // ölçümde yaygın gecikmeye gerçek bir takılma eklendiğinde yarıda dön.
     const goalStall = halfway && midLoad && this.midGoalSide * cameraX >= 10 &&
       this.firstMissEnd <= 250 && this.nearLimit * 4 > this.frames && this.lastDropStart >= 100;
-    if (!early && !failedTrial && !midOverload && !goalStall && this.elapsed + 1e-6 < 1500) return;
+    // Önceki 760 ölçümü de yoğunsa kale önündeki yeni takılmada
+    // ara boyuta geç. İki dilime yayılan yük ve hızlı kareler arayarak
+    // tek seferlik yığılmayı ve sabit 30 Hz yenilemeyi dışarıda tut.
+    const fieldGoalStall = this.fieldStall && this.level === 1 && this.holdDetail && !this.riseChecks &&
+      this.canStep && !this.slow && Number.isFinite(cameraX) && Math.abs(cameraX) >= 10 && ms > 42 && stalling && mean <= 37.5 &&
+      this.shortFrames * 4 > this.frames && this.elapsed + 1e-6 >= 750 &&
+      this.missPeriods === 0b11 && this.firstMissEnd <= 250;
+    if (!early && !failedTrial && !midOverload && !goalStall && !fieldGoalStall && this.elapsed + 1e-6 < 1500) return;
     // Bütün ölçüm 30 Hz çevresindeyse yalnız zaman damgası yuvarlaması
     // nedeniyle çözünürlüğü düşürme. Süre istatistikleri ham değerleri kullanır.
     if (this.steady30) {

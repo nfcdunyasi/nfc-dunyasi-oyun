@@ -2893,3 +2893,48 @@ test("İnişten sonra gecikme sürerse 750 ms sonrasındaki ilk takılmaya tepki
   assert.equal(width(),608);
   assert.equal(q.frames,0);
 });
+
+// Yağmurlu 5'e 5 maçında ikinci yoğun 760 ölçümünün ilk 916,6 ms'si.
+// Kale önüne vardıktan sonra 35. aralıkta ilk takılma geldi.
+const goalFieldPressure = [
+  33.4,16.6,33.4,16.6,16.6,16.7,33.3,16.8,16.6,33.3,16.6,16.7,
+  33.3,33.4,16.7,33.3,33.4,16.6,33.3,33.4,16.7,33.2,33.4,16.6,
+  33.4,16.6,33.5,33.2,33.4,16.6,33.4,16.6,33.4,16.7,49.9
+];
+
+test("760 pikselde üst üste yoğun ölçümlerde kale önündeki takılma ara boyutu erkene alır", () => {
+  for (const side of [-1,1]) {
+    const {q,width,feed} = steadyPitch();
+    busyField(feed);
+    assert.equal(q.fieldStall,true);
+    for (const [i,dt] of goalFieldPressure.entries()) {
+      assert.equal(width(),760);
+      q.step(dt,true,true,side*(i<15 ? 8 : 13));
+    }
+    assert.equal(width(),675);
+    assert.equal(q.frames,0);
+    assert.equal(q.waitForStable,true);
+    assert.equal(q.fieldStall,false);
+    feed(168,18);
+    assert.equal(width(),675);
+    feed(84,18);
+    assert.equal(width(),760);
+  }
+});
+
+test("Geçmiş yük, kale önü ve yaygın gecikme birlikte değilse 760 pikseli korur", () => {
+  for (const mode of ["ilk","orta","kamera","sonsuz","ara","ekran","tek","yuvarlama","sabit","küme"]) {
+    const {q,width,feed} = steadyPitch();
+    if (mode!=="ilk") busyField(feed);
+    if (mode==="ara") q.step(16,false,true);
+    if (mode==="ekran") { q.fit(1.1,640,280); width(); }
+    const times = [...goalFieldPressure];
+    if (mode==="tek") times.fill(25,0,-1);
+    if (mode==="yuvarlama") times[times.length-1]=33.4;
+    if (mode==="sabit") times.fill(33.4,0,-1);
+    if (mode==="küme") times.sort((a,b)=>a-b);
+    for (const dt of times) q.step(dt,true,true,mode==="orta" ? 8 : mode==="kamera" ? null : mode==="sonsuz" ? Infinity : 13);
+    assert.equal(width(),760,mode);
+    assert.equal(q.frames,times.length,mode);
+  }
+});
