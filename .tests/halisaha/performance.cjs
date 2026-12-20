@@ -2223,6 +2223,51 @@ function midInterval(feed, long, late, stall = false) {
   feed(fast,(500 - normal*33.3 - misses*33.4 - (stall ? 50 : 0)) / fast);
 }
 
+// 5'e 5 yağmurda 760 pikselde önce 6/69, sonra 10/69 aşım ve
+// iki ölçümde de ikişer takılma görüldü. İlk ölçüm %10'un altında.
+function fieldIntervals(feed, misses, stalls = 2, long = [7,6,6]) {
+  misses.forEach((late,i) => midInterval(feed,long[i],late,i < stalls));
+}
+
+test("760 pikselde altı dilime yayılan gecikmeler artınca ara boyuta erken döner", () => {
+  const {q,width,feed} = steadyPitch();
+  fieldIntervals(feed,[1,2,3]);
+  assert.equal(q.frames,0);
+  assert.equal(q.fieldStall,false);
+  assert.equal(width(),760);
+  midInterval(feed,7,2,true);
+  midInterval(feed,7,4,true);
+  assert.equal(width(),760);
+  midInterval(feed,6,4);
+  assert.equal(q.frames,0);
+  assert.equal(width(),675);
+  assert.equal(q.holdDetail,false);
+  assert.equal(q.waitForStable,true);
+  feed(168,18);
+  assert.equal(width(),675);
+  feed(84,18);
+  assert.equal(width(),760);
+});
+
+test("760 pikselde dağılım, süreklilik ve artan yük yoksa erken dönmez", () => {
+  for (const mode of ["tek","seyrek","küme","düzeldi","mola","ekran","sabit","tam","ilk takılmasız","son tek","son küme","aynı"]) {
+    const {q,width,feed} = mode==="tam" ? fullDetailPitch() : steadyPitch();
+    if (mode!=="tek") {
+      const first = mode==="seyrek" ? [1,1,1] : mode==="küme" ? [3,3,0] : [1,2,3];
+      fieldIntervals(feed,first,mode==="ilk takılmasız" ? 0 : 2);
+    }
+    if (mode==="mola") q.step(17,false,true);
+    if (mode==="ekran") { q.fit(1.1,640,280); width(); }
+    if (mode==="düzeldi") feed(60,25);
+    if (mode==="sabit") { feed(23,33.3); feed(22,33.4); }
+    assert.equal(width(),760,mode);
+    const second = mode==="aynı" ? [1,2,3] : mode==="son küme" ? [6,4,0] : [2,4,4];
+    fieldIntervals(feed,second,mode==="son tek" ? 1 : 2,[7,7,6]);
+    assert.equal(q.frames,0,mode);
+    assert.equal(width(),760,mode);
+  }
+});
+
 test("675 pikselde iki ölçüme yayılan yük ağırlaşınca üçüncü ölçümü beklemez", () => {
   const {q,width,feed,recover} = measuredPitch();
   recover();

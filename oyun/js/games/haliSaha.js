@@ -4286,7 +4286,7 @@ class PitchDensity {
   resetSamples() {
     this.riseChecks = this.riseNearLimit = 0;
     this.riseStall = this.fieldStall = this.midRecovery = this.wasBusy = this.detailTrial = false;
-    this.midOverBudget = this.lowPressure = false;
+    this.fieldPressure = this.midOverBudget = this.lowPressure = false;
     this.slow = this.fast = 0;
     this.resetWindow();
   }
@@ -4484,10 +4484,16 @@ class PitchDensity {
     // ortalamayı bozabilir. Arayı ölçerken iki takılmanın süresini çıkar.
     const spacedStalls = this.holdDetail && mean > 25 && this.lastDropStart - this.firstDropEnd >= 500;
     const sustained = !this.riseChecks && uneven && frequentMiss && spread && (saturated || spacedStalls);
+    // 760'ta ilk ölçüm %10'u aşmasa da üç dilimde de gecikme ve
+    // en az bir takılma varsa hatırla. İkinci ölçümde hem sık aşım
+    // hem de iki takılma ara. Boyut değişiminin maliyetini sayma.
+    const fieldPressure = this.holdDetail && !this.riseChecks && underLoad && spread && this.drops > 0;
+    const repeatedField = this.fieldPressure && fieldPressure && this.drops >= 2;
+    this.fieldPressure = fieldPressure;
     // Tekrar sonrasında üç dilimde de iki yenileme süren kareler baskınsa
     // ve gerçek bir takılma da varsa kale önünde bir ölçüm daha bekleme.
     const persistentLoad = this.holdDetail && (sustained || (this.busySlices === 3 && this.drops > 0 && spread));
-    const returnToMid = (this.fieldStall || persistentLoad) && fieldStall && this.slow < 2 && mean <= 37.5;
+    const returnToMid = (this.fieldStall || persistentLoad || repeatedField) && fieldStall && this.slow < 2 && mean <= 37.5;
     // Ara boyutta ilk ölçümde uzun kareler dörtte birin hemen altında
     // kalabilir. Altı yarım saniyeye de yayılan aşım, ikinci ölçümde
     // sık gecikme ve gerçek takılmayla ağırlaşırsa bir ölçüm daha bekleme.
@@ -4525,7 +4531,7 @@ class PitchDensity {
     // varsa ara boyutu dene. Yeni seriye eski gecikmeleri taşıma.
     this.riseNearLimit = !this.midStep && this.fast > 1 ? this.riseNearLimit + this.nearLimit : this.nearLimit;
     if (this.level < 3 && (returnToMid || leaveMid || rollback || sustainedDrops || repeatedLow || mean > (this.level < 2 ? 42 : 50) || this.slow >= 2)) {
-      this.fieldStall = false;
+      this.fieldStall = this.fieldPressure = false;
       this.lowPressure = false;
       this.waitForStable = returnToMid || rollback || this.midStep;
       this.holdDetail = false;
@@ -4577,7 +4583,10 @@ class PitchDensity {
     const floor = 240 / Math.min(w, h);
     this.canStep = floor < 0.8 && dpr > 0.8;
     this.canReduceLow = Math.max(floor, 0.61) < Math.min(dpr, 0.72);
-    if (!this.canStep) this.midStep = this.midRecovery = this.midOverBudget = this.holdDetail = this.detailTrial = this.fieldStall = false;
+    if (!this.canStep) {
+      this.midStep = this.midRecovery = this.midOverBudget = false;
+      this.holdDetail = this.detailTrial = this.fieldStall = this.fieldPressure = false;
+    }
     if (!this.level) return dpr;
     // Gol kamerası ölçümü canlı oyundaki denemeden bağımsızdır.
     const level = goal && this.goalSlow && this.level === 2 ? 3 : this.level;
