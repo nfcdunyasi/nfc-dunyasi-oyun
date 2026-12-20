@@ -4634,14 +4634,39 @@ class Game {
       const fallback = { move, finish };
       for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) btn.addEventListener(type, finish);
     };
-    // Eşik geçilince hareket kilitlenir. Parmağı kaldırırken küçük bir kayma türü değiştirmez.
+    // Ara noktaları aynı parmak ve zaman sırasıyla işle. İlk seçimde durulabilir.
+    const visitMoves = (e, since, visit, state) => {
+      if (e.type === 'pointermove' && e.isTrusted && e.pointerType === 'touch' && e.getCoalescedEvents) {
+        const samples = e.getCoalescedEvents();
+        // Zaman damgaları yuvarlanabilir. Yalnızca son nokta asıl
+        // olayla aynıysa onu aşağıda tek kez uygula.
+        let count = samples.length;
+        const last = samples[count - 1];
+        if (last && last.timeStamp === e.timeStamp && last.clientX === e.clientX && last.clientY === e.clientY) count--;
+        for (let i = 0; i < count; i++) {
+          const p = samples[i];
+          if (p.pointerId !== e.pointerId || !p.isTrusted || p.pointerType !== 'touch' ||
+              !(p.timeStamp >= since && p.timeStamp <= e.timeStamp) ||
+              !Number.isFinite(p.clientX) || !Number.isFinite(p.clientY)) continue;
+          since = p.timeStamp;
+          if (visit(p, state)) return;
+        }
+      }
+      visit(e, state);
+    };
+    // Parmağın geri döndüğü karede bile eşiği geçtiği ilk yönü kilitle.
     const swipe = (btn, press, state, choose) => {
       const h = state();
       if (!h || h.mode || h.x == null || !this.iOwn() || active.get(btn)?.id !== press.pointerId) return;
-      const dx = press.clientX - h.x, dy = press.clientY - h.y;
-      if (Math.max(Math.abs(dx), Math.abs(dy)) < 25) return;
-      h.mode = choose(dx, dy);
-      vibrate(8);
+      const since = h.lastMove ?? h.t0;
+      if (press.timeStamp >= since) h.lastMove = press.timeStamp;
+      visitMoves(press, since, p => {
+        const dx = p.clientX - h.x, dy = p.clientY - h.y;
+        if (!(Math.max(Math.abs(dx), Math.abs(dy)) >= 25)) return false;
+        h.mode = choose(dx, dy);
+        vibrate(8);
+        return true;
+      });
     };
     bind(pb, e => this.primaryDown(e), e => this.primaryUp(e), () => this.cancelShot(),
       e => swipe(pb, e, () => this.charge, (x,y) =>
@@ -4713,22 +4738,7 @@ class Game {
       const bx = j.bx, by = j.by;
       // Tarayıcı tek olayda birden çok yön gönderebilir. Kayan merkez
       // parmağın yolunu izlesin, kumandayı yalnız son konumda çiz.
-      if (e.isTrusted && e.pointerType === 'touch' && e.getCoalescedEvents) {
-        const samples = e.getCoalescedEvents();
-        // Zaman damgaları yuvarlanabilir. Yalnızca son nokta asıl
-        // olayla aynıysa onu aşağıda tek kez uygula.
-        let count = samples.length;
-        const last = samples[count - 1];
-        if (last && last.timeStamp === e.timeStamp && last.clientX === e.clientX && last.clientY === e.clientY) count--;
-        for (let i = 0; i < count; i++) {
-          const p = samples[i];
-          if (p.pointerId !== j.id || !p.isTrusted || p.pointerType !== 'touch' ||
-              !(p.timeStamp >= j.at && p.timeStamp <= e.timeStamp) ||
-              !Number.isFinite(p.clientX) || !Number.isFinite(p.clientY)) continue;
-          moveJoy(p, j);
-        }
-      }
-      moveJoy(e, j);
+      visitMoves(e, j.at, moveJoy, j);
       if (j.bx !== bx || j.by !== by) this.el.joy.style.transform = `translate(${j.bx}px, ${j.by}px)`;
       this.el.knob.style.transform = `translate(${j.x * 40}px, ${j.y * 40}px)`;
     };

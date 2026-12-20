@@ -1723,3 +1723,42 @@ test("240 Hz yön değişimleri ve parmağın kalkması aynı kareye sığar", t
   assert.deepEqual(frame(1125), [1,1,1,1,-1,-1,-1,0]);
   assert.deepEqual(frame(1250), Array(8).fill(0));
 });
+
+test("Aynı olayda kayıp geri dönen parmağın ilk pas veya şut tercihi korunur", t => {
+  const { send, kicks } = timedControls(t);
+  let at = 1000;
+  for (const [key, dx, dy, mode] of [
+    ["sbt", 25, 0, "driven"], ["sbt", 0, -32, "wall"], ["sbt", 0, 28, "heel"],
+    ["pb", -35, 0, "curlL"], ["pb", 25, 0, "curlR"], ["pb", 0, -30, "chip"], ["pb", 0, 30, "low"]
+  ]) {
+    const start = stickSample(at, 100);
+    send(key, "pointerdown", at + 5, at, start);
+    const end = stickSample(at + 80, 100);
+    send(key, "pointermove", at + 120, end.timeStamp, { ...end, getCoalescedEvents: () => [
+      stickSample(at + 10, 124), stickSample(at + 30, 100 + dx, {clientY: 600 + dy}),
+      stickSample(at + 30, 100 - dx, {clientY: 600 - dy}), end
+    ] });
+    const held = key === "sbt" ? 400 : 150;
+    send(key, "pointerup", at + held + 10, at + held, {clientX: 100, clientY: 600});
+    assert.deepEqual(kicks.pop(), key === "sbt" ? ["pass", 1, false, mode, 2] : ["shot", held / 900, false, mode]);
+    at += 500;
+  }
+});
+
+test("Sahaya kayan parmakta eski, geçersiz ve yabancı hareketler vuruş seçmez", t => {
+  const { g, send, kicks } = timedControls(t);
+  g.el.sbt.hasPointerCapture = () => false;
+  send("sbt", "pointerdown", 1005, 1000, stickSample(1000, 100));
+  send("wrap", "pointermove", 1100, 1090, { ...stickSample(1090, 100), getCoalescedEvents: () => [
+    stickSample(980, 50), stickSample(1010, 150, {pointerId: 9}), stickSample(1020, 150, {isTrusted: false}),
+    stickSample(1030, NaN), stickSample(1040, 100), stickSample(1035, 140), stickSample(1091, 160)
+  ] });
+  assert.equal(g.passHold.mode, undefined);
+  send("wrap", "pointermove", 1150, 1140, { ...stickSample(1140, 100), getCoalescedEvents: () => [
+    stickSample(1080, 155), stickSample(1130, 100, {clientY: 560})
+  ] });
+  assert.equal(g.passHold.mode, "wall");
+  send("wrap", "pointercancel", 1160, 1160);
+  send("wrap", "pointerup", 1170, 1170);
+  assert.deepEqual(kicks, []);
+});
