@@ -4670,6 +4670,24 @@ class Game {
       this.usedJoy = true;
       try { w.setPointerCapture(e.pointerId); } catch { /* yok say */ }
     };
+    // Geç gelen karede yeni yönü dokunuştan önceki adımlara uygulama.
+    // 125 ms'lik hareket penceresinde 120 Hz için en çok 16 geçiş sakla.
+    const changes = this.joyChanges = new Float64Array(16 * 3);
+    this.joyUsed = 0;
+    const rememberJoy = (e, j) => {
+      const t = e.timeStamp;
+      let i = this.joyUsed;
+      if (!e.isTrusted || e.pointerType !== 'touch' || this.keys.size ||
+          !(t > 0 && t >= this.inputSince && t <= performance.now()) ||
+          (i && t < changes[i - 3])) {
+        this.joyUsed = 0;
+        return;
+      }
+      if (i === changes.length) { changes.copyWithin(0, 3); i -= 3; }
+      changes[i] = t;
+      changes[i + 1] = j.x; changes[i + 2] = j.y;
+      this.joyUsed = i + 3;
+    };
     this.onMove = (e) => {
       uncaptured.get(e.pointerId)?.move?.(e);
       const j = this.joy;
@@ -4687,6 +4705,7 @@ class Game {
       }
       const l2 = Math.hypot(dx, dy);
       const m = clamp((l2 - 5) / (R - 5), 0, 1);
+      rememberJoy(e, j);
       j.x = l2 ? (dx / l2) * m : 0;
       j.y = l2 ? (dy / l2) * m : 0;
       const kd = m * 40;
@@ -4694,7 +4713,12 @@ class Game {
     };
     this.onUp = (e) => {
       if (e.type !== 'lostpointercapture') uncaptured.get(e.pointerId)?.finish(e);
-      if (this.joy && this.joy.id === e.pointerId) { this.joy = null; this.el.joy.style.display = 'none'; }
+      if (this.joy && this.joy.id === e.pointerId) {
+        if (e.type === 'pointerup') rememberJoy(e, this.joy);
+        else this.joyUsed = 0;
+        this.joy = null;
+        this.el.joy.style.display = 'none';
+      }
     };
     w.addEventListener('pointerdown', this.onDown);
     w.addEventListener('pointermove', this.onMove);
@@ -4741,6 +4765,7 @@ class Game {
       unmark();
       this.tkQ = 0;
       this.joy = null;
+      this.joyUsed = 0;
       this.el.joy.style.display = 'none';
       for (const btn of active.keys()) btn.classList.remove('on');
       active.clear();
@@ -6013,6 +6038,8 @@ class Game {
   }
   stepMe(dt) {
     const v = this.view, m = this.me;
+    const used = this.joyUsed;
+    this.joyUsed = 0;
     if (!this.playing() || v.drill?.result) return;
     const now = this.srvNow();
     let [ix, iz] = this.inputVec();
@@ -6096,9 +6123,24 @@ class Game {
       // Geciken karede de ivmeyi ve savunmacıyla teması küçük adımlarla çöz.
       // Şut, topa ilk dokunuş ve ağ iletileri kare başına bir kez değerlendirilir.
       const steps = Math.max(1, Math.ceil(dt * 60 - 0.01));
+      // Normal karede ve son adımda güncel yönü kullan. Yardımlı koşu,
+      // duran top ve otomatik hareketler kendi yönlerini belirler.
+      const history = used && dt > 0.042 && sub === 'live' && !am && !this.keys.size
+        ? this.joyChanges : null;
+      let cursor = 0;
       for (let i = 0; i < steps; i++) {
-        this.runStep(dt / steps, ix, iz, inMag, own, m.trip > now, cel);
-        if (i + 1 < steps) this.bodyContact(own, manual ? ix : 0, manual ? iz : 0);
+        let x = ix, z = iz, mag = inMag;
+        if (history && i + 1 < steps) {
+          const end = this.lastT - (steps - i - 1) * dt * 1000 / steps;
+          while (cursor < used && history[cursor] <= end) cursor += 3;
+          if (cursor < used) {
+            x = history[cursor + 1] * this.cam.side;
+            z = history[cursor + 2] * this.cam.side;
+            mag = Math.min(1, Math.hypot(x, z));
+          }
+        }
+        this.runStep(dt / steps, x, z, mag, own, m.trip > now, cel);
+        if (i + 1 < steps) this.bodyContact(own, manual ? x : 0, manual ? z : 0);
       }
     }
     if (this.tkQ && performance.now() < this.tkQ) {

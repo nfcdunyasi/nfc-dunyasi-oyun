@@ -49,8 +49,9 @@ function timedControls(t) {
       classList: { add() {}, remove() {} }, setPointerCapture() {}
     };
   }
-  const bind = Function("window", "document", "vibrate", "return ({" +
-    part("  bindInput() {", "  inputVec() {") + "}).bindInput")(page, page, () => {});
+  const bind = Function("window", "document", "vibrate", "clamp", "return ({" +
+    part("  bindInput() {", "  inputVec() {") + "}).bindInput")(page, page, () => {},
+      (x, min, max) => Math.min(max, Math.max(min, x)));
   bind.call(g);
   function send(button, type, at, timeStamp, extra) {
     now = at;
@@ -1605,4 +1606,61 @@ test("Yeni sahada ilk hareketten önce eski yön ve pas silinir, adres çubuğu 
   assert.deepEqual(seen, [[true, true], [false, false]]);
   send("sbt", "pointerup", 1070, 1070);
   assert.equal(kicks.length, 0);
+});
+
+function timedStick(t) {
+  const { g, send } = timedControls(t);
+  Object.assign(g, {
+    cam: { side: 1 }, sensitivity: 1, contactEvents: [], snd: { syncMute() {} },
+    assistMove: () => null, me: runField(0, 0, 0, 0).me
+  });
+  g.ents.length = 1;
+  Object.assign(g.el, {
+    ctlL: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 390 }) },
+    joy: { style: {} }, joyh: { classList: { add() {} } }, knob: { style: {} }
+  });
+  const touch = (kind, time, x, extra) => send("wrap", kind, time + 3, time, {
+    target: { closest: () => null }, clientX: x, clientY: 600, ...extra
+  });
+  const directions = [];
+  g.runStep = (_, x) => directions.push(x || 0);
+  const frame = (end, dt = 0.125) => {
+    g.lastT = end;
+    g.stepMe(dt);
+    return directions.splice(0);
+  };
+  touch("pointerdown", 950, 100);
+  return { g, touch, frame };
+}
+
+test("Takılan karede geç başlayan depar ve bırakma önceki adımları değiştirmez", t => {
+  const { touch, frame } = timedStick(t);
+  touch("pointermove", 1115, 155);
+  assert.deepEqual(frame(1125), [0,0,0,0,0,0,0,1]);
+  touch("pointerup", 1240, 155);
+  assert.deepEqual(frame(1250), [1,1,1,1,1,1,1,0]);
+  assert.deepEqual(frame(1375), Array(8).fill(0));
+});
+
+test("Aynı karede iki yön değişimi kamera tarafına göre sırayla işlenir", t => {
+  const { g, touch, frame } = timedStick(t);
+  g.cam.side = -1;
+  touch("pointermove", 1040, 155);
+  touch("pointermove", 1090, 45);
+  assert.deepEqual(frame(1125), [0,0,-1,-1,-1,1,1,1]);
+  assert.deepEqual(frame(1250), Array(8).fill(1));
+});
+
+test("İptal, odak kaybı veya kısa kare eski kumanda yönünü taşımaz", t => {
+  const { g, touch, frame } = timedStick(t);
+  touch("pointermove", 1014, 155);
+  assert.deepEqual(frame(1016, 0.016), [1]);
+  touch("pointermove", 1090, 45);
+  touch("pointercancel", 1100, 45);
+  assert.deepEqual(frame(1141), Array(8).fill(0));
+  touch("pointerdown", 1142, 100);
+  touch("pointermove", 1160, 155);
+  touch("pointermove", 1230, 45);
+  g.onBlur();
+  assert.deepEqual(frame(1266), Array(8).fill(0));
 });
