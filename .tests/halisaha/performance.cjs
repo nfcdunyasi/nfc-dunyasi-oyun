@@ -1084,6 +1084,87 @@ test("Düşük piksel yoğunluğunda kademe değişse bile küçük saha tek ör
   }
 });
 
+test("Küçük sahada kalite 6'dan 5'e çıkarken tek örnekli çizim kesilmez", () => {
+  const body = src.slice(src.indexOf("  beginSurface(w, h) {"), src.indexOf("  initGL() {"));
+  class Surface {
+    begin(w,h) { this.fb = [w,h]; return true; }
+    release() { this.fb = null; }
+  }
+  const methods = Function("MatchSurface", "return ({" + body + "})")(Surface);
+  for (const [vw,vh] of [[844,390],[667,375],[390,844]]) {
+    const X = {gl:{getContextAttributes:()=>({antialias:true})},postOff:true,shdOff:true};
+    const g = {...methods,X,vw,q:{lv:6},view:{phase:"play",sub:"live"}};
+    const draw = ratio => g.beginSurface(Math.round(vw*ratio),Math.round(vh*ratio));
+    assert.equal(draw(0.55),true);
+    const prev = X.surface;
+    g.q.lv = 5;
+    assert.equal(draw(0.64),true);
+    assert.equal(X.surface,prev);
+    assert.deepEqual(prev.fb,[Math.round(vw*0.64),Math.round(vh*0.64)]);
+    assert.equal(g.compactPitch(Math.round(vw*0.64)),false);
+    assert.equal(draw(0.72),true);
+    assert.equal(draw(0.76),false);
+    assert.equal(prev.fb,null);
+    g.view.sub = "ko";
+    assert.equal(draw(0.64),true);
+    for (const sub of ["goal","pen","intro"]) {
+      g.view.sub = sub;
+      assert.equal(draw(0.64),false);
+    }
+    g.view.sub = "live";
+    g.rpOn = true;
+    assert.equal(draw(0.64),false);
+    g.rpOn = false;
+    X.shdOff = false;
+    assert.equal(draw(0.64),false);
+    X.shdOff = true;
+    X.postOff = false;
+    assert.equal(draw(0.64),false);
+    X.postOff = true;
+    g.q.lv = 4;
+    assert.equal(draw(0.64),false);
+  }
+});
+
+test("Santra, tekrar ve bağlantı dönüşü düşük kalitede sahte hızlanma oluşturmaz", () => {
+  const body = src.slice(src.indexOf("  frame(now) {"),src.indexOf("  restore() {"));
+  const win = {}, empty = () => {};
+  let samples = 0;
+  const frame = Function("window","document","requestAnimationFrame","autoRes",
+    "return ({" + body + "}).frame")(win, {}, empty, () => samples++);
+  const g = {
+    frame, sizeObserver:true, X:{}, q:{lv:6,act:1}, view:{phase:"play",sub:"ko"},
+    vw:844,vh:390,drawWidth:844,drawHeight:390,el:{settings:{open:false}},
+    lastT:0, perf:new FrameStats(), pitchDensity:new PitchDensity(),
+    fastFor:2.49,slowFor:0.7,frameAvg:19,emo:{},rpOn:false,stepReplay(){return this.rpOn;}
+  };
+  g.pitchDensity.opening = false;
+  for (const name of ["checkLink","stepPred","stepMe","stepContact","stepCam","stepAvs","stepRef",
+    "stepFx","net","stepFans","stepRain","crowdMood","recFrame","draw","labels","hud"]) g[name] = empty;
+  const tick = () => { g.frame(g.lastT+16.7); assert.ok(!g.errLogged); };
+  tick();
+  assert.deepEqual([samples,g.fastFor,g.slowFor,g.q.act],[0,0,0,0]);
+  g.view.sub = "live";
+  tick();
+  assert.equal(samples,0);
+  tick();
+  assert.equal(samples,1);
+  for (const reset of [() => g.perf.pause(), () => g.vw = 667, () => g.rpOn = true]) {
+    g.fastFor = 2.49;
+    reset();
+    tick();
+    assert.equal(g.fastFor,0);
+    assert.equal(samples,1);
+  }
+  win.__qKilit = 5;
+  tick();
+  assert.equal(samples,2);
+  delete win.__qKilit;
+  g.q.lv = 5;
+  tick();
+  assert.equal(samples,3);
+});
+
 function riseFromMid() {
   const stage = measuredPitch();
   stage.recover();

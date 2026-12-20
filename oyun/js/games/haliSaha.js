@@ -6853,7 +6853,12 @@ Object.assign(Game.prototype, {
     const lv = this.q?.lv;
     const heavy = lv >= 3 && lv <= 5 && this.view?.phase === 'play' &&
       w >= 1.2 * this.vw && w * h <= 1250000;
-    const low = X.shdOff && (this.compactPitch(w) || (lv === 6 && X.surface?.fb));
+    // Düşük DPR'de 6 → 5 geçişi piksel sayısını zaten %35 artırıyor.
+    // Küçük sahada aynı anda çoklu örneklemeye de geçme. Çim ve oyuncu
+    // ayrıntısı yeni kademeyi izlesin, yakın çekimler kendi ayarında kalsın.
+    const smallField = lv === 5 && this.view?.phase === 'play' && !this.rpOn &&
+      (this.view.sub === 'live' || this.view.sub === 'ko') && w <= Math.round(this.vw * 0.72);
+    const low = X.shdOff && (smallField || this.compactPitch(w) || (lv === 6 && X.surface?.fb));
     if ((!low && !heavy) || !X.postOff) {
       if (X.surface?.fb) X.surface.release();
       return false;
@@ -8811,6 +8816,7 @@ Object.assign(Game.prototype, {
       if (rpOn !== this.rpOn) { this.rpOn = rpOn; this.el.wrap.classList.toggle('rpl', rpOn); }
       // Lobi ve sonuç panelinin ardındaki sahne için tam maç hızında çizim gerekmez.
       const automatic = this.X && !this.lost && window.__qKilit == null && !document.hidden && !this.el.settings.open;
+      let pauseRecovery = false;
       if (automatic && this.view?.phase === 'ready' && this.q?.lv < 6) {
         this.pitchDensity.countdown(this.view.startAt, this.srvNow());
       }
@@ -8846,7 +8852,8 @@ Object.assign(Game.prototype, {
         // kartını, yeniden başlatmayı ve antrenmanı maç sayacından ayrı tut.
         const drillRun = training && automatic && sameSize && !this.stalled &&
           !v.drill.result && v.sub === 'live' ? v.rs : null;
-        const sample = training ? drillRun != null && drillRun === this.lastDrillRun : active && this.perf.last != null;
+        const sample = training ? drillRun != null && drillRun === this.lastDrillRun : active && sameSize && this.perf.last != null;
+        pauseRecovery = lowest && !sample;
         this.lastDrillRun = drillRun;
         this.pitchDensity.step(raw * 1000, sample, lowest);
         this.pitchDensity.goalSample(raw * 1000, lowest && match && v.sub === 'goal');
@@ -8861,7 +8868,12 @@ Object.assign(Game.prototype, {
       // Uzun bir duraklama sekme değişimi olabilir. Sürekli 250 ms'yi aşan
       // çizimler ise kalite ayarından tümüyle kaçmasın.
       this.slowFrames = !document.hidden && raw > 0.25 && raw < 1.5 ? (this.slowFrames || 0) + 1 : 0;
-      if (!this.q || this.view?.phase === 'play' || window.__qKilit != null) {
+      // Son kademede yalnız ardışık oyun kareleri yükseltmeye kanıt olsun.
+      // Santra, tekrar veya kesinti önceki düşüşün maliyetiyle kıyaslanamaz.
+      if (pauseRecovery) {
+        this.fastFor = this.slowFor = this.frameAvg = 0;
+        this.q.act = 0;
+      } else if (!this.q || this.view?.phase === 'play' || window.__qKilit != null) {
         if (this.pitchDensity?.limited && this.q?.lv === 6) this.fastFor = 0;
         autoRes(this, this.slowFrames >= 3 ? 0.24 : raw);
       }
