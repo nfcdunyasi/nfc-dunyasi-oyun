@@ -961,3 +961,31 @@ test("Maç ışığı zaten kullanıldıysa veya tampon yoksa ek çizim yapılma
   r.fast = null;
   r.primeField(actor, 8000);
 });
+
+test("Oyuncu tamponu matris satırına doğrudan gider ve tam ağırlıkta tek kemik okur", () => {
+  const r = Object.create(AthR.prototype);
+  let uploaded;
+  r.X = { gl: {
+    ARRAY_BUFFER: 1, ELEMENT_ARRAY_BUFFER: 2,
+    createBuffer() { return {}; }, bindBuffer() {},
+    bufferData(target, data) { if (target === this.ARRAY_BUFFER) uploaded = data; }
+  } };
+  for (const keeper of [false, true]) for (const key of ["micro", "distant", "far", "replay", "near"]) {
+    const actor = { model: model(keeper) };
+    const original = new Float32Array(athGeo(actor.model, key).v);
+    const mesh = r.prepare(actor, key);
+    assert.deepEqual(mesh.bounds, skinBounds(original), "Kadraj sınırları kemik numaralarını kullanmalı");
+    let full = 0, mixed = 0;
+    for (let i = 12; i < original.length; i += 15) {
+      const weight = original[i + 2];
+      const first = weight === 1 ? original[i + 1] : original[i];
+      assert.equal(uploaded[i], first * 3);
+      assert.equal(uploaded[i + 1], original[i + 1] * 3);
+      assert.equal(uploaded[i + 2], weight === 1 ? 0 : weight);
+      if (weight === 1) full++;
+      if (weight > 0 && weight < 1) mixed++;
+    }
+    assert.ok(full && mixed, key);
+    assert.equal(r.prepare(actor, key), mesh);
+  }
+});

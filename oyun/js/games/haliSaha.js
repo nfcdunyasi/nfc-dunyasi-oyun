@@ -3107,10 +3107,10 @@ function athCanvas(o) {
 const ATH_SKIN = `attribute vec3 aB;
 uniform vec4 uB[${NBONE * 3}];
 void skin(out mat3 basis,out vec3 offset){
-int i=int(aB.x)*3;
+int i=int(aB.x);
 vec4 x=uB[i],y=uB[i+1],z=uB[i+2];
 if(aB.z>0.0){
-  int j=int(aB.y)*3;
+  int j=int(aB.y);
   x=x*(1.0-aB.z)+uB[j]*aB.z;
   y=y*(1.0-aB.z)+uB[j+1]*aB.z;
   z=z*(1.0-aB.z)+uB[j+2]*aB.z;
@@ -3298,11 +3298,22 @@ class AthR {
     const geo = athGeo(actor.model, key);
     const gl = this.X.gl;
     const vertices = new Float32Array(geo.v);
+    // Kemik numarası yerine ilk matris satırını bir kez hesapla.
+    // Tam ağırlıkta tek kemik yeterli. Kadraj kutuları özgün numaraları kullanır.
+    const bounds = skinBounds(vertices);
+    for (let i = 12; i < vertices.length; i += 15) {
+      if (vertices[i + 2] === 1) {
+        vertices[i] = vertices[i + 1];
+        vertices[i + 2] = 0;
+      }
+      vertices[i] *= 3;
+      vertices[i + 1] *= 3;
+    }
     const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
     const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(geo.ix), gl.STATIC_DRAW);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
     this.X.lastBuf = null;
-    return (actor[key] = { vb, ib, n: geo.ix.length, lowerCount: geo.lowerCount, cullCount: geo.cullCount, bounds: skinBounds(vertices) });
+    return (actor[key] = { vb, ib, n: geo.ix.length, lowerCount: geo.lowerCount, cullCount: geo.cullCount, bounds });
   }
   free(m) {
     if (!m) return;
