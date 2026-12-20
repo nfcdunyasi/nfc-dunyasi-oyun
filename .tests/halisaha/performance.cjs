@@ -1551,6 +1551,45 @@ test("İlk ağır saha ölçümünde yalnız canlı kameranın süzmesi geçici 
   }
 });
 
+function fullDetailPitch() {
+  const stage = riseFromMid();
+  stage.feed(84,18);
+  stage.feed(60,25);
+  assert.equal(stage.width(),760);
+  assert.equal(stage.q.holdDetail,false);
+  return stage;
+}
+
+test("Saha zorlandıktan hemen sonra tek hızlı ölçüm tam boyuta sıçratmaz", () => {
+  const { q, width, feed } = fullDetailPitch();
+  // Yağmurlu 5'e 5 maçın 1.527–1.682. kare aralıkları.
+  feed(17,16.6); feed(29,16.7); feed(1,16.8); feed(1,33.2); feed(12,33.3); feed(9,33.4);
+  assert.equal(q.frames,0);
+  assert.equal(q.fieldStall,true);
+  assert.equal(width(),760);
+  feed(32,16.6); feed(46,16.7); feed(4,16.8); feed(3,33.3); feed(2,33.4);
+  assert.equal(q.frames,0);
+  assert.equal(width(),760);
+  assert.equal(q.fieldStall,false);
+  feed(84,18);
+  assert.equal(width(),928);
+});
+
+test("Kesinti, ekran sınırı ve kalite değişimi geçmiş saha yükünü temizler", () => {
+  for (const reason of ["mola","boyut","kalite"]) {
+    const { q, width, feed } = fullDetailPitch();
+    busyField(feed);
+    assert.equal(q.fieldStall,true);
+    if (reason === "mola") q.step(40,false,true);
+    if (reason === "boyut") q.fit(1.1,640,280);
+    if (reason === "kalite") q.step(17,true,false);
+    assert.equal(q.fieldStall,false);
+    width();
+    feed(84,18);
+    assert.equal(width(),928);
+  }
+});
+
 test("Yükseliş bittikten sonra kale önünde süren takılmada önce ara boyutu dener", () => {
   const {q,width,feed} = steadyPitch();
   busyField(feed);

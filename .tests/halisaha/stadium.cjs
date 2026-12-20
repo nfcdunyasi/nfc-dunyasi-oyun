@@ -13,7 +13,7 @@ function part(a, b, text = src) {
 }
 
 // Gerçek tribün ve çit modellerini üret. Yalnız WebGL yükleme ve çizim çağrılarını taklit et.
-const { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, envModel, environmentMesh, standModel, fenceModel, goalFrameModel, lightMastModel, staticMesh, surfaceDrawExtension, drawStatic, drawEnvironment, groundFillsView, crowdVerts, crowdMesh, crowdVisible, bindCrowd, quadBlocks, quadMesh, visibleQuads, drawFenceNet, ContactShadows, goalNetModel, GOAL_NET_BOUNDS } =
+const { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, envModel, environmentMesh, standModel, fenceModel, goalFrameModel, lightMastModel, staticMesh, surfaceDrawExtension, drawStatic, drawEnvironment, groundFillsView, crowdVerts, crowdMesh, crowdVisible, bindCrowd, quadBlocks, quadMesh, visibleQuads, buildNet, drawNet, drawFenceNet, ContactShadows, goalNetModel, GOAL_NET_BOUNDS } =
   Function("clamp", "upload", "drawMesh", "detailOn", [
     part("const M = {", "/* ============================ WebGL", engine),
     part("const hexRGB =", "\n", engine), part("const C = (h,", "\n", engine),
@@ -23,7 +23,7 @@ const { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, en
     part("function crowdVerts(", "// sabit tohumlu rastgele"), part("const KY_R =", "\n"),
     part("const { HX, HZ, GW, GH, GD,", "// tribün seyircileri:"),
     "const ONE = [], ONE_M = [];",
-    "return { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, envModel, environmentMesh, standModel, fenceModel, goalFrameModel, lightMastModel, staticMesh, surfaceDrawExtension, drawStatic, drawEnvironment, groundFillsView, crowdVerts, crowdMesh, crowdVisible, bindCrowd, quadBlocks, quadMesh, visibleQuads, drawFenceNet, ContactShadows, goalNetModel, GOAL_NET_BOUNDS };"
+    "return { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, envModel, environmentMesh, standModel, fenceModel, goalFrameModel, lightMastModel, staticMesh, surfaceDrawExtension, drawStatic, drawEnvironment, groundFillsView, crowdVerts, crowdMesh, crowdVisible, bindCrowd, quadBlocks, quadMesh, visibleQuads, buildNet, drawNet, drawFenceNet, ContactShadows, goalNetModel, GOAL_NET_BOUNDS };"
   ].join("\n"))((v, a, b) => Math.min(b, Math.max(a, v)),
     (_, d, kind) => ({ b: d, n: d.length / ({lit: 10, tex: 8, un: 7})[kind], kind }),
     (calls, r) => calls.push([r.o, r.n]),
@@ -983,9 +983,9 @@ test("İki kale ve dört projektör sahada indeksli kurulur", () => {
     bufferData(_,data) { this.ib.data = data; }
   };
   const build = Function("X","W","glow","HX","HZ","MB","staticMesh","goalFrameModel","goalNetModel",
-    "lightMastModel","buildIndexed",part("    W.goalF = ", "    const sign = new MB('tex');"));
+    "lightMastModel","buildNet",part("    W.goalF = ", "    const sign = new MB('tex');"));
   const W = {}, glow = [];
-  build({gl}, W, glow, HS.HX, HS.HZ, MB, staticMesh, goalFrameModel, goalNetModel, lightMastModel, buildIndexed);
+  build({gl}, W, glow, HS.HX, HS.HZ, MB, staticMesh, goalFrameModel, goalNetModel, lightMastModel, buildNet);
   assert.equal(glow.length,32);
   assert.equal(W.goalF.length,2);
   for (const mesh of [...W.goalF,W.masts]) {
@@ -1035,16 +1035,40 @@ function stadiumContext(multi) {
   return {gl,surfaceDraw,calls,pointers};
 }
 
+test("Kale filesinde beş bileşen tüm konumları, gözleri ve darbe sırasını korur", () => {
+  for (const side of [-1, 1]) {
+    const X = stadiumContext(false);
+    const raw = goalNetModel(new MB("tex"), side);
+    const src = new Float32Array(raw.mb.d), order = raw.ix.slice();
+    const net = buildNet(X, raw);
+    assert.equal(net.n, src.length / 8);
+    assert.equal(net.b.data.byteLength, net.n * 20);
+    assert.deepEqual(net.ib.data, order);
+    for (let i = 0; i < net.n; i++) {
+      for (const [k, c] of [0, 1, 2, 6, 7].entries()) {
+        assert.equal(net.b.data[i * 5 + k], src[i * 8 + c]);
+      }
+    }
+    X.cur = { u: { uAlpha: 1, uTint: 2 } };
+    const values = [];
+    X.gl.uniform1f = X.gl.uniform3fv = (id, value) => values.push([id, value]);
+    drawNet(X, net, 0.85, [1, 1, 1]);
+    assert.deepEqual(X.pointers, [[0, 3, 20, 0], [1, 2, 20, 12]]);
+    assert.deepEqual(values, [[1, 0.85], [2, [1, 1, 1]]]);
+    assert.deepEqual(X.calls, [[0, order.length]]);
+    assert.equal(X.gl.ib, null);
+  }
+});
+
 test("Kafes filesinin iki kale arasındaki boşluğu, sırası, saydamlığı ve indeks başlangıcı korunur", () => {
-  const build=Function("X","W","MB","staticMesh","quadMesh","fenceModel",
+  const build=Function("X","W","MB","staticMesh","buildNet","fenceModel",
     part("    W.fence = ", "    W.goalF = "));
   const X=stadiumContext(true), W={};
-  build(X,W,MB,staticMesh,quadMesh,fenceModel);
+  build(X,W,MB,staticMesh,buildNet,fenceModel);
   const P=M.make(), V=M.make(), vp=M.make();
   M.persp(P,0.56,0.5,0.4,420);
   let tint,alpha,partial=false;
   X.cur={u:{uTint:1,uAlpha:2}};
-  X.gl.uniformMatrix4fv=()=>{};
   X.gl.uniform1f=(_,a)=>{alpha=a;};
   X.gl.uniform3fv=(_,v)=>{tint=[...v];};
   for (const {sd,N} of W.fence) {
@@ -1053,8 +1077,9 @@ test("Kafes filesinin iki kale arasındaki boşluğu, sırası, saydamlığı ve
     assert.ok(N.ib && N.n<N.count);
     assert.equal(N.count,raw.d.length/8);
     const ix=N.ib.data;
-    for (let i=0;i<ix.length;i++) for (let k=0;k<8;k++) {
-      assert.ok(N.b[ix[i]*8+k] === Math.fround(raw.d[i*8+k]));
+    assert.equal(N.b.data.byteLength, N.n * 20);
+    for (let i=0;i<ix.length;i++) for (const [k,c] of [0,1,2,6,7].entries()) {
+      assert.equal(N.b.data[ix[i]*5+k], Math.fround(raw.d[i*8+c]));
     }
     if (!sd) {
       // Karşılıklı kaleler tek sınır kutusunda birleşirse bu açı yanlışlıkla file çizer.

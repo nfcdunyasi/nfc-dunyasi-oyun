@@ -617,8 +617,11 @@ function turfMesh(X, seed) {
 }
 
 function buildIndexed(X, { mb, ix }) {
+  return addIndices(X, mb.build(X), ix);
+}
+
+function addIndices(X, mesh, ix) {
   const gl = X.gl;
-  const mesh = mb.build(X);
   mesh.ib = gl.createBuffer();
   mesh.count = ix.length;
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ib);
@@ -1100,13 +1103,44 @@ function visibleQuads(mesh, vp, limit = mesh.count ?? mesh.n) {
   return true;
 }
 
-// Saydam filede üçgen sırasını koru. Görünen aralık, paylaşılan köşeler
-// sıkıştırıldıktan sonra da özgün indeks dizisinin içinde kalır.
+// Fileler dünya konumunda ve ışıksız. Yalnız XYZ ve UV yükle.
+// Çitte kutular, saydam üçgenlerin özgün sırasına göre hesaplanır.
+function buildNet(X, { mb, ix }, group) {
+  const parts = group && quadBlocks(mb.d, 8, false, group);
+  if (!ix) ix = indexStatic(mb)?.ix;
+  const gl = X.gl, src = mb.d;
+  const n = src.length / 8;
+  const data = new Float32Array(n * 5);
+  for (let i = 0, j = 0; i < src.length; i += 8, j += 5) {
+    data[j] = src[i]; data[j + 1] = src[i + 1]; data[j + 2] = src[i + 2];
+    data[j + 3] = src[i + 6]; data[j + 4] = src[i + 7];
+  }
+  const mesh = { b: gl.createBuffer(), n, count: n };
+  gl.bindBuffer(gl.ARRAY_BUFFER, mesh.b);
+  gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+  if (ix) addIndices(X, mesh, ix);
+  if (parts) { mesh.parts = parts; mesh.range = { o: 0, n: 0 }; }
+  return mesh;
+}
+
+function drawNet(X, mesh, alpha, tint) {
+  const gl = X.gl, u = X.cur.u, range = mesh.range;
+  gl.bindBuffer(gl.ARRAY_BUFFER, mesh.b);
+  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 20, 0);
+  gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 20, 12);
+  gl.uniform1f(u.uAlpha, alpha);
+  gl.uniform3fv(u.uTint, tint);
+  const first = range ? range.o : 0, count = range ? range.n : mesh.count;
+  if (mesh.ib) {
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ib);
+    gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, first * Uint16Array.BYTES_PER_ELEMENT);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
+  } else gl.drawArrays(gl.TRIANGLES, first, count);
+}
+
 const FENCE_TINT = [0.85, 1, 0.9];
 function drawFenceNet(X, net, vp) {
-  if (!visibleQuads(net, vp)) return;
-  if (net.ib) drawIndexed(X, net, ONE_M, 0.55, FENCE_TINT, net.range);
-  else drawMesh(X, net.range, ONE_M, FENCE_TINT, 0.55);
+  if (visibleQuads(net, vp)) drawNet(X, net, 0.55, FENCE_TINT);
 }
 
 // Mobilde gölge disklerini aynı sırayla, tek dinamik tampon yüklemesiyle çiz.
@@ -4116,7 +4150,6 @@ class PitchDensity {
       frequentMiss && underLoad && this.nearLimit * 10 <= this.frames * 9 &&
       (this.drops > 0 || this.shortFrames * 4 > this.frames);
     const returnToMid = this.fieldStall && fieldStall && this.slow < 2 && mean <= 37.5;
-    this.fieldStall = fieldStall;
     // 0,72'de ağır yük ölçümün tamamına yayılıyorsa 1,5 sn daha bekleme.
     // İlk ve son takılmanın kendi sürelerini aralığa katma. Sabit düşük
     // FPS ile karıştırmamak için en az %10 hızlı kare de arıyoruz.
@@ -4125,7 +4158,10 @@ class PitchDensity {
       this.drops >= 5 && this.drops * 10 >= this.frames &&
       this.lastDropStart - this.firstDropEnd >= 750;
     this.riseChecks = headroom ? 0 : Math.max(0, this.riseChecks - 1);
-    const quickRise = !busy && mean <= 20 && this.drops === 0 && !this.waitForStable && !this.midRecovery;
+    // 760 pikselde yük bir ölçüm boyunca ağırsa 928 için ikinci
+    // iyi ölçümü bekle. Tek hızlı aralık boyutun gidip gelmesine yetmesin.
+    const quickRise = !this.fieldStall && !busy && mean <= 20 && this.drops === 0 && !this.waitForStable && !this.midRecovery;
+    this.fieldStall = fieldStall;
     this.fast = mean < 25 && headroom ? this.fast + 1 : 0;
     // Son ölçüm temiz olsa da önceki iki ölçümde birden fazla uzun kare
     // varsa ara boyutu dene. Yeni seriye eski gecikmeleri taşıma.
@@ -6443,9 +6479,9 @@ function drawBeams(X, beamProg, F, tod, fogA, fogB, mesh) {
   if (!beamProg) drawMesh(X, mesh, ONE_M, ONE3, tod.stars ? 1 : 0.6);
 }
 
-const NET_VS = `attribute vec3 aP;attribute vec3 aN;attribute vec2 aT;uniform mat4 uVP;uniform mat4 uM;uniform vec3 uCam;varying vec2 vT;varying float vD;
+const NET_VS = `attribute vec3 aP;attribute vec2 aT;uniform mat4 uVP;uniform vec3 uCam;varying vec2 vT;varying float vD;
 uniform vec4 uHit;
-void main(){vec4 w=uM*vec4(aP,1.0);
+void main(){vec4 w=vec4(aP,1.0);
 if(uHit.w!=0.0){
   // Darbe arka filede yayılır. Yan, üst ve alt bağlantılar sabit kalır.
   float d=distance(w.yz,uHit.xy);
@@ -6981,7 +7017,7 @@ Object.assign(Game.prototype, {
     const mk = (fn, kind = 'lit') => { const mb = new MB(kind); fn(mb); return mb.build(X); };
     this.mk = mk;
     this.athR = new AthR(X);
-    this.netProg = X.mkProg(NET_VS, NET_FS, ['aP', 'aN', 'aT']);
+    this.netProg = X.mkProg(NET_VS, NET_FS, ['aP', 'aT']);
     try { this.beamProg = X.mkProg(BEAM_VS, BEAM_FS, ['aP', 'aC']); }
     catch (err) { this.beamProg = null; console.warn('[hs] projektör', err && err.message); }
     this.crowdProg = X.mkProg(CROWD_VS, CROWD_FS, ['aP', 'aQ', 'aR']);
@@ -7057,12 +7093,12 @@ Object.assign(Game.prototype, {
       const L = staticMesh(X, (mb, split) => fenceModel(mb, net, sd, split, layered), true, layered ? 12 : 48);
       // Her kale arkasında 58 file dilimi var. İkişer dilimlik kutular
       // bir kalenin sonuyla diğerinin başını aynı sınıra almaz.
-      return { L, N: quadMesh(X, net, 8, sd ? 4 : 2, 0, true), sd };
+      return { L, N: buildNet(X, { mb: net }, sd ? 4 : 2), sd };
     });
     // Çoklu çizim yoksa görünen ilk ve son çubuk arasını tek çağrıda tut.
     W.goalF = [-1, 1].map(s => staticMesh(X,
       (mb, split) => goalFrameModel(mb, s, split), true, X.surfaceDraw ? 24 : Infinity));
-    W.goalN = [-1, 1].map(s => buildIndexed(X, goalNetModel(new MB('tex'), s)));
+    W.goalN = [-1, 1].map(s => buildNet(X, goalNetModel(new MB('tex'), s)));
     W.masts = staticMesh(X, (mb, split) => {
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
         lightMastModel(mb, sx * (HX + 3.6), sz * (HZ + 3.4), glow, split);
@@ -8298,7 +8334,8 @@ Object.assign(Game.prototype, {
     // fileler (dokulu, saydam)
     useProg(X, this.netProg, F, tod);
     gl.uniform2f(this.netProg.u.uFogR, fogA, fogB);
-    gl.uniform3fv(this.netProg.u.uFog, F.fog);
+    gl.enableVertexAttribArray(0); gl.enableVertexAttribArray(1);
+    gl.disableVertexAttribArray(2);
     gl.activeTexture(gl.TEXTURE0);
     gl.uniform1i(this.netProg.u.uTex, 0);
     const uHit = this.netProg.u.uHit;
@@ -8314,7 +8351,7 @@ Object.assign(Game.prototype, {
       const hit = this.netHits[k], age = hit ? netTime - hit.at : -1;
       if (age >= 0 && age < 0.9) gl.uniform4f(uHit, hit.y, hit.z, age, hit.power);
       else gl.uniform4f(uHit, 0, 0, 0, 0);
-      drawIndexed(X, W.goalN[k], ONE_M, 0.85);
+      drawNet(X, W.goalN[k], 0.85, ONE3);
     }
     // katkılı: ışık konileri, projektör parıltıları, iz, parçacıklar
     drawBeams(X, this.beamProg, F, tod, fogA, fogB, distant ? W.wideCones : W.cones);
