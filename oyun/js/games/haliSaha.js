@@ -4285,12 +4285,15 @@ class PitchDensity {
   }
   resetSamples() {
     this.riseChecks = this.riseNearLimit = 0;
+    this.midDeferred = false;
     this.riseStall = this.fieldStall = this.midRecovery = this.wasBusy = this.detailTrial = false;
     this.fieldPressure = this.midOverBudget = this.lowPressure = false;
     this.slow = this.fast = 0;
     this.resetWindow();
   }
   resetWindow() {
+    this.approachX = null;
+    this.approachTime = 0;
     this.elapsed = this.frames = this.shortFrames = this.nearLimit = this.overBudget = this.drops = 0;
     this.firstMissEnd = 0;
     this.missPeriods = 0;
@@ -4352,7 +4355,14 @@ class PitchDensity {
     this.fieldTime = this.fieldFrames = this.fieldQuick = this.fieldLate = this.fieldDrops = 0;
     return lower;
   }
-  step(ms, active, lowest) {
+  // Son yarım saniyenin hızıyla 750 ms içinde kale önüne girecek miyiz?
+  approachingGoal(x) {
+    const dt = this.elapsed - this.approachTime;
+    if (!Number.isFinite(x) || !Number.isFinite(this.approachX) || dt < 250 || Math.abs(x) >= 10) return false;
+    const advance = (x - this.approachX) * Math.sign(x);
+    return Math.abs(x) + advance * 750 / dt >= 10;
+  }
+  step(ms, active, lowest, cameraX = null) {
     if (!lowest) { this.level = 0; this.midStep = this.waitForStable = this.holdDetail = false; }
     if (!lowest || !active || ms <= 0 || ms > 500) {
       this.resetSamples();
@@ -4360,6 +4370,10 @@ class PitchDensity {
     }
     this.elapsed += ms;
     this.frames++;
+    if (this.elapsed + 1e-6 >= 1000 && !this.approachTime) {
+      this.approachTime = this.elapsed;
+      this.approachX = cameraX;
+    }
     if (ms < 33.1 || ms > 33.6) this.steady30 = false;
     if (ms <= 20) this.shortFrames++;
     else if (ms > 25) this.nearLimit++;
@@ -4530,6 +4544,11 @@ class PitchDensity {
     // Son ölçüm temiz olsa da önceki iki ölçümde birden fazla uzun kare
     // varsa ara boyutu dene. Yeni seriye eski gecikmeleri taşıma.
     this.riseNearLimit = !this.midStep && this.fast > 1 ? this.riseNearLimit + this.nearLimit : this.nearLimit;
+    const nextMid = !this.midStep && this.level === 2 && this.canStep && this.waitForStable &&
+      (this.nearLimit > 0 || this.riseNearLimit >= 2 || this.midDeferred);
+    // Hücumda tamponu büyütmeyi bir ölçüm ertele. Yeni ölçüm de iyiyse
+    // ara boyutu dene, yük arttıysa normal toparlanma süresini bekle.
+    this.midDeferred = nextMid && this.fast >= 3 && !this.midDeferred && this.approachingGoal(cameraX);
     if (this.level < 3 && (returnToMid || leaveMid || rollback || sustainedDrops || repeatedLow || mean > (this.level < 2 ? 42 : 50) || this.slow >= 2)) {
       this.fieldStall = this.fieldPressure = false;
       this.lowPressure = false;
@@ -4541,7 +4560,7 @@ class PitchDensity {
       this.midStep = returnToMid || (rollback && !this.midStep && this.fromMid && this.canStep && !uneven && mean <= 37.5);
       this.riseChecks = this.midStep ? 2 : 0;
       this.slow = this.fast = 0;
-    } else if (this.level > 0 && headroom && !deferRise && (quickRise || this.fast >= 3)) {
+    } else if (this.level > 0 && headroom && !deferRise && !this.midDeferred && (quickRise || this.fast >= 3)) {
       // Ağır açılış veya geri dönüşte %56 daha fazla piksele tek adımda
       // geçme. Ara boyutta 2. kademenin doku ve model ayarları korunur.
       // Temiz ölçümde ya da ekran sınırı ara boyutu zaten eliyorsa bekleme.
@@ -4553,8 +4572,7 @@ class PitchDensity {
       } else {
         this.fromMid = this.midStep;
         this.holdDetail = this.fromMid && this.nearLimit > 0;
-        this.midStep = !this.fromMid && this.level === 2 && this.canStep && this.waitForStable &&
-          (this.nearLimit > 0 || this.riseNearLimit >= 2);
+        this.midStep = nextMid;
         if (!this.midStep) this.level--;
       }
       this.riseChecks = 2;
@@ -4584,7 +4602,7 @@ class PitchDensity {
     this.canStep = floor < 0.8 && dpr > 0.8;
     this.canReduceLow = Math.max(floor, 0.61) < Math.min(dpr, 0.72);
     if (!this.canStep) {
-      this.midStep = this.midRecovery = this.midOverBudget = false;
+      this.midStep = this.midRecovery = this.midOverBudget = this.midDeferred = false;
       this.holdDetail = this.detailTrial = this.fieldStall = this.fieldPressure = false;
     }
     if (!this.level) return dpr;
@@ -9600,7 +9618,7 @@ Object.assign(Game.prototype, {
         const sample = training ? drillRun != null && drillRun === this.lastDrillRun : active && sameSize && this.perf.last != null;
         pauseRecovery = lowest && !sample;
         this.lastDrillRun = drillRun;
-        this.pitchDensity.step(raw * 1000, sample, lowest);
+        this.pitchDensity.step(raw * 1000, sample, lowest, active ? this.cam?.lx : null);
         if (this.pitchDensity.sampleField(raw * 1000, automatic && sample && this.measureField)) {
           this.pitchDensity.lowerResolution(this, now);
         }

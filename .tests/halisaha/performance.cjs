@@ -633,6 +633,84 @@ function measuredPitch(w = 844, h = 390, target = 1.1) {
   return { q, width, feed, recover };
 }
 
+// 1,5 saniyelik iyi ölçüm. Son yarım saniyede kamera x yönünde ilerliyor.
+function approachWindow(q, start, end) {
+  for (let i=0; i<50; i++) q.step(20,true,true,start);
+  for (let i=0; i<22; i++) q.step(20,true,true,end);
+  for (let i=0; i<2; i++) q.step(30,true,true,end);
+  assert.equal(q.frames,0);
+}
+
+test("Kale önüne yaklaşırken ara boyuta geçiş yalnız bir ölçüm bekler", () => {
+  for (const side of [-1,1]) {
+    const {q,width} = measuredPitch();
+    assert.equal(width(),608);
+    approachWindow(q,0,0);
+    approachWindow(q,0,0);
+    approachWindow(q,side*4.99,side*7.29);
+    assert.equal(width(),608);
+    assert.equal(q.riseChecks,0);
+    // Aynı koşul tekrarlansa da bir kere bekle. Deneme burada başlar.
+    approachWindow(q,side*5.75,side*8.44);
+    assert.equal(width(),675);
+    assert.equal(q.riseChecks,2);
+  }
+});
+
+test("Kale önünden çıkarken, uzakta, sabitken ve kamera verisi eksikken artış değişmez", () => {
+  for (const [start,end] of [[9,8],[-9,-8],[3,5],[9,9],[8,10],[10,11],[null,null],[null,9],[9,null],[NaN,9]]) {
+    const {q,width} = measuredPitch();
+    width();
+    approachWindow(q,0,0);
+    approachWindow(q,0,0);
+    approachWindow(q,start,end);
+    assert.equal(width(),675);
+  }
+});
+
+test("Kamera hareketi canlı maçta yükseltmeyi erteler, aynı hareket antrenmanı etkilemez", () => {
+  const start = src.indexOf("const v = this.view;", src.indexOf("const automatic = this.X"));
+  const sample = Function("window","document","training","automatic","sameSize","raw","now","rpOn",
+    src.slice(start,src.indexOf("this.lastDraw = now;",start)));
+  for (const drill of [null,{}]) {
+    const {q,width} = measuredPitch();
+    const g = {view:{phase:"play",sub:"live",drill,rs:1}, lastDrillRun:1, cam:{lx:5},
+      q:{lv:6}, pitchDensity:q, el:{settings:{open:false}}, perf:new FrameStats()};
+    width();
+    approachWindow(q,0,0);
+    approachWindow(q,0,0);
+    g.perf.sample(5000,true);
+    for (let ms=20; ms<=1500; ms+=20) {
+      g.cam.lx = 5 + Math.max(0,ms-1000)*0.006;
+      sample.call(g,{}, {},!!drill,true,true,0.02,5000+ms,false);
+    }
+    assert.equal(q.frames,0);
+    assert.equal(width(),drill ? 675 : 608);
+  }
+});
+
+test("Yaklaşma sırasında mola, ekran değişimi veya takılma eski artışı taşımaz", () => {
+  for (const mode of ["mola","dönüş","takılma"]) {
+    const {q,width,feed} = measuredPitch();
+    width();
+    for(let n=0;n<3;n++) approachWindow(q,5,8);
+    assert.equal(width(),608);
+    if (mode==="takılma") {
+      feed(1,60);
+      feed(72,20);
+    } else {
+      if (mode==="dönüş") q.fit(1.1,640,280);
+      q.step(17,false,true);
+    }
+    assert.equal(q.fast,0);
+    assert.equal(width(),608);
+    for(let n=0;n<3;n++) approachWindow(q,5,8);
+    assert.equal(width(),608);
+    approachWindow(q,8,6);
+    assert.equal(width(),675);
+  }
+});
+
 test("Kale önünde ölçüme yayılan yoğun takılmalarda ikinci ölçüm beklenmez", () => {
   // Yağmurlu 5'e 5 maçlardan birer tam ölçüm. İkinci ölçümü beklemek
   // her iki kayıtta da 53 kare daha aynı boyutta kalmaya yol açıyordu.
