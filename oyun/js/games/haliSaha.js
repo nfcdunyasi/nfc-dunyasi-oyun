@@ -4286,7 +4286,7 @@ class PitchDensity {
   resetSamples() {
     this.riseChecks = this.riseNearLimit = 0;
     this.riseStall = this.fieldStall = this.midRecovery = this.wasBusy = this.detailTrial = false;
-    this.lowPressure = false;
+    this.midOverBudget = this.lowPressure = false;
     this.slow = this.fast = 0;
     this.resetWindow();
   }
@@ -4440,7 +4440,6 @@ class PitchDensity {
     const worsening = this.riseChecks === 1 && this.wasBusy && underLoad &&
       (this.midStep || this.level === 1) && (this.drops > 0 || this.riseStall);
     this.riseStall = this.level === 1 && this.riseChecks === 2 && underLoad && this.drops > 0;
-    this.wasBusy = busy;
     // Ara boyutun ilk ölçümünde hem takılma hem bütçe aşımı varsa
     // ağır açılıştaki gibi büyütmeden önce üç takılmasız ölçüm bekle.
     if (this.midStep && this.riseChecks === 2 && !this.waitForStable && over && this.drops > 0) {
@@ -4462,6 +4461,7 @@ class PitchDensity {
     // uyarı için yeterli. Tek bir yığılmada veya sabit hızda geri dönme.
     const repeatedMid = this.midStep && this.riseChecks === 1 && this.wasBusy &&
       this.nearLimit * 4 >= this.frames && frequentMiss && spread;
+    this.wasBusy = busy;
     // Süzmeyi geri açtığımız ilk ölçümde, üç dilime de yayılan yükle
     // birlikte gerçek bir takılma varsa son akıcı ara boyuta dön.
     const detailBusy = this.detailTrial && underLoad && frequentMiss && spread && this.drops > 0;
@@ -4488,7 +4488,14 @@ class PitchDensity {
     // ve gerçek bir takılma da varsa kale önünde bir ölçüm daha bekleme.
     const persistentLoad = this.holdDetail && (sustained || (this.busySlices === 3 && this.drops > 0 && spread));
     const returnToMid = (this.fieldStall || persistentLoad) && fieldStall && this.slow < 2 && mean <= 37.5;
-    const leaveMid = this.midStep && sustained;
+    // Ara boyutta ilk ölçümde uzun kareler dörtte birin hemen altında
+    // kalabilir. Altı yarım saniyeye de yayılan aşım, ikinci ölçümde
+    // sık gecikme ve gerçek takılmayla ağırlaşırsa bir ölçüm daha bekleme.
+    const midOverBudget = this.midStep && this.riseChecks < 2 && busy && over && spread;
+    const growingMidLoad = this.midOverBudget && midOverBudget && frequentMiss &&
+      this.nearLimit * 3 > this.frames && this.drops > 0;
+    this.midOverBudget = midOverBudget;
+    const leaveMid = this.midStep && (sustained || growingMidLoad);
     // 0,72'de ağır yük ölçümün tamamına yayılıyorsa 1,5 sn daha bekleme.
     // İlk ve son takılmanın kendi sürelerini aralığa katma. Sabit düşük
     // FPS ile karıştırmamak için en az %10 hızlı kare de arıyoruz.
@@ -4548,7 +4555,7 @@ class PitchDensity {
       this.waitForStable = false;
       this.fast = 0;
     }
-    if (!this.midStep) this.midRecovery = false;
+    if (!this.midStep) this.midRecovery = this.midOverBudget = false;
     this.resetWindow();
   }
   // Yakın çekimlerde sürekli düşüş varsa yalnız o golün kalanında bir alt
@@ -4570,7 +4577,7 @@ class PitchDensity {
     const floor = 240 / Math.min(w, h);
     this.canStep = floor < 0.8 && dpr > 0.8;
     this.canReduceLow = Math.max(floor, 0.61) < Math.min(dpr, 0.72);
-    if (!this.canStep) this.midStep = this.midRecovery = this.holdDetail = this.detailTrial = this.fieldStall = false;
+    if (!this.canStep) this.midStep = this.midRecovery = this.midOverBudget = this.holdDetail = this.detailTrial = this.fieldStall = false;
     if (!this.level) return dpr;
     // Gol kamerası ölçümü canlı oyundaki denemeden bağımsızdır.
     const level = goal && this.goalSlow && this.level === 2 ? 3 : this.level;

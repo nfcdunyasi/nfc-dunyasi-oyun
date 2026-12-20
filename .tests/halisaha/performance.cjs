@@ -1996,11 +1996,15 @@ test("Ara boyutta tek küme, sabit hız, seyrek aşım ve kesinti erken dönüş
 });
 
 test("Ara boyutta dört kareden biri uzunsa yalnızca önceki uyarıyla ve yaygın aşımla geri döner", () => {
-  for (const mode of ["sürdü","küme","ilk","kesinti","seyrek","hafif"]) {
+  for (const mode of ["sürdü","küme","ilk","kesinti","seyrek","hafif","ilk hafif"]) {
     const { q, feed, recover, width } = measuredPitch();
     recover();
     // İlk ölçümde 74 kareden 17'si uzun, 6'sı 33,3 ms üzerinde.
-    if (mode!=="ilk") {
+    if (mode==="ilk hafif") {
+      feed(6,33.4); feed(78,16.7);
+      assert.equal(q.riseChecks,1);
+      assert.equal(q.wasBusy,false);
+    } else if (mode!=="ilk") {
       feed(6,33.4); feed(11,33.3); feed(57,16.65);
       assert.equal(q.riseChecks,1);
       assert.equal(width(),675);
@@ -2204,6 +2208,70 @@ test("Tek takılma, kısa yığılma, mola, son dilimde düzelme ve sabit hız e
     }
     assert.equal(width(),760,mode);
     if (mode!=="mola") assert.ok(q.frames<5,mode);
+  }
+});
+
+// Yağmurlu 5'e 5 maçlarda ilk ölçümde 18/73 uzun kare, ardından 25/64
+// veya 26/64 uzun kare görüldü. Her dilimin süresini 500 ms'de tut.
+function midInterval(feed, long, late, stall = false) {
+  const fast = 30 - 2 * long - Number(stall);
+  const normal = long - late;
+  const misses = late - Number(stall);
+  if (stall) feed(1,50);
+  feed(misses,33.4);
+  feed(normal,33.3);
+  feed(fast,(500 - normal*33.3 - misses*33.4 - (stall ? 50 : 0)) / fast);
+}
+
+test("675 pikselde iki ölçüme yayılan yük ağırlaşınca üçüncü ölçümü beklemez", () => {
+  const {q,width,feed,recover} = measuredPitch();
+  recover();
+  q.step(17,false,true);
+  for (const late of [4,1,2]) midInterval(feed,6,late);
+  assert.equal(width(),675);
+  assert.equal(q.slow,0);
+  midInterval(feed,9,5);
+  midInterval(feed,9,3,true);
+  assert.equal(width(),675);
+  midInterval(feed,8,5);
+  assert.equal(q.frames,0);
+  assert.equal(width(),608);
+  assert.equal(q.waitForStable,true);
+  feed(168,18);
+  assert.equal(width(),608);
+  feed(84,18);
+  assert.equal(width(),760);
+});
+
+test("Ara boyut denemesinin son ölçümündeki yük bir sonraki ölçümde de hesaba katılır", () => {
+  const {q,width,feed,recover} = measuredPitch();
+  recover();
+  feed(6,33.4); feed(11,33.3); feed(57,16.65);
+  assert.equal(q.riseChecks,1);
+  for (const late of [3,2,2]) midInterval(feed,6,late);
+  assert.equal(q.riseChecks,0);
+  assert.equal(width(),675);
+  for (const late of [3,3,4]) midInterval(feed,9,late,late===4);
+  assert.equal(width(),608);
+});
+
+test("Ara boyutta kısa yığılma, mola, sabit hız ve tek ölçüm erken düşüşe yetmez", () => {
+  for (const mode of ["tek","küme","seyrek","mola","sabit","temiz","takılmasız","son dilim","hafif"]) {
+    const {q,width,feed,recover} = measuredPitch();
+    recover();
+    q.step(17,false,true);
+    const first = mode==="küme" ? [0,6,0] : mode==="seyrek" ? [1,1,1] : [4,1,2];
+    if (mode!=="tek") for (const late of first) midInterval(feed,6,late);
+    if (mode==="mola") q.step(17,false,true);
+    if (mode==="sabit") { feed(23,33.3); feed(22,33.4); }
+    if (mode==="temiz") feed(60,25);
+    assert.equal(width(),675,mode);
+    const long = mode==="hafif" ? 7 : 9;
+    midInterval(feed,long,5);
+    midInterval(feed,long,3,mode!=="takılmasız");
+    midInterval(feed,long,mode==="son dilim" ? 0 : 5);
+    assert.equal(q.frames,0,mode);
+    assert.equal(width(),675,mode);
   }
 });
 
