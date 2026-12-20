@@ -3852,12 +3852,10 @@ class PitchDensity {
     this.level = 0;
     this.goalFrames = this.goalDrops = 0;
     this.goalSlow = false;
-    this.riseChecks = this.riseNearLimit = 0;
-    this.fromMid = this.waitForStable = this.wasBusy = this.riseStall = this.fieldStall = false;
-    this.midStep = this.midRecovery = this.canStep = false;
+    this.fromMid = this.waitForStable = this.midStep = this.canStep = false;
     this.holdDetail = false;
     this.firstDropEnd = this.lastDropStart = 0;
-    this.elapsed = this.frames = this.nearLimit = this.overBudget = this.drops = this.slow = this.fast = 0;
+    this.resetSamples();
     this.opening = true;
     this.introLate = this.probes = this.late = this.probeTime = 0;
     this.previewIntro = this.introChecked = false;
@@ -3936,7 +3934,11 @@ class PitchDensity {
   resetSamples() {
     this.riseChecks = this.riseNearLimit = 0;
     this.riseStall = this.fieldStall = this.midRecovery = this.wasBusy = false;
-    this.elapsed = this.frames = this.nearLimit = this.overBudget = this.drops = this.slow = this.fast = 0;
+    this.slow = this.fast = 0;
+    this.resetWindow();
+  }
+  resetWindow() {
+    this.elapsed = this.frames = this.shortFrames = this.nearLimit = this.overBudget = this.drops = 0;
   }
   step(ms, active, lowest) {
     if (!lowest) { this.level = 0; this.midStep = this.waitForStable = this.holdDetail = false; }
@@ -3946,7 +3948,8 @@ class PitchDensity {
     }
     this.elapsed += ms;
     this.frames++;
-    if (ms > 25) this.nearLimit++;
+    if (ms <= 20) this.shortFrames++;
+    else if (ms > 25) this.nearLimit++;
     if (ms > 33.3 + 1e-6) this.overBudget++;
     if (ms > 42) {
       if (!this.drops) this.firstDropEnd = this.elapsed;
@@ -4006,11 +4009,13 @@ class PitchDensity {
     // aştıysa ve iki ayrı takılma olduysa ikinci ölçümü bekleme.
     const stillBusy = midBusy && (this.waitForStable || (frequentMiss && this.drops >= 2));
     const rollback = this.riseChecks > 0 && (uneven || saturated || stillBusy || worsening);
-    // Yükselişten çok sonra da kale önü ağırlaşabilir. İki tam ölçümde
-    // de takılma ve sık bütçe aşımı varsa önce ara boyuta dön. Sabit 30
-    // FPS ile karıştırma, daha ağır yükte normal düşüşü geciktirme.
-    const fieldStall = this.level === 1 && this.canStep && !this.riseChecks && stalling &&
-      this.nearLimit * 10 <= this.frames * 9;
+    // Santradan sonra 16,7 ve 33,4 ms aralıkları ortalamayı 25 ms altında
+    // tutabilir. İki tam ölçümde de sık bütçe aşımıyla birlikte takılma
+    // veya belirgin hız farkı ara boyutu denemek için yeterli. Sabit
+    // 30 FPS'teki yuvarlama farklarını ve tek ağır ölçümü dışarıda tut.
+    const fieldStall = this.level === 1 && this.canStep && !this.riseChecks &&
+      frequentMiss && underLoad && this.nearLimit * 10 <= this.frames * 9 &&
+      (this.drops > 0 || this.shortFrames * 4 > this.frames);
     const returnToMid = this.fieldStall && fieldStall && this.slow < 2 && mean <= 37.5;
     this.fieldStall = fieldStall;
     // 0,72'de ağır yük ölçümün tamamına yayılıyorsa 1,5 sn daha bekleme.
@@ -4056,7 +4061,7 @@ class PitchDensity {
       this.fast = 0;
     }
     if (!this.midStep) this.midRecovery = false;
-    this.elapsed = this.frames = this.nearLimit = this.overBudget = this.drops = 0;
+    this.resetWindow();
   }
   // Yakın çekimlerde sürekli düşüş varsa yalnız o golün kalanında bir alt
   // çözünürlüğü kullan. Tekrarın yükü canlı maç kademesine yazılmaz.

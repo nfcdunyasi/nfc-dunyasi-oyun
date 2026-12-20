@@ -1377,3 +1377,77 @@ test("Ara boyut denemesinde sık bütçe aşımı ve iki takılma varsa ikinci �
     assert.equal(width(),reason==="tekrar" ? 608 : 675,reason);
   }
 });
+
+test("Gol sonrası ortalama iyileşse de ikinci ölçümde süren takılmaları yakalar", () => {
+  const {q,width,feed} = steadyPitch();
+  // Yağmurda 5'e 5 maçın santradan sonraki 57 ve 64 kare aralığı.
+  for (const [n,ms] of [[15,16.7],[9,16.6],[1,16.8],[3,33.2],[17,33.3],[10,33.4],[2,50.1]]) feed(n,ms);
+  assert.equal(q.frames,0);
+  assert.equal(width(),760);
+  for (const [n,ms] of [[18,16.7],[18,16.6],[3,16.8],[1,33.2],[10,33.3],[11,33.4],[1,50],[1,49.9]]) feed(n,ms);
+  assert.equal(width(),760);
+  feed(1,16.7);
+  assert.equal(q.frames,0);
+  assert.equal(width(),675);
+  assert.equal(q.waitForStable,true);
+  assert.equal(q.holdDetail,false);
+  feed(168,18);
+  assert.equal(width(),675);
+  feed(84,18);
+  assert.equal(width(),760);
+});
+
+// Maç kaydında 16,7 ve 33,4 ms aralıklar var, 42 ms üstü takılma yok.
+function mixedField(feed) {
+  for (const [n,ms] of [[25,16.7],[14,16.6],[15,33.3],[10,33.4],[1,33.2]]) feed(n,ms);
+}
+
+test("İki ölçüm boyunca sıkça bir ve iki yenileme arasında gidip gelince ara boyuta döner", () => {
+  const {q,width,feed} = steadyPitch();
+  mixedField(feed);
+  assert.equal(q.frames,0);
+  assert.equal(width(),760);
+  for (const [n,ms] of [[22,16.7],[21,16.6],[3,16.8],[8,33.3],[12,33.4],[2,33.2]]) feed(n,ms);
+  assert.equal(q.frames,0);
+  assert.equal(width(),675);
+  mixedField(feed);
+  assert.equal(width(),608);
+});
+
+test("Tek ölçüm, mola, boyut değişimi ve sabit hızdaki yuvarlama ayrıntıyı düşürmez", () => {
+  for (const mode of ["mola","boyut","uzun ara","sabit","tek","düzeldi","sınır"]) {
+    const {q,width,feed} = steadyPitch();
+    mixedField(feed);
+    if (mode==="mola") q.step(17,false,true);
+    if (mode==="uzun ara") q.step(501,true,true);
+    if (mode==="boyut") { q.fit(1.1,640,280); width(); }
+    if (mode==="sabit") { feed(23,33.3); feed(22,33.4); }
+    if (mode==="tek") { feed(1,50); feed(73,20); }
+    if (mode==="düzeldi") feed(60,25);
+    if (mode==="sınır") { feed(10,17); feed(20,24); feed(26,33.4); }
+    assert.equal(q.frames,0,mode);
+    assert.equal(width(),760,mode);
+    mixedField(feed);
+    assert.equal(width(),760,mode);
+  }
+});
+
+test("Hız farkı için iki ölçümde de kısa, uzun ve geç kare oranlarının eşiği aşması gerekir", () => {
+  for (const mode of ["kısa", "uzun", "geç", "yük"]) {
+    const {q,width,feed} = steadyPitch();
+    for (let i=0; i<2; i++) {
+      const short = mode==="kısa" ? 15 : 16;
+      const near = mode==="uzun" ? 15 : 16;
+      const late = mode==="geç" ? 6 : 7;
+      feed(short,20);
+      feed(near-late,33.3);
+      feed(late,33.4);
+      const other = 60 - short - near;
+      const ms = (1500 - short*20 - (near-late)*33.3 - late*33.4) / other;
+      assert.ok(ms>20 && ms<=25);
+      feed(other,ms);
+      assert.equal(q.frames,0);
+      assert.equal(width(),i && mode==="yük" ? 675 : 760,mode);
+    }
+  }
+});
