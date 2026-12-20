@@ -914,7 +914,7 @@ function indexStatic(mb) {
 
 // Sabit, aydınlatılan nesneler aynı WebGL tamponunda kalır. Dünya konumundaki
 // köşelerden her grubun sınırlarını sadece saha oluşturulurken hesapla.
-function staticMesh(X, fill, indexed = false, gapTriangles = 0) {
+function staticMesh(X, fill, indexed = false, gapTriangles = 0, blockSize = 0) {
   const mb = new MB(), parts = [];
   let start = 0;
   function bounds(first, end) {
@@ -940,6 +940,13 @@ function staticMesh(X, fill, indexed = false, gapTriangles = 0) {
   }
   fill(mb, split);
   split();
+  // Aynı yöndeki koltuk ve bina gruplarını önce tek kutuyla sına.
+  // Uzaktaki blok elenirse içindeki parçaları tek tek gezmeye gerek kalmaz.
+  if (blockSize > 1) {
+    for (let i = 0; i < parts.length; i += blockSize) {
+      parts[i].block = blockBounds(parts, i, Math.min(i + blockSize, parts.length));
+    }
+  }
   const packed = indexed && indexStatic(mb);
   const mesh = packed ? buildIndexed(X, packed) : mb.build(X);
   return staticRanges(X, mesh, parts, gapTriangles);
@@ -957,6 +964,17 @@ function staticRanges(X, mesh, parts, gapTriangles) {
   mesh.maxGap = gapTriangles * 3;
   mesh.range = { b: mesh.b, kind: mesh.kind, o: 0, n: 0 };
   return mesh;
+}
+
+function blockBounds(parts, start = 0, end = parts.length) {
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (let i = start; i < end; i++) {
+    for (let k = 0; k < 3; k++) {
+      lo[k] = Math.min(lo[k], parts[i].lo[k]);
+      hi[k] = Math.max(hi[k], parts[i].hi[k]);
+    }
+  }
+  return { lo, hi, size: end - start };
 }
 
 function boxInFrame({ lo, hi }, m) {
@@ -1031,8 +1049,17 @@ function crowdMesh(X, sd, seed) {
   if (prefix.length && prefix[prefix.length - 1].end > low) {
     prefix[prefix.length - 1] = { ...prefix[prefix.length - 1], end: low };
   }
-  mesh.low = { ...mesh, parts: prefix, count: low };
+  // Dalgalanan bayraklar ve zıplayan seyircilerin hareket payı parçalara dahildir.
+  mesh.bounds = blockBounds(parts);
+  mesh.low = { ...mesh, parts: prefix, count: low, bounds: blockBounds(prefix) };
   return mesh;
+}
+
+function crowdVisible(crowd, vp, hiddenSide, low) {
+  for (const cw of crowd) {
+    if (cw.sd !== hiddenSide && boxInFrame((low ? cw.low : cw).bounds, vp)) return true;
+  }
+  return false;
 }
 
 function bindCrowd(X, mesh) {
@@ -1110,6 +1137,12 @@ function drawStatic(X, mesh, vp, glow = 1, bind) {
   range.n = 0;
   for (let i = 0; i <= parts.length; i++) {
     const part = parts[i];
+    // Alan görünümü ilk duvarı atlar. Parça sayısıyla ilerle, mutlak
+    // indeks kullanma. Döngünün son adımı bekleyen aralığı yine çizer.
+    if (part?.block && !boxInFrame(part.block, vp)) {
+      i += part.block.size - 1;
+      continue;
+    }
     if (part && !boxInFrame(part, vp)) continue;
     if (range.n && (!part || part.first > range.o + range.n + maxGap)) {
       if (mesh.ib || ext) {
@@ -1162,7 +1195,7 @@ function drawPitchDetail(X, compact, draw, mesh, matrix) {
 }
 
 function environmentMesh(X, sign, seed) {
-  const mesh = staticMesh(X, (mb, split) => envModel(mb, sign, seed, split), true, 42);
+  const mesh = staticMesh(X, (mb, split) => envModel(mb, sign, seed, split), true, 42, 4);
   // İlk grup iki binanın dış duvarları. İki görünüm aynı tamponları kullanır.
   mesh.field = { ...mesh, parts: mesh.parts.slice(1) };
   return mesh;
@@ -6885,7 +6918,7 @@ Object.assign(Game.prototype, {
     W.env = environmentMesh(X, sign, seed);
     W.sign = quadMesh(X, sign, 8, 1);
     // tribünler (iki uzun kenar; yalnız kameranın karşısındaki çizilir) + seyirciler
-    W.stand = [-1, 1].map((sd) => ({ sd, m: staticMesh(X, (mb, split) => standModel(mb, sd, seed, split), true, 48) }));
+    W.stand = [-1, 1].map((sd) => ({ sd, m: staticMesh(X, (mb, split) => standModel(mb, sd, seed, split), true, 48, 16) }));
     {
       const gl = X.gl;
       W.crowd = [-1, 1].map(sd => crowdMesh(X, sd, seed));
@@ -7965,7 +7998,8 @@ Object.assign(Game.prototype, {
       }
       R.end();
     }
-    if (W.crowd.length && this.tex.crowd) {
+    const lowCrowd = this.eco || this.q?.lv >= 3;
+    if (this.tex.crowd && crowdVisible(W.crowd, mt.VP, both ? 0 : c.side, lowCrowd)) {
       const P = this.crowdProg, u = P.u, V = F.V, rl = Math.hypot(V[0], V[8]) || 1;
       gl.useProgram(P.p); X.cur = P; X.lastBuf = null;
       gl.uniformMatrix4fv(u.uVP, false, F.VP);
@@ -7980,7 +8014,7 @@ Object.assign(Game.prototype, {
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex.crowd); gl.uniform1i(u.uTex, 0);
       for (const cw of W.crowd) {
         if (cw.sd === c.side && !both) continue;
-        const crowd = this.eco || this.q?.lv >= 3 ? cw.low : cw;
+        const crowd = lowCrowd ? cw.low : cw;
         drawStatic(X, crowd, mt.VP, 1, bindCrowd);
       }
       X.lastBuf = null; X.cur = null;

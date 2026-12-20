@@ -13,7 +13,7 @@ function part(a, b, text = src) {
 }
 
 // Gerçek tribün ve çit modellerini üret. Yalnız WebGL yükleme ve çizim çağrılarını taklit et.
-const { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, envModel, environmentMesh, standModel, fenceModel, goalFrameModel, lightMastModel, staticMesh, surfaceDrawExtension, drawStatic, drawEnvironment, groundFillsView, crowdVerts, crowdMesh, bindCrowd, quadBlocks, quadMesh, visibleQuads, drawFenceNet, ContactShadows, goalNetModel, GOAL_NET_BOUNDS } =
+const { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, envModel, environmentMesh, standModel, fenceModel, goalFrameModel, lightMastModel, staticMesh, surfaceDrawExtension, drawStatic, drawEnvironment, groundFillsView, crowdVerts, crowdMesh, crowdVisible, bindCrowd, quadBlocks, quadMesh, visibleQuads, drawFenceNet, ContactShadows, goalNetModel, GOAL_NET_BOUNDS } =
   Function("clamp", "upload", "drawMesh", "detailOn", [
     part("const M = {", "/* ============================ WebGL", engine),
     part("const hexRGB =", "\n", engine), part("const C = (h,", "\n", engine),
@@ -23,7 +23,7 @@ const { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, en
     part("function crowdVerts(", "// sabit tohumlu rastgele"), part("const KY_R =", "\n"),
     part("const { HX, HZ, GW, GH, GD,", "// tribün seyircileri:"),
     "const ONE = [], ONE_M = [];",
-    "return { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, envModel, environmentMesh, standModel, fenceModel, goalFrameModel, lightMastModel, staticMesh, surfaceDrawExtension, drawStatic, drawEnvironment, groundFillsView, crowdVerts, crowdMesh, bindCrowd, quadBlocks, quadMesh, visibleQuads, drawFenceNet, ContactShadows, goalNetModel, GOAL_NET_BOUNDS };"
+    "return { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, envModel, environmentMesh, standModel, fenceModel, goalFrameModel, lightMastModel, staticMesh, surfaceDrawExtension, drawStatic, drawEnvironment, groundFillsView, crowdVerts, crowdMesh, crowdVisible, bindCrowd, quadBlocks, quadMesh, visibleQuads, drawFenceNet, ContactShadows, goalNetModel, GOAL_NET_BOUNDS };"
   ].join("\n"))((v, a, b) => Math.min(b, Math.max(a, v)),
     (_, d, kind) => ({ b: d, n: d.length / ({lit: 10, tex: 8, un: 7})[kind], kind }),
     (calls, r) => calls.push([r.o, r.n]),
@@ -866,7 +866,7 @@ test("Çizgiler ve çevre ortak köşeleri paylaşırken tüm renkler, normaller
     const ix = mesh.ib.data;
     assert.ok(ix instanceof Uint16Array);
     assert.equal(ix.length, raw.n);
-    assert.deepEqual(mesh.parts, raw.parts);
+    assert.deepEqual(mesh.parts.map(({block, ...part})=>part), raw.parts);
     assert.ok(mesh.b.byteLength + ix.byteLength < raw.n * 40);
     assert.ok(raw.b.every(Number.isFinite) && mesh.b.every(Number.isFinite));
     for (let i = 0; i < raw.n; i++) for (let c = 0; c < 10; c++) {
@@ -1176,4 +1176,60 @@ test("Yalnız düşük çözünürlükte geniş saha çekimi çevre dokusunu atl
     const m = cy > 7 ? mesh.field : mesh;
     assert.deepEqual(calls,low && live && cy > 7 ? [0,m] : [0.18,"detail",m,0]);
   }
+});
+
+test("Tribün ve çevrede toplu eleme, görünen aralıkları ve son çizimi korur", () => {
+  const P=M.make(),V=M.make(),vp=M.make();
+  for (const multi of [false,true]) {
+    const X=stadiumContext(multi);
+    X.cur={u:{}};
+    X.gl.uniformMatrix4fv=()=>{};
+    const env=environmentMesh(X,new MB("tex"),41);
+    const stand=staticMesh(X,(mb,split)=>standModel(mb,-1,41,split),true,48,16);
+    for (const mesh of [stand,env,env.field]) {
+      const flat={ ...mesh, parts:mesh.parts.map(({lo,hi,first,end})=>({lo,hi,first,end})) };
+      assert.ok(mesh.parts.some(p=>p.block));
+      let reads=0;
+      const counted={ ...mesh, parts:mesh.parts.map(p=>({ ...p, get lo(){ reads++;return p.lo; } })) };
+      const submit=m=>{
+        X.calls.length=0;
+        drawStatic(X,m,vp);
+        return X.calls.slice();
+      };
+      let frames=0;
+      for (const aspect of [390/844,844/390]) for (const x of [-18,-8,0,15,19]) {
+        M.persp(P,0.58,aspect,0.4,420);
+        for (const z of [-14,2,14]) {
+          M.look(V,x,12,z,x*0.75,0,-z);
+          M.mul(vp,P,V);
+          assert.deepEqual(submit(counted),submit(flat));
+          frames++;
+        }
+      }
+      assert.ok(reads<mesh.parts.length*frames*0.85);
+    }
+  }
+});
+
+test("Tribün dışarıdaysa seyirci programı atlanır, tek görünür bayrak bile korunur", () => {
+  const X=stadiumContext(true), P=M.make(),V=M.make(),vp=M.make();
+  const list=[-1,1].map(sd=>crowdMesh(X,sd,41));
+  let hidden=0,visible=0;
+  for (const low of [true,false]) for (const side of [-1,0,1]) for (const x of [-18,0,17]) {
+    for (const z of [-15,0,15]) for (const aspect of [0.5,2.2]) {
+      M.persp(P,0.58,aspect,0.4,420);
+      M.look(V,x,12,0,x+0.01,0,z);
+      M.mul(vp,P,V);
+      const shown=crowdVisible(list,vp,side,low);
+      let draws=0;
+      for (const m of list) if (m.sd!==side) {
+        X.calls.length=0;
+        drawStatic(X,low?m.low:m,vp,1,bindCrowd);
+        draws+=X.calls.length;
+      }
+      if (!shown) { assert.equal(draws,0); hidden++; }
+      if (draws) visible++;
+    }
+  }
+  assert.ok(hidden>0 && visible>0);
 });
