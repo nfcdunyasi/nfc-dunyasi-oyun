@@ -2967,7 +2967,7 @@ precision mediump float;
 varying vec3 vN;varying vec4 vC;varying vec2 vT;varying vec3 vR;varying vec4 vS;
 uniform sampler2D uTex;uniform sampler2D uShd;uniform vec3 uShdK;
 uniform vec3 uSun;uniform vec3 uSunC;uniform vec3 uSky;uniform vec3 uGnd;uniform vec3 uFog;uniform vec2 uFogR;
-uniform vec3 uL1;uniform vec3 uL2;uniform vec3 uL3;uniform vec3 uLC;uniform vec4 uRim;uniform vec3 uTint;
+uniform vec3 uL1;uniform vec3 uL2;uniform vec3 uL3;uniform vec3 uLC;uniform vec4 uRim;
 #ifdef ATH_FAST
 uniform bool uClose;
 float shd(vec3 n){return 1.0;}
@@ -2984,7 +2984,7 @@ float s=mix(mix(a0,a1,f.x),mix(a2,a3,f.x),f.y);return mix(1.0,s,smoothstep(0.0,0
 #endif
 void main(){vec3 n=normalize(vN);vec3 v=-normalize(vR);
 float ma=vC.a;float sk=step(1.5,-ma);float hr=step(1.5,ma);
-vec3 b=vC.rgb*texture2D(uTex,vT).rgb*uTint;float sh=shd(n);
+vec3 b=vC.rgb*texture2D(uTex,vT).rgb;float sh=shd(n);
 float wr=0.24*sk;
 float d1=max((dot(n,uL1)+wr)/(1.0+wr),0.0),d2=max((dot(n,uL2)+wr)/(1.0+wr),0.0),d3=max((dot(n,uL3)+wr)/(1.0+wr),0.0);
 float ds=dot(n,uSun);
@@ -3205,7 +3205,7 @@ class AthR {
     gl.uniform3fv(u.uSun, F.sun); gl.uniform3fv(u.uSunC, L.sunC || tod.sunC); gl.uniform3fv(u.uSky, tod.sky); gl.uniform3fv(u.uGnd, tod.gnd);
     gl.uniform3fv(u.uFog, F.fog); gl.uniform2f(u.uFogR, L.fogR[0], L.fogR[1]);
     gl.uniform3fv(u.uL1, L.l[0]); gl.uniform3fv(u.uL2, L.l[1]); gl.uniform3fv(u.uL3, L.l[2]); gl.uniform3fv(u.uLC, L.lc);
-    gl.uniform4fv(u.uRim, L.rim); gl.uniform3f(u.uTint, 1, 1, 1);
+    gl.uniform4fv(u.uRim, L.rim);
     if (!fast) {
       const S = X.shd;
       gl.activeTexture(gl.TEXTURE1);
@@ -3215,7 +3215,7 @@ class AthR {
     }
     gl.activeTexture(gl.TEXTURE0); gl.uniform1i(u.uTex, 0);
   }
-  draw(actor, a, tint, goalBackground = false) {
+  draw(actor, a, goalBackground = false) {
     const m = this.mesh(actor, a, true, goalBackground);
     if (!m || (m.bounds && !skinInFrame(a, this.vp, m.bounds))) return;
     const program = this.X.shdOff && this.fast ? this.fast : this.P;
@@ -3232,7 +3232,6 @@ class AthR {
     }
     gl.bindTexture(gl.TEXTURE_2D, actor.tex || this.white());
     gl.uniformMatrix4fv(u.uB, false, a.S);
-    gl.uniform3fv(u.uTint, tint || ONE3);
     this.drawMesh(m, false);
   }
   end() {
@@ -4146,7 +4145,10 @@ class PitchDensity {
     // tutabilir. İki tam ölçümde de sık bütçe aşımıyla birlikte takılma
     // veya belirgin hız farkı ara boyutu denemek için yeterli. Sabit
     // 30 FPS'teki yuvarlama farklarını ve tek ağır ölçümü dışarıda tut.
-    const fieldStall = this.level === 1 && this.canStep && !this.riseChecks &&
+    // Ara boyuttan sonra süzme hâlâ hafifse ikinci ölçümdeki yükü
+    // kaybetme. İlk ölçümü atla, boyut değişiminin maliyetini sayma.
+    const fieldStall = this.level === 1 && this.canStep &&
+      (!this.riseChecks || (this.holdDetail && this.riseChecks === 1)) &&
       frequentMiss && underLoad && this.nearLimit * 10 <= this.frames * 9 &&
       (this.drops > 0 || this.shortFrames * 4 > this.frames);
     const returnToMid = this.fieldStall && fieldStall && this.slow < 2 && mean <= 37.5;
@@ -4849,10 +4851,12 @@ class Game {
     this.airQ = null;
     return null;
   }
+  teammatePass(s) {
+    return s && s.own < 0 && s.by !== this.meI && this.ents[s.by]?.team === this.myTeam &&
+      (s.k === 'pass' || s.k === 'lob' || s.k === 'throw');
+  }
   incomingPass() {
-    const s = this.seg;
-    if (!s || s.own >= 0 || s.by === this.meI || this.ents[s.by]?.team !== this.myTeam ||
-        !['pass','lob','throw'].includes(s.k) || !this.canAct() || this.pred) return false;
+    if (!this.teammatePass(this.seg) || !this.canAct() || this.pred) return false;
     const b = this.ball, dx = this.me.x - b.x, dz = this.me.z - b.z;
     return dx * dx + dz * dz < 64 && dx * b.vx + dz * b.vz > 0 && (this.icptMe(this.srvNow())?.[2] ?? 9) < 0.78;
   }
@@ -5608,6 +5612,9 @@ class Game {
     const prev = this.seg;
     // İki çizim arasında top kaybedilip geri alınsa bile eski dokunuşu taşıma.
     if (prev && B.id !== prev.id) {
+      // Bot vuruştan önce haber verir. Uyarı yalnız aynı oyuncunun
+      // hazırlıktan pasa geçişinde sürer, ilk temasta sona erer.
+      if (prev.own !== B.by || !this.teammatePass(B)) this.ptAt = -1e9;
       this.tkQ = 0;
       this.shotCandidate = null;
       if (B.own !== this.meI) {
@@ -5769,7 +5776,10 @@ class Game {
         else if (sp && sp.t !== this.myTeam && k === 'fk' && Math.hypot(-HS.dirOf(this.myTeam) * HX - sp.x, sp.z) < 18) this.tip('Kalene yakın serbest vuruş: baraj kuruldu', 2200);
       }
     } else if (type === 'pt') {
-      if (a[0] === me) { this.ptAt = performance.now(); this.snd.fx('up'); }
+      if (a[0] === me && (this.mateOwns() || this.teammatePass(seg))) {
+        this.ptAt = performance.now();
+        this.snd.fx('up');
+      }
     }
   }
   near(i) {
@@ -8181,7 +8191,7 @@ Object.assign(Game.prototype, {
       for (const e of this.ents) {
         const a = this.drawPose(e, replay);
         if (a && this.inFrame(a, mt.VP, padX, padY)) {
-          R.draw(this.entMesh(e), a, null, !!scorer && e !== scorer && !e.kp);
+          R.draw(this.entMesh(e), a, !!scorer && e !== scorer && !e.kp);
         }
       }
       const ref = replay ? replay.ref : this.ref?.a;
@@ -8640,7 +8650,7 @@ Object.assign(Game.prototype, {
       (this.me.wind?.target ?? this.pickMate(sKey)) : -1;
     el.joyh.classList.toggle('off', !play || this.meI < 0 || !!this.usedJoy || v.sub === 'goal');
     // pas geliyor
-    const pt = performance.now() - this.ptAt < 1600 && this.playing() && !this.iOwn();
+    const pt = performance.now() - this.ptAt < 1600 && play && v.sub === 'live' && !this.stalled && !this.rpOn && !this.iOwn();
     el.ptag.classList.toggle('on', !!pt);
     const takeover = this.canTakeControl();
     if (el.take.hidden === takeover) el.take.hidden = !takeover;

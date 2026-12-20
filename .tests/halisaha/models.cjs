@@ -111,6 +111,7 @@ test("Gölgesiz uzak ve küçük tekrar modelinde hızlı ışık her çizimde d
   const X = { gl, shdOff: true, mkProg(vs, fs) {
     const fast = vs.includes("#define ATH_FAST");
     assert.equal(fast, fs.includes("#define ATH_FAST"));
+    assert.doesNotMatch(fs, /uTint/);
     return { p: fast ? "fast" : "full", u: { uVP: "camera", uB: "bones", uClose: fast ? "close" : undefined } };
   } };
   const r = new AthR(X);
@@ -118,13 +119,13 @@ test("Gölgesiz uzak ve küçük tekrar modelinde hızlı ışık her çizimde d
   r.bind = () => {};
   function frame(...sizes) {
     r.begin({}, {}, { l: [], fogR: [] });
-    for (const small of sizes) r.draw({ small, tex: {} }, { S: poses.length }, [1, 1, 1]);
+    for (const small of sizes) r.draw({ small, tex: {} }, { S: poses.length });
     r.end();
   }
   frame(true, false, true, true);
   const replay = () => {
     r.begin({}, {}, { l: [], fogR: [] });
-    r.draw({ small: false, useReplay: true, tex: {} }, { S: poses.length }, [1, 1, 1]);
+    r.draw({ small: false, useReplay: true, tex: {} }, { S: poses.length });
     r.end();
   };
   replay();
@@ -724,7 +725,7 @@ test("Gol sevinci ağına geçince yakın planın forma ve yüz aydınlatması k
   r.prepare = (_, key) => ({key});
   r.use = program => calls.push(program === r.fast ? "fast" : "full");
   r.drawMesh = m => calls.push(m.key);
-  r.draw(player, pose, null, true);
+  r.draw(player, pose, true);
   r.draw(player, pose);
   r.compactReplay = true;
   r.draw(player, pose);
@@ -742,7 +743,7 @@ test("Golcü, kaleci ve hakem arka plan seçiminin dışında kalır", () => {
   const view = { phase: "play", sub: "goal", cel: { i: 0 } };
   const selected = (ce = 1, replay = null) => {
     const result = [];
-    const renderer = { draw: (actor, pose, tint, bg) => { if (bg) result.push(field.ents.indexOf(actor)); } };
+    const renderer = { draw: (actor, pose, bg) => { if (bg) result.push(field.ents.indexOf(actor)); } };
     draw.call(field, renderer, view, { ce }, replay, {}, 0, 0);
     return result;
   };

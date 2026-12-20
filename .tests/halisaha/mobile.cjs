@@ -1386,3 +1386,35 @@ test("Tepki, SEN etiketinin yanında kalır ve en üst konumda skoru kapatmaz", 
   g.rp.poses[0].visible = false;
   assert.equal(g.emoAnchor("p"), null);
 });
+
+test("Pas uyarısı vuruştan önce başlar ve o pas sona erdiğinde biter", t => {
+  t.mock.method(performance,"now",()=>1000);
+  for (const kind of ["pass","lob","throw"]) {
+    for (const own of [0,1,2,-1]) {
+      const g = field(), sounds = [];
+      g.snd = { fx: name => sounds.push(name) };
+      g.onSeg({ id: 2, own: 2, by: 2, k: "own" });
+      g.onEvent("pt",[0]);
+      assert.equal(g.ptAt,1000);
+      g.onSeg({ id: 3, own: -1, by: 2, k: kind });
+      assert.equal(g.ptAt,1000);
+      g.onSeg({ id: 4, own, by: own, k: own < 0 ? "defl" : "own" });
+      // Pası alıp hemen geri verince de eski uyarı geri gelmemeli.
+      g.onSeg({ id: 5, own: -1, by: 0, k: "pass" });
+      assert.ok(g.ptAt < 0);
+      assert.deepEqual(sounds,["up"]);
+    }
+  }
+});
+
+test("Gecikmiş pas uyarısı yalnız takım arkadaşının devam eden pasında ses verir", () => {
+  for (const [by,kind,own,expected] of [[2,"pass",-1,true],[2,"throw",-1,true],
+    [2,"shot",-1,false],[0,"pass",-1,false],[1,"pass",-1,false],[1,"own",1,false],[0,"own",0,false]]) {
+    const g = field(), sounds = [];
+    g.snd = { fx: name => sounds.push(name) };
+    g.onSeg({ id: 2, own, by, k: kind });
+    g.onEvent("pt",[0]);
+    assert.deepEqual(sounds,expected ? ["up"] : [],kind);
+    assert.equal(g.ptAt >= 0,expected);
+  }
+});

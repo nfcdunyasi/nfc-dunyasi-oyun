@@ -1551,6 +1551,50 @@ test("İlk ağır saha ölçümünde yalnız canlı kameranın süzmesi geçici 
   }
 });
 
+// Yağmurlu 5'e 5 maçta 675'ten 760'a geçişin 701–915. kare aralıkları.
+// Aynı süreleri grupla. İlk ölçümdeki boyut değiştirme maliyetini sayma.
+function riseUnderLoad() {
+  const stage = riseFromMid();
+  for (const [n,ms] of [[24,16.6],[4,16.8],[2,16.5],[1,33.2],[5,33.3],[5,33.4],[39,16.7],
+                       [26,16.7],[24,16.6],[4,16.8],[11,33.3],[8,33.4]]) stage.feed(n,ms);
+  assert.equal(stage.width(),760);
+  assert.equal(stage.q.holdDetail,true);
+  assert.equal(stage.q.riseChecks,0);
+  return stage;
+}
+
+test("Hafif süzmede son deneme ve sonraki ölçüm ağırsa ara boyuta döner", () => {
+  const {q, width, feed} = riseUnderLoad();
+  for (const [n,ms] of [[19,16.7],[13,16.6],[2,16.8],[1,33.2],[17,33.3],[9,33.4]]) feed(n,ms);
+  assert.equal(width(),760);
+  feed(1,50);
+  assert.equal(width(),675);
+  assert.equal(q.waitForStable,true);
+  assert.equal(q.fieldStall,false);
+  feed(168,18);
+  assert.equal(width(),675);
+  feed(84,18);
+  assert.equal(width(),760);
+});
+
+test("Sabit 30 FPS, tek yuvarlama ve kesintiden önceki yük boyutu düşürmez", () => {
+  for (const mode of ["sabit","tek","durdu","sınır","toparlandı"]) {
+    const {q,width,feed} = riseUnderLoad();
+    if (mode === "sabit") { feed(23,33.3); feed(22,33.4); }
+    if (mode === "tek") { feed(44,33.3); feed(1,33.4); feed(1,16.7); }
+    if (mode === "toparlandı") feed(84,18);
+    if (mode === "durdu" || mode === "sınır") {
+      if (mode === "durdu") q.step(17,false,true);
+      else q.fit(1.1,640,280);
+      width();
+      busyField(feed);
+    }
+    assert.equal(q.frames,0,mode);
+    assert.equal(width(),760,mode);
+    assert.equal(q.waitForStable,false,mode);
+  }
+});
+
 function fullDetailPitch() {
   const stage = riseFromMid();
   stage.feed(84,18);
