@@ -78,7 +78,7 @@ test("Kamera sınırda titreşince model sabit, gölge ve görüntü aynı tampo
   const actor = r.make(model(false, "long", 1), {});
   const at = px => { r.playerPixels = px * 10; return r.mesh(actor, a); };
   const near = at(154);
-  assert.equal(buffers.size, 2);
+  assert.equal(buffers.size, 3);
   assert.equal(at(80), near);
   const far = at(77);
   assert.ok(far.n < near.n);
@@ -89,7 +89,7 @@ test("Kamera sınırda titreşince model sabit, gölge ve görüntü aynı tampo
     assert.equal(at(70), far);
     assert.equal(at(70), far);
   }
-  assert.equal(buffers.size, 4);
+  assert.equal(buffers.size, 6);
   r.free(actor);
   assert.equal(buffers.size, 0);
   assert.deepEqual(removed, [actor.tex]);
@@ -227,7 +227,7 @@ test("Dar saha tamponunda 34–39 piksel arası geçiş sabittir, kamera çıkı
   r.fieldView = r.microField = false;
   pose.replayBackground = true;
   assert.equal(at(23), distant);
-  assert.equal(buffers.size, 4);
+  assert.equal(buffers.size, 6);
   r.free(actor);
   assert.equal(buffers.size, 0);
 });
@@ -267,14 +267,14 @@ test("Düşük ayarda 44–54 piksel aralığında ağ değişimi ve ek tampon y
     assert.equal(at(44), far);
     assert.equal(at(43), tiny);
   }
-  assert.equal(buffers.size, 4);
+  assert.equal(buffers.size, 6);
   r.X.shdOff = false;
   assert.equal(at(30), far);
   r.X.shdOff = true;
   assert.equal(at(30), tiny);
   const near = at(120);
   assert.ok(near.n > far.n);
-  assert.equal(buffers.size, 6);
+  assert.equal(buffers.size, 9);
   r.free(actor);
   assert.equal(buffers.size, 0);
 });
@@ -558,7 +558,7 @@ test("Renk, gölge ve uzak oyuncu ayrı dizileri tekrar kullanır, çıkışta h
     assert.equal(r.X.lastBuf, null);
   }
   assert.deepEqual(calls.draws, [[2,90],[2,90],[4,24],[2,90],[2,90],[4,24]]);
-  assert.deepEqual(calls.layouts.map(l => l.offsets), [[0,12,24,40,48],[0,48],[0,12,24,40,48]]);
+  assert.deepEqual(calls.layouts.map(l => l.offsets), [[0,12,24,32,0],[0,32],[0,12,24,32,0]]);
   assert.deepEqual(gl.offsets, []);
   gl.drawElements = () => { throw new Error("kesinti"); };
   assert.throws(() => r.drawMesh(near, true), /kesinti/);
@@ -574,7 +574,7 @@ test("Dizi uzantısı veya ayrılabilen kaynak yoksa geleneksel çizim sürer", 
     const near = { vb: 1, ib: 2, n: 90 };
     for (const depth of [false, true, false]) r.drawMesh(near, depth);
     assert.deepEqual(calls.draws, [[2,90],[2,90],[2,90]]);
-    assert.deepEqual(gl.offsets, [0,12,24,40,48,0,48,0,12,24,40,48]);
+    assert.deepEqual(gl.offsets, [0,12,24,32,0,0,32,0,12,24,32,0]);
     assert.equal(calls.layouts.length, support ? 2 : 0);
     r.free({ near });
     assert.deepEqual(calls.deleted, []);
@@ -651,7 +651,7 @@ test("Tekrar kamerası yaklaşınca tam modele geçer, çıkışta her tamponu b
     assert.equal(at(168),near);
     assert.equal(at(167),replay);
   }
-  assert.equal(buffers.size,4);
+  assert.equal(buffers.size,6);
   assert.equal(at(70),player.far);
   assert.equal(at(40),player.distant);
   assert.equal(at(130),replay);
@@ -662,7 +662,7 @@ test("Tekrar kamerası yaklaşınca tam modele geçer, çıkışta her tamponu b
   assert.ok(detailed.near && !detailed.replay);
   r.compactReplay=false;
   assert.equal(at(130),near);
-  assert.equal(buffers.size,10);
+  assert.equal(buffers.size,15);
   r.free(player);
   r.free(detailed);
   assert.equal(buffers.size,0);
@@ -964,24 +964,30 @@ test("Maç ışığı zaten kullanıldıysa veya tampon yoksa ek çizim yapılma
 
 test("Oyuncu tamponu matris satırına doğrudan gider ve tam ağırlıkta tek kemik okur", () => {
   const r = Object.create(AthR.prototype);
-  let uploaded;
+  const uploads = new Map();
+  let current;
   r.X = { gl: {
     ARRAY_BUFFER: 1, ELEMENT_ARRAY_BUFFER: 2,
-    createBuffer() { return {}; }, bindBuffer() {},
-    bufferData(target, data) { if (target === this.ARRAY_BUFFER) uploaded = data; }
+    createBuffer() { return {}; }, bindBuffer(_, b) { current = b; },
+    bufferData(_, data) { uploads.set(current, data); }
   } };
   for (const keeper of [false, true]) for (const key of ["micro", "distant", "far", "replay", "near"]) {
     const actor = { model: model(keeper) };
     const original = new Float32Array(athGeo(actor.model, key).v);
     const mesh = r.prepare(actor, key);
     assert.deepEqual(mesh.bounds, skinBounds(original), "Kadraj sınırları kemik numaralarını kullanmalı");
+    const uploaded = uploads.get(mesh.vb);
+    assert.equal(uploaded.length,original.length/15*11);
     let full = 0, mixed = 0;
-    for (let i = 12; i < original.length; i += 15) {
+    for (let i = 12, j = 8; i < original.length; i += 15, j += 11) {
+      for (let k = 0; k < 6; k++) assert.equal(uploaded[j-8+k], original[i-12+k]);
+      assert.equal(uploaded[j-2], original[i-2]);
+      assert.equal(uploaded[j-1], original[i-1]);
       const weight = original[i + 2];
       const first = weight === 1 ? original[i + 1] : original[i];
-      assert.equal(uploaded[i], first * 3);
-      assert.equal(uploaded[i + 1], original[i + 1] * 3);
-      assert.equal(uploaded[i + 2], weight === 1 ? 0 : weight);
+      assert.equal(uploaded[j], first * 3);
+      assert.equal(uploaded[j + 1], original[i + 1] * 3);
+      assert.equal(uploaded[j + 2], weight === 1 ? 0 : weight);
       if (weight === 1) full++;
       if (weight > 0 && weight < 1) mixed++;
     }
@@ -1013,6 +1019,41 @@ test("Gölge geçişi kameraya değil ışığa bakar ve harita kenarındaki uzv
       log.length = 0;
       r.cast({}, a);
       assert.deepEqual(log, x === 29 ? [] : ["pose", "depth"], String(a.x));
+    }
+  }
+});
+
+test("Aynı kalıp iki takıma ayrı renklerle çizilir, son oyuncu çıkana kadar geometri kalır", () => {
+  const r = Object.create(AthR.prototype), live = new Map();
+  let current;
+  r.X = {gl: {
+    ARRAY_BUFFER:1, ELEMENT_ARRAY_BUFFER:2, isContextLost:()=>false,
+    createBuffer:()=>({}), bindBuffer(_, id) { current = id; },
+    bufferData(_, data) { live.set(current, data); },
+    deleteBuffer(id) { assert.ok(live.delete(id)); }
+  }};
+  for (const hair of ["short","bob","long","curly","bun","spiky","buzz"]) {
+    for (const key of ["micro","distant","far","near","replay"]) {
+      const one = {model:model(false, hair)}, two = {model:model(false, hair)};
+      Object.assign(two.model, {skin:"#331100", hairC:"#cfe2dd", boot:["#003311","#111111","#223344"],
+        kit:{...TEAM[1], shortT:"#660033", sockT:"#337766"}});
+      const a = r.prepare(one,key), b = r.prepare(two,key);
+      assert.equal(a.vb,b.vb);
+      assert.equal(a.ib,b.ib);
+      assert.notEqual(a.cb,b.cb);
+      assert.notDeepEqual(live.get(a.cb), live.get(b.cb));
+      const original = athGeo(two.model,key);
+      assert.deepEqual(live.get(b.ib),new Uint16Array(original.ix));
+      const colors = new Float32Array(original.v.filter((_,i) => i%15>=6 && i%15<10));
+      assert.deepEqual(live.get(b.cb),colors);
+      const keeper = {model:model(true,hair)};
+      assert.notEqual(r.prepare(keeper,key).vb,a.vb);
+      r.free(keeper);
+      r.free(one);
+      assert.ok(live.has(b.vb) && live.has(b.ib) && live.has(b.cb));
+      r.free(two);
+      assert.equal(live.size,0);
+      assert.equal(r.shapes.size,0);
     }
   }
 });

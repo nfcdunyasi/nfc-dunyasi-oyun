@@ -2608,8 +2608,12 @@ function sameSkinValues(a, b) {
   return true;
 }
 class SkinMB {
-  constructor() { this.v = []; this.ix = []; this.n = 0; }
-  add(p, nn, c, uv, b) { this.v.push(p[0], p[1], p[2], nn[0], nn[1], nn[2], c[0], c[1], c[2], c[3] || 0, uv[0], uv[1], b[0], b[1], b[2]); return this.n++; }
+  constructor() { this.v = []; this.ix = []; this.slots = []; this.n = 0; }
+  add(p, nn, c, uv, b) {
+    this.slots.push(c.slot);
+    this.v.push(p[0], p[1], p[2], nn[0], nn[1], nn[2], c[0], c[1], c[2], c[3] || 0, uv[0], uv[1], b[0], b[1], b[2]);
+    return this.n++;
+  }
   // G[i][k] = { p, c, uv, b }: i halka, k = 0..S (k = S dikiş kopyası). keep(i, k): dörtgen çizilsin mi
   grid(G, cen, keep = null, N = null, uvOf = null, bandIndices = null) {
     const R = G.length, S = G[0].length - 1;
@@ -2628,7 +2632,7 @@ class SkinMB {
       if (j >= 0 && id[i][j] >= 0) {
         const other = G[i][j];
         if ((pole[i] || (sameSkinValues(q.p, other.p) && sameSkinValues(q.b, other.b))) &&
-            sameSkinValues(n, N[i][j]) && sameSkinValues(q.c, other.c) &&
+            sameSkinValues(n, N[i][j]) && q.c.slot === other.c.slot && sameSkinValues(q.c, other.c) &&
             sameSkinValues(uv, uvOf ? uvOf(i, j, other) : other.uv)) return (id[i][k] = id[i][j]);
       }
       return (id[i][k] = this.add(q.p, n, q.c, uv, q.b));
@@ -2769,8 +2773,35 @@ function frontZ(G, S) {
     return P.length ? P[0][2] : 0.07;
   };
 }
+// Aynı kalıbı giyen oyuncularda yalnız renkler farklı. Malzemeyi
+// rengiyle eşleştirme: iki ayrı şerit aynı takımda aynı renkte olabilir.
+function athPaint(o) {
+  const K = C(o.skin, -2.06), K2 = rgba(mixh(o.skin, '#5a3020', 0.14), -2.03), KW = [1, 1, 1, -2.06], KTIP = rgba(mixh(o.skin, '#d0605a', 0.08), -2.1);
+  const kit = o.kit;
+  const WT = [1, 1, 1, -0.03];
+  const J = C(kit.hex, -0.03), JT = C(kit.trim, -0.03);
+  const SH = C(kit.short, -0.12), SHT = C(kit.shortT || kit.trim, -0.12);
+  const SO = C(kit.sock, -0.02), SOT = C(kit.sockT || kit.trim, -0.02);
+  const BO = C(o.boot[0], -0.62), BOT = C(o.boot[1], -0.55), SOLE = C(o.boot[2] || '#1c1d22', -0.25);
+  const HA = rgba(mixh(o.hairC, '#ffffff', 0.08), 2.45);
+  const GL = C(o.glove || '#f2f2ee', -0.15), GLT = C(kit.hex, -0.12);
+  const KN = rgba(mixh(o.skin, '#3a1a10', 0.42), -2.04);
+  const paint = { K, K2, KW, KTIP, WT, J, JT, SH, SHT, SO, SOT, BO, BOT, SOLE, HA, GL, GLT, KN };
+  for (const key of Object.keys(paint)) paint[key].slot = key;
+  // Saç çizgisindeki geçiş katsayıları aynı halkada sıkça tekrarlanır.
+  const tones = new Map();
+  paint.hair = m => {
+    if (tones.has(m)) return tones.get(m);
+    const hm = sst(0.12, 0.8, m), hc = m < 0.45 ? rgba(mixh(o.skin, o.hairC, hm * 0.8), -2.06) : rgba([HA[0] * (0.82 + 0.18 * hm), HA[1] * (0.82 + 0.18 * hm), HA[2] * (0.82 + 0.18 * hm)], HA[3]);
+    hc.slot = m;
+    tones.set(m, hc);
+    return hc;
+  };
+  return paint;
+}
+
 // o: { skin, hairS, hairC, kit: { hex, trim, short, shortT, sock, sockT }, keeper, glove, boot: [ana, şerit], q, casual }
-function athGeo(o, detail = 'near') {
+function athGeo(o, detail = 'near', paint = athPaint(o)) {
   const micro = detail === 'micro';
   const replay = detail === 'replay', distant = micro || detail === 'distant', far = distant || detail === 'far';
   const mb = new SkinMB();
@@ -2782,15 +2813,8 @@ function athGeo(o, detail = 'near') {
   // Uzakta yalnız silueti, eklem ağırlıklarını ve renk sınırlarını belirleyen halkalar.
   // Gövdenin UV dikişi, kramponun tabanı ve eldivenin ucu her ölçekte aynı yerde.
   const profile = (rings, indices) => far ? indices.map(i => rings[i]) : rings;
-  const K = C(o.skin, -2.06), K2 = rgba(mixh(o.skin, '#5a3020', 0.14), -2.03), KW = [1, 1, 1, -2.06], KTIP = rgba(mixh(o.skin, '#d0605a', 0.08), -2.1);
-  const kit = o.kit, keeper = !!o.keeper;
-  const WT = [1, 1, 1, -0.03];
-  const J = C(kit.hex, -0.03), JT = C(kit.trim, -0.03);
-  const SH = C(kit.short, -0.12), SHT = C(kit.shortT || kit.trim, -0.12);
-  const SO = C(kit.sock, -0.02), SOT = C(kit.sockT || kit.trim, -0.02);
-  const BO = C(o.boot[0], -0.62), BOT = C(o.boot[1], -0.55), SOLE = C(o.boot[2] || '#1c1d22', -0.25);
-  const HA = rgba(mixh(o.hairC, '#ffffff', 0.08), 2.45);
-  const GL = C(o.glove || '#f2f2ee', -0.15), GLT = C(kit.hex, -0.12);
+  const keeper = !!o.keeper;
+  const { K, K2, KW, KTIP, WT, J, JT, SH, SHT, SO, SOT, BO, BOT, SOLE, HA, GL, GLT, KN } = paint;
   // gövde (forma, dokulu): bel altı kalçaya, göğüs göğüs kemiğine bağlı
   const TOR = [[0.93, 0.206, 0.132, 0.138, 0.92, -0.004], [0.975, 0.19, 0.124, 0.128, 0.92, -0.003], [1.035, 0.174, 0.115, 0.116, 0.94, 0], [1.1, 0.166, 0.111, 0.109, 0.92, 0.002],
     [1.17, 0.172, 0.116, 0.108, 0.88, 0.004], [1.24, 0.183, 0.123, 0.11, 0.86, 0.004], [1.31, 0.19, 0.125, 0.11, 0.84, 0.002], [1.37, 0.193, 0.12, 0.106, 0.84, 0],
@@ -2910,7 +2934,6 @@ function athGeo(o, detail = 'near') {
     const fz = frontZ(hd.G, HST);
     const NOSE = [[1.702, 0.0055, 0.0015], [1.688, 0.006, 0.0045], [1.668, 0.0068, 0.008], [1.65, 0.0082, 0.0113], [1.637, 0.0104, 0.0138], [1.6275, 0.0138, 0.0132], [1.62, 0.0134, 0.0096], [1.6155, 0.0082, 0.004], [1.6135, 0, 0]]
       .map(([y, ax, af]) => ({ y, cx: 0, cz: fz(y) - 0.0035, ax, af: af + 0.0035, ab: 0.006, e: 1.08 }));
-    const KN = rgba(mixh(o.skin, '#3a1a10', 0.42), -2.04);
     const sides = replay ? 8 : 16;
     const ns = loftY(NOSE, sides, (i, k) => { const th = Math.PI - (TAU * k) / sides, cu = Math.abs(Math.cos(th)), su = Math.sin(th); return { c: i >= 7 && su > 0 && cu > 0.2 && cu < 0.85 ? KN : i <= 1 ? K : KTIP, uv: UVW, b: b1(BN.head) }; });
     mb.grid(ns.G, ns.cen);
@@ -2931,7 +2954,7 @@ function athGeo(o, detail = 'near') {
     else T = 0.0075 + 0.009 * sst(1.72, 1.8, y) - 0.0035 * (1 - f * f) * sst(1.76, 1.66, y);
     const m = sst(yl - 0.003, yl + 0.006, y);
     const off = Math.max(0.002, T) * m - 0.005 * (1 - m), n = HN[i][k];
-    const hm = sst(0.12, 0.8, m), hc = m < 0.45 ? rgba(mixh(o.skin, o.hairC, hm * 0.8), -2.06) : rgba([HA[0] * (0.82 + 0.18 * hm), HA[1] * (0.82 + 0.18 * hm), HA[2] * (0.82 + 0.18 * hm)], HA[3]);
+    const hc = paint.hair(m);
     return { p: [qq.p[0] + n[0] * off, qq.p[1] + n[1] * off, qq.p[2] + n[2] * off], c: hc, uv: [(122 + (k / HST) * 112) / 256, (134 + clamp((1.805 - y) / 0.25, 0, 1) * 100) / 256], b: b1(BN.head), m };
   }));
   mb.grid(HG, hd.cen, (i, k) => HG[i][k].m > 0.01 || HG[i][k + 1].m > 0.01 || HG[i + 1][k].m > 0.01 || HG[i + 1][k + 1].m > 0.01);
@@ -3293,27 +3316,51 @@ class AthR {
         !skinInFrame(a, this.vp, actor.near.bounds, 0.01)) return null;
     return this.prepare(actor, key);
   }
-  prepare(actor, key) {
-    if (actor[key]) return actor[key];
-    const geo = athGeo(actor.model, key);
-    const gl = this.X.gl;
-    const vertices = new Float32Array(geo.v);
-    // Kemik numarası yerine ilk matris satırını bir kez hesapla.
-    // Tam ağırlıkta tek kemik yeterli. Kadraj kutuları özgün numaraları kullanır.
-    const bounds = skinBounds(vertices);
-    for (let i = 12; i < vertices.length; i += 15) {
-      if (vertices[i + 2] === 1) {
-        vertices[i] = vertices[i + 1];
-        vertices[i + 2] = 0;
-      }
-      vertices[i] *= 3;
-      vertices[i + 1] *= 3;
+  // Konum, normal, doku koordinatı ve kemik ağırlıkları kalıba ait.
+  // Poz, forma dokusu, renk tamponu ve çizim dizileri her oyuncuda ayrı.
+  makeShape(model, key, paint) {
+    const geo = athGeo(model, key, paint);
+    const gl = this.X.gl, source = new Float32Array(geo.v);
+    const bounds = skinBounds(source);
+    const vertices = new Float32Array(geo.n * 11);
+    for (let i = 0, j = 0; i < source.length; i += 15, j += 11) {
+      for (let k = 0; k < 6; k++) vertices[j + k] = source[i + k];
+      vertices[j + 6] = source[i + 10];
+      vertices[j + 7] = source[i + 11];
+      // Tam ağırlıkta tek kemik yeterli. Önceden matris satırına çevir.
+      const full = source[i + 14] === 1;
+      vertices[j + 8] = source[i + (full ? 13 : 12)] * 3;
+      vertices[j + 9] = source[i + 13] * 3;
+      vertices[j + 10] = full ? 0 : source[i + 14];
     }
     const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
     const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(geo.ix), gl.STATIC_DRAW);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
+    return { vb, ib, n: geo.ix.length, lowerCount: geo.lowerCount, cullCount: geo.cullCount, bounds, slots: geo.slots, users: 0 };
+  }
+  prepare(actor, key) {
+    if (actor[key]) return actor[key];
+    const o = actor.model, gl = this.X.gl;
+    const id = [key, (o.q || 1) >= 1, !!o.keeper, !!o.casual, HAIR_MAP[o.hairS] || 'short'].join('|');
+    const paint = athPaint(o);
+    this.shapes ||= new Map();
+    let shape = this.shapes.get(id);
+    if (!shape) {
+      shape = this.makeShape(o, key, paint);
+      this.shapes.set(id, shape);
+    }
+    const colors = new Float32Array(shape.slots.length * 4);
+    for (let i = 0; i < shape.slots.length; i++) {
+      const slot = shape.slots[i];
+      colors.set(typeof slot === 'number' ? paint.hair(slot) : paint[slot], i * 4);
+    }
+    const cb = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, cb);
+    gl.bufferData(gl.ARRAY_BUFFER, colors, gl.STATIC_DRAW);
     this.X.lastBuf = null;
-    return (actor[key] = { vb, ib, n: geo.ix.length, lowerCount: geo.lowerCount, cullCount: geo.cullCount, bounds });
+    shape.users++;
+    const { vb, ib, n, lowerCount, cullCount, bounds } = shape;
+    return (actor[key] = { shape, id, vb, ib, cb, n, lowerCount, cullCount, bounds });
   }
   free(m) {
     if (!m) return;
@@ -3323,6 +3370,9 @@ class AthR {
       if (!mesh) continue;
       if (mesh.colorLayout) this.vao.deleteVertexArrayOES(mesh.colorLayout);
       if (mesh.shadowLayout) this.vao.deleteVertexArrayOES(mesh.shadowLayout);
+      if (mesh.cb) gl.deleteBuffer(mesh.cb);
+      if (mesh.shape && --mesh.shape.users > 0) continue;
+      if (mesh.shape) this.shapes.delete(mesh.id);
       gl.deleteBuffer(mesh.vb); gl.deleteBuffer(mesh.ib);
     }
     if (m.tex) gl.deleteTexture(m.tex);
@@ -3357,18 +3407,19 @@ class AthR {
   bind(m, depth) {
     const gl = this.X.gl;
     gl.bindBuffer(gl.ARRAY_BUFFER, m.vb);
-    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 60, 0);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 44, 0);
     if (depth) {
-      gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 60, 48);
+      gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 44, 32);
       gl.disableVertexAttribArray(2);
     } else {
-      gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 60, 12);
-      gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 60, 24);
-      gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 2, gl.FLOAT, false, 60, 40);
-      gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 3, gl.FLOAT, false, 60, 48);
+      gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 44, 12);
+      gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 2, gl.FLOAT, false, 44, 24);
+      gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 3, gl.FLOAT, false, 44, 32);
+      gl.bindBuffer(gl.ARRAY_BUFFER, m.cb);
+      gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 16, 0);
     }
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.ib);
-    this.X.lastBuf = m.vb;
+    this.X.lastBuf = depth ? m.vb : m.cb;
   }
   // L: { l: [üç dolgu ışığı yönü], lc: dolgu rengi, rim: [r,g,b,güç], fogR, sunC }
   begin(F, tod, L) {
