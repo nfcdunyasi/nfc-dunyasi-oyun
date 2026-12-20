@@ -4348,6 +4348,7 @@ class PitchDensity {
     this.approachX = null;
     this.approachTime = 0;
     this.windowGoalSide = 0;
+    this.goalRunMs = this.infieldFrames = 0;
     this.elapsed = this.frames = this.shortFrames = this.nearLimit = this.overBudget = this.drops = 0;
     this.firstMissEnd = this.firstDropEnd = this.lastDropStart = 0;
     this.missPeriods = 0;
@@ -4424,12 +4425,18 @@ class PitchDensity {
     }
     this.elapsed += ms;
     this.frames++;
-    // Yalnız toparlanma sırasında aynı kalenin önünde geçen tam ölçümü say.
-    // Kamera kaybolursa ya da 10 m çizgisine dönerse bu ölçümde tekrar başlama.
-    if (this.waitForStable && this.level === 2 && !this.midStep) {
-      const side = Number.isFinite(cameraX) && Math.abs(cameraX) > 10 ? Math.sign(cameraX) : 0;
-      if (this.frames === 1) this.windowGoalSide = side;
-      else if (side !== this.windowGoalSide) this.windowGoalSide = 0;
+    // Son girişi izle. Eksik kamera veya karşı kaleye sıçrama bu ölçümü geçersiz kılar.
+    if (this.waitForStable && this.level === 2 && !this.midStep && this.windowGoalSide !== null) {
+      const distance = Math.abs(cameraX);
+      if (!Number.isFinite(cameraX) || (distance > 10 && this.windowGoalSide * cameraX < 0)) {
+        this.windowGoalSide = null;
+      } else if (distance > 10) {
+        this.windowGoalSide = Math.sign(cameraX);
+        this.goalRunMs += ms;
+      } else {
+        this.goalRunMs = 0;
+        if (distance < 10) this.infieldFrames++;
+      }
     }
     if (this.elapsed + 1e-6 >= 1000 && !this.approachTime) {
       this.approachTime = this.elapsed;
@@ -4615,10 +4622,13 @@ class PitchDensity {
     this.riseNearLimit = !this.midStep && this.fast > 1 ? this.riseNearLimit + this.nearLimit : this.nearLimit;
     const nextMid = !this.midStep && this.level === 2 && this.canStep && this.waitForStable &&
       (this.nearLimit > 0 || this.riseNearLimit >= 2 || this.midDeferred);
+    // Tek karelik sapmayı sahadan yeni bir giriş sayma.
+    const atGoal = this.windowGoalSide !== null && this.goalRunMs > 0 &&
+      (this.goalRunMs === this.elapsed || this.infieldFrames >= 2);
     // Kaleye yaklaşırken ve kale önünde aynı erteleme hakkını kullan.
     // Sonraki ölçüm de iyiyse kamera orada kalsa bile ara boyutu dene.
     this.midDeferred = nextMid && this.fast >= 3 && !this.midDeferred &&
-      (this.windowGoalSide !== 0 || this.approachingGoal(cameraX));
+      (atGoal || this.approachingGoal(cameraX));
     if (this.level < 3 && (returnToMid || leaveMid || rollback || sustainedDrops || repeatedLow || mean > (this.level < 2 ? 42 : 50) || this.slow >= 2)) {
       this.fieldStall = this.fieldPressure = false;
       this.lowPressure = false;

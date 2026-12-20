@@ -2776,3 +2776,62 @@ test("Kaleye yaklaşma ile kale önü arka arkaya iki erteleme yapmaz, temiz ser
   for(let i=0;i<225;i++) q.step(20,true,true,14);
   assert.equal(width(),760);
 });
+
+test("Kale önüne son anda girişte iki yönde de ara boyut bir kez bekler", () => {
+  for (const side of [-1,1]) {
+    const {q,width} = measuredPitch();
+    width();
+    approachWindow(q,0,0);
+    approachWindow(q,0,0);
+    // 1.500 ms içinde yalnız son 30 ms kale önünde.
+    for (let i=0;i<72;i++) q.step(20,true,true,side*9.8);
+    q.step(30,true,true,side*10);
+    q.step(30,true,true,side*10.3);
+    assert.equal(width(),608);
+    assert.equal(q.midDeferred,true);
+    approachWindow(q,side*8,side*13);
+    assert.equal(width(),675);
+    assert.equal(q.midDeferred,false);
+  }
+});
+
+test("Kale önünden sahaya dönüp yeniden girince son giriş hesaba katılır", () => {
+  const {q,width} = measuredPitch();
+  width();
+  approachWindow(q,0,0);
+  approachWindow(q,0,0);
+  for (let i=0;i<72;i++) q.step(20,true,true,i<15 ? -10.7 : i<53 ? -8 : -13);
+  for (let i=0;i<2;i++) q.step(30,true,true,-14);
+  assert.equal(width(),608);
+  approachWindow(q,0,0);
+  assert.equal(width(),675);
+});
+
+test("Kayıp kamera, karşı kaleye sıçrama ve sınırda bitiş yeni giriş sayılmaz", () => {
+  for (const [gap,end] of [[null,12],[Infinity,12],[NaN,12],[-11,12],[9,10],[9,8]]) {
+    const {q,width} = measuredPitch();
+    width();
+    approachWindow(q,0,0);
+    approachWindow(q,0,0);
+    for (let i=0;i<72;i++) q.step(20,true,true,i===35 ? gap : 9);
+    for (let i=0;i<2;i++) q.step(30,true,true,end);
+    assert.equal(width(),675);
+    assert.equal(q.midDeferred,false);
+  }
+});
+
+test("Geç giriş temiz seride doğrudan artışı ve moladan sonra yeni ölçümü engellemez", () => {
+  const {q,width} = measuredPitch();
+  width();
+  for (let i=0;i<225;i++) q.step(20,true,true,i<220 ? 9 : 11);
+  assert.equal(width(),760);
+  q.startLow();
+  approachWindow(q,0,0);
+  approachWindow(q,0,0);
+  approachWindow(q,7,11);
+  assert.equal(q.midDeferred,true);
+  q.step(20,false,true);
+  assert.equal(q.midDeferred,false);
+  for (let i=0;i<3;i++) approachWindow(q,0,0);
+  assert.equal(width(),675);
+});
