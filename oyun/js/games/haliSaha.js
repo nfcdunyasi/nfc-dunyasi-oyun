@@ -3932,6 +3932,14 @@ class PitchDensity {
     this.opening = false;
     return true;
   }
+  // Yalnız bu oyunun otomatik seviyesini değiştir. Ortak ayarlara yazma.
+  lowerResolution(game, now) {
+    Object.assign(game.q, { lv: 6, post: 0, shd: 0, act: 0 });
+    game.scale = 0.55;
+    this.startLow();
+    game.fastFor = game.slowFor = 0;
+    game.lastDown = now;
+  }
   startLow() {
     // Santra, kale önünden daha ucuz. Açılışta zorlanan cihazda artış
     // için üç iyi ölçüm bekle, tek iyi ölçümle tekrar yükseltme.
@@ -3966,7 +3974,7 @@ class PitchDensity {
   sampleField(ms, enabled) {
     if (!enabled || !(ms > 0 && ms <= 500)) {
       this.fieldBusy = false;
-      this.fieldTrial = 0;
+      this.fieldTrial = this.previousDrops = this.dropAge = 0;
       this.fieldChecks = this.fieldTime = this.fieldFrames = this.fieldQuick = this.fieldLate = this.fieldDrops = 0;
       return;
     }
@@ -3974,21 +3982,37 @@ class PitchDensity {
     this.fieldFrames++;
     if (ms <= 20) this.fieldQuick++;
     if (ms > 33.3 + 1e-6) this.fieldLate++;
-    if (ms > 42) this.fieldDrops++;
+    if (ms > 42) {
+      if (!this.fieldDrops) this.firstFieldDrop = this.fieldTime;
+      this.lastFieldDrop = this.fieldTime - Math.min(ms, 80);
+      this.fieldDrops++;
+    }
     if (this.fieldTime + 1e-6 < 500) return;
     // Artıştan sonra 16 ve 33 ms arasında gidip gelen çizim de yük belirtisi.
     // Hızlı kare koşulu, sabit 30 Hz ekranın yuvarlama payını dışarıda tutar.
     const mean = this.fieldTime / this.fieldFrames;
     const uneven = this.fieldTrial > 0 && mean > 20.5 && this.fieldQuick * 4 >= this.fieldFrames;
     const busy = this.fieldLate * 10 > this.fieldFrames && (uneven || (mean > 23 && this.fieldDrops > 0));
+    // Ayrıntı geri geldikten sonra da yük artabilir. Sabit yenileme
+    // hızını ve iki ölçüme taşan tek takılma kümesini ayır.
+    const pressure = busy && mean > 23 && this.fieldQuick >= 2 && this.fieldDrops > 0;
+    const sustained = pressure && this.previousDrops > 0 &&
+      this.previousDrops + this.fieldDrops >= 3 && this.dropAge + this.lastFieldDrop >= 400;
+    const lower = this.lightField && sustained;
+    this.previousDrops = pressure ? this.fieldDrops : 0;
+    this.dropAge = pressure ? this.fieldTime - this.firstFieldDrop : 0;
     if (this.fieldTrial > 0) this.fieldTrial--;
     const clear = mean <= 20.5 && !this.fieldDrops && this.fieldLate * 20 <= this.fieldFrames;
     this.fieldChecks = (this.fieldBusy ? clear : busy) ? this.fieldChecks + 1 : 0;
-    if (this.fieldChecks >= (this.fieldBusy ? 3 : 2)) {
+    // Aynı yarım saniyede birbirinden uzak iki takılma varsa önce
+    // oyuncu ve çim ayrıntısını hafiflet. Boyut için ikinci ölçümü bekle.
+    const early = pressure && this.lastFieldDrop - this.firstFieldDrop >= 200;
+    if (this.fieldBusy ? this.fieldChecks >= 3 : early || this.fieldChecks >= 2) {
       this.fieldBusy = !this.fieldBusy;
       this.fieldChecks = 0;
     }
     this.fieldTime = this.fieldFrames = this.fieldQuick = this.fieldLate = this.fieldDrops = 0;
+    return lower;
   }
   step(ms, active, lowest) {
     if (!lowest) { this.level = 0; this.midStep = this.waitForStable = this.holdDetail = false; }
@@ -8896,13 +8920,7 @@ Object.assign(Game.prototype, {
           this.pitchDensity.introSlow(raw * 1000, intro && continuous && !this.pitchDensity.previewIntro);
         this.lastIntro = intro ? now : null;
         if (slowIntro || (probe && !intro && this.q && this.pitchDensity.probe(raw * 1000, afterProbe && sameSize))) {
-          // Sadece bu maçın otomatik başlangıç kademesi. Hızlanınca normal
-          // kalite denetimi geri yükseltir. Kullanıcı tercihini değiştirme.
-          Object.assign(this.q, { lv: 6, post: 0, shd: 0, act: 0 });
-          this.scale = 0.55;
-          this.pitchDensity.startLow();
-          this.fastFor = this.slowFor = 0;
-          this.lastDown = now;
+          this.pitchDensity.lowerResolution(this, now);
         }
         this.draw();
         const v = this.view;
@@ -8918,7 +8936,9 @@ Object.assign(Game.prototype, {
         pauseRecovery = lowest && !sample;
         this.lastDrillRun = drillRun;
         this.pitchDensity.step(raw * 1000, sample, lowest);
-        this.pitchDensity.sampleField(raw * 1000, automatic && sample && this.measureField);
+        if (this.pitchDensity.sampleField(raw * 1000, automatic && sample && this.measureField)) {
+          this.pitchDensity.lowerResolution(this, now);
+        }
         this.pitchDensity.goalSample(raw * 1000, lowest && match && v.sub === 'goal');
         this.perf.sample(now, active);
         this.lastDraw = now; this.drawWidth = this.vw; this.drawHeight = this.vh;

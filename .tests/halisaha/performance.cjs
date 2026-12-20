@@ -1238,6 +1238,73 @@ test("Tek takılma, 30 Hz yuvarlaması veya kesintili yük küçük sahayı hafi
   }
 });
 
+// İkinci kamera, ilk çözünürlük geçişinden 4,5 saniye sonra dönüyor.
+// Yarım saniyede iki belirgin takılma ve arada 16,7 / 33,4 ms kareler var.
+const fieldLoad = [50, ...Array(6).fill(16.7), ...Array(6).fill(33.4), ...Array(6).fill(16.7), 50];
+function promotedField() {
+  const q = new PitchDensity();
+  q.wideField(true, false);
+  for (let i = 0; i < 225; i++) {
+    q.wideField(false, true);
+    q.sampleField(20, true);
+  }
+  assert.equal(q.lightField, false);
+  return q;
+}
+
+test("Geç gelen yükte önce uzak ayrıntı hafifler, yük sürerse çözünürlük geri alınır", () => {
+  const q = promotedField();
+  for (const ms of fieldLoad) assert.ok(!q.sampleField(ms, true));
+  assert.equal(q.lightField, true);
+  for (const ms of fieldLoad.slice(0,-1)) assert.ok(!q.sampleField(ms, true));
+  assert.equal(q.sampleField(50, true), true);
+});
+
+test("Tek yoğun ölçüm, kesilen çizim ve sabit ekran ritmi çözünürlüğü geri almaz", () => {
+  for (const gap of [0, 501, null, "akıcı"]) {
+    const q = promotedField();
+    const feed = ms => assert.ok(!q.sampleField(ms, true));
+    fieldLoad.forEach(feed);
+    if (gap === "akıcı") for (let i = 0; i < 25; i++) feed(20);
+    else assert.ok(!q.sampleField(gap, gap !== null));
+    fieldLoad.forEach(feed);
+    for (let i = 0; i < 75; i++) feed(20);
+    assert.equal(q.lightField, false);
+  }
+  for (const ms of [33.4, 50]) {
+    const q = promotedField();
+    for (let i = 0; i < 100; i++) assert.ok(!q.sampleField(ms, true));
+  }
+  // Ölçüm sınırına rastlayan tek bir takılma kümesi.
+  const q = promotedField();
+  const side = [...Array(8).fill(16.7), ...Array(8).fill(33.4), 50, 50];
+  for (const ms of [...side, ...side.reverse()]) assert.ok(!q.sampleField(ms, true));
+});
+
+test("Yalnız otomatik canlı sahada tekrarlayan yük son kademeyi ve bekleme süresini etkinleştirir", () => {
+  const start = src.indexOf("const v = this.view;", src.indexOf("const automatic = this.X"));
+  const end = src.indexOf("this.lastDraw = now;", start);
+  const sample = Function("window","document","training","automatic","sameSize","raw","now","rpOn",
+    src.slice(start,end));
+  for (const mode of ["canlı","kesinti","kilit","dönüş","tekrar","yakın"]) {
+    const g = { view:{phase:"play", sub:"live"}, q:{lv:5,act:0}, pitchDensity:promotedField(),
+      el:{settings:{open:false}}, perf:new FrameStats(), scale:0.64, measureField:mode!=="yakın" };
+    let now = 5000;
+    g.perf.sample(now, true);
+    for (let i = 0; i < 2; i++) {
+      if (mode==="kesinti" && i===1) g.perf.pause();
+      for (const ms of fieldLoad) sample.call(g, {}, {}, false, mode!=="kilit",mode!=="dönüş",ms/1000,now+=ms,mode==="tekrar");
+      if (i===0 || mode!=="canlı") assert.equal(g.q.lv,5,mode);
+    }
+    if (mode==="canlı") {
+      assert.equal(g.q.lv,6);
+      assert.equal(g.scale,0.55);
+      assert.equal(g.lastDown,now);
+      assert.equal(g.fastFor,0);
+    }
+  }
+});
+
 test("Ayrıntı azaltma yalnız küçük tamponlu otomatik canlı geniş kameraya aittir", () => {
   const body = src.slice(src.indexOf("  compactPitch(width"),src.indexOf("  initGL() {"));
   const win = {};
