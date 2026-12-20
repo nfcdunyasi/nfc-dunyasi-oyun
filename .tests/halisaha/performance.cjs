@@ -2160,3 +2160,81 @@ test("Tek takılma, kısa yığılma, mola, son dilimde düzelme ve sabit hız e
     if (mode!=="mola") assert.ok(q.frames<5,mode);
   }
 });
+
+test("Ara boyutta iki ayrı dilime yayılan gecikmeler sürerken çözünürlük artmaz", () => {
+  const { q, width, feed, recover } = measuredPitch();
+  recover();
+  // Yağmurlu 5'e 5 maçın 371–603. aralıklarının dağılımı. Her ölçümde üç aşım
+  // var. Hızlı karelerin ortalamayı düşürmesi tek başına yeterli değil.
+  for (const window of [
+    [[22,16.6],[10,16.7],[1,33.4],[9,33.3],[1,33.2],[1,16.5],[3,16.8],[10,16.7],[2,33.4],[19,16.7]],
+    [[16,16.7],[1,33.4],[23,16.6],[2,33.4],[1,16.8],[27,16.7],[9,33.3]],
+    [[20,16.6],[13,16.7],[2,33.4],[26,16.7],[9,33.3],[3,16.8],[2,33.2],[1,33.4]]
+  ]) {
+    for (const [n,ms] of window) feed(n,ms);
+    assert.equal(q.frames,0);
+    assert.equal(width(),675);
+  }
+  // Toparlanma anında çözünürlük bir kademe artar.
+  feed(90,16.7);
+  assert.equal(width(),760);
+});
+
+test("Tek gecikme ve tek dilimde biriken aşımlar ara boyutta kalmaya zorlamaz", () => {
+  for (const late of [0,1,3]) {
+    const { q, width, feed, recover } = measuredPitch();
+    recover();
+    for (let i=1; i<=3; i++) {
+      feed(60,16.7);
+      feed(15-late,33.3);
+      feed(late,33.4);
+      assert.equal(q.frames,0);
+      assert.equal(width(),i===3 ? 760 : 675);
+    }
+  }
+});
+
+test("Ara boyutta beklerken mola ve ekran değişimi eski yükseliş ölçümlerini temizler", () => {
+  for (const pause of [true,false]) {
+    const { q, width, feed, recover } = measuredPitch();
+    recover();
+    for (let i=0; i<5; i++) {
+      for (let j=0; j<3; j++) {
+        feed(20,16.7); feed(4,33.3); feed(1,33.4);
+      }
+      assert.equal(width(),675);
+    }
+    // Aralıklar değiştiğinde eski üç ölçümle hemen yükselme.
+    if (pause) q.step(16.7,false,true);
+    else {
+      q.fit(1.1,568,300);
+      q.step(33.4,false,true);
+    }
+    assert.equal(q.fast,0);
+    assert.equal(q.missPeriods,0);
+    assert.equal(width(),pause ? 675 : 608);
+  }
+});
+
+test("Ardışık 30 Hz ölçümleri denemede ve moladan sonra ara çözünürlüğü korur", () => {
+  for (const pause of [true,false]) {
+    const { q, width, feed, recover } = measuredPitch();
+    recover();
+    if (pause) q.step(16.7,false,true);
+    for (let i=0; i<90; i++) { feed(2,33.3); feed(1,33.4); }
+    assert.equal(width(),675);
+    // Aynı ortalamada değişken kare süresi ve gerçek yavaşlama ayrışmalı.
+    for (let i=0; i<48; i++) { feed(1,27); feed(1,39.7); }
+    assert.equal(width(),608);
+  }
+});
+
+test("Sabit 30 Hz, yeni yükseltilen çözünürlüğü de geri almaz", () => {
+  const { width, feed } = riseFromMid();
+  feed(90,33.4);
+  assert.equal(width(),760);
+  feed(84,18);
+  assert.equal(width(),760);
+  feed(84,18);
+  assert.equal(width(),928);
+});

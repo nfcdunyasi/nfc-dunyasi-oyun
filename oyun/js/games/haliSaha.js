@@ -4221,6 +4221,7 @@ class PitchDensity {
     this.firstMissEnd = 0;
     this.missPeriods = 0;
     this.sliceBalance = this.busySlices = 0;
+    this.steady30 = true;
   }
   // Küçük sahada 6 → 5 geçişinde önce çözünürlük artsın. Üç yarım
   // saniye boyunca uzak ayrıntıları sabit tutarken yeni yükü ölç.
@@ -4285,6 +4286,7 @@ class PitchDensity {
     }
     this.elapsed += ms;
     this.frames++;
+    if (ms < 33.1 || ms > 33.6) this.steady30 = false;
     if (ms <= 20) this.shortFrames++;
     else if (ms > 25) this.nearLimit++;
     // Hafif süzmede her yarım saniyeyi ayrı değerlendir. Tek takılma
@@ -4328,6 +4330,12 @@ class PitchDensity {
       this.firstMissEnd <= 250 && this.missPeriods === 0b11 && frequentMiss &&
       this.nearLimit * 4 > this.frames && this.shortFrames * 4 > this.frames;
     if (!early && !midOverload && this.elapsed + 1e-6 < 1500) return;
+    // Bütün ölçüm 30 Hz çevresindeyse yalnız zaman damgası yuvarlaması
+    // nedeniyle çözünürlüğü düşürme. Süre istatistikleri ham değerleri kullanır.
+    if (this.steady30) {
+      this.resetSamples();
+      return;
+    }
     // Ortalama iyi görünse de 60 Hz'de üç yenileme süren kareleri yakala.
     // 30 FPS sınırındaki 33,3 / 33,4 ms farkı kaliteyi düşürmesin.
     const uneven = this.drops >= 3 && this.drops * 20 >= this.frames;
@@ -4410,10 +4418,15 @@ class PitchDensity {
     // iyi ölçümü bekle. Tek hızlı aralık boyutun gidip gelmesine yetmesin.
     const quickRise = !this.fieldStall && !busy && mean <= 20 && this.drops === 0 && !this.waitForStable && !this.midRecovery;
     this.fieldStall = fieldStall;
-    this.fast = mean < 25 && headroom ? this.fast + 1 : 0;
+    // Ara boyutta kısa ve uzun kareler karışırken aşım en az iki ayrı
+    // yarım saniyeye yayıldıysa bu ölçümde yükseltme. Tek bir kümeyi
+    // veya sabit 30 Hz'yi yük sayma. İyi ölçümleri toparlanma için sakla.
+    const deferRise = this.midStep && busy && this.shortFrames * 4 > this.frames &&
+      (this.missPeriods & (this.missPeriods - 1)) !== 0;
+    this.fast = mean < 25 && headroom ? Math.min(3, this.fast + 1) : 0;
     // Son ölçüm temiz olsa da önceki iki ölçümde birden fazla uzun kare
     // varsa ara boyutu dene. Yeni seriye eski gecikmeleri taşıma.
-    this.riseNearLimit = this.fast > 1 ? this.riseNearLimit + this.nearLimit : this.nearLimit;
+    this.riseNearLimit = !this.midStep && this.fast > 1 ? this.riseNearLimit + this.nearLimit : this.nearLimit;
     if (this.level < 3 && (returnToMid || leaveMid || rollback || sustainedDrops || mean > (this.level < 2 ? 42 : 50) || this.slow >= 2)) {
       this.fieldStall = false;
       this.waitForStable = returnToMid || rollback || this.midStep;
@@ -4424,7 +4437,7 @@ class PitchDensity {
       this.midStep = returnToMid || (rollback && !this.midStep && this.fromMid && this.canStep && !uneven && mean <= 37.5);
       this.riseChecks = this.midStep ? 2 : 0;
       this.slow = this.fast = 0;
-    } else if (this.level > 0 && headroom && (quickRise || this.fast >= 3)) {
+    } else if (this.level > 0 && headroom && !deferRise && (quickRise || this.fast >= 3)) {
       // Ağır açılış veya geri dönüşte %56 daha fazla piksele tek adımda
       // geçme. Ara boyutta 2. kademenin doku ve model ayarları korunur.
       // Temiz ölçümde ya da ekran sınırı ara boyutu zaten eliyorsa bekleme.
