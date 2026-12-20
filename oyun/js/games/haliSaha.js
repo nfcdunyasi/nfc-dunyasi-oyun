@@ -4203,6 +4203,7 @@ class PitchDensity {
   }
   resetWindow() {
     this.elapsed = this.frames = this.shortFrames = this.nearLimit = this.overBudget = this.drops = 0;
+    this.firstMissEnd = 0;
     this.missPeriods = 0;
   }
   // Küçük sahada 6 → 5 geçişinde önce çözünürlük artsın. Üç yarım
@@ -4271,6 +4272,7 @@ class PitchDensity {
     if (ms <= 20) this.shortFrames++;
     else if (ms > 25) this.nearLimit++;
     if (ms > 33.3 + 1e-6) {
+      if (!this.overBudget) this.firstMissEnd = this.elapsed;
       this.overBudget++;
       // Her yarım saniye için bir bit. Aralığın başladığı dilimi say
       // ki tek gecikme iki dilime yazılmasın.
@@ -4293,7 +4295,14 @@ class PitchDensity {
     // Doğrudan yükselişte tampon değişiminin tek seferlik maliyetini ayır.
     const directStall = this.level === 1 && !this.fromMid && this.canStep && this.drops >= 2;
     const early = (this.holdDetail || directStall) && this.riseChecks > 0 && stalling && this.elapsed + 1e-6 >= 500;
-    if (!early && this.elapsed + 1e-6 < 1500) return;
+    // Ara boyutun ilk ölçümünde hem takılma hem bütçe aşımı varsa ikinci
+    // ölçümün yarısında bir kez kontrol et. İlk 250 ms'de biten ve 500 ms
+    // sonrasında başlayan aşımlar ayrı olmalı. Sabit 30 FPS'yi ayır.
+    const midOverload = this.midStep && this.riseChecks === 1 && this.midRecovery &&
+      this.elapsed + 1e-6 >= 750 && this.elapsed - ms + 1e-6 < 750 &&
+      this.firstMissEnd <= 250 && this.missPeriods === 0b11 && frequentMiss &&
+      this.nearLimit * 4 > this.frames && this.shortFrames * 4 > this.frames;
+    if (!early && !midOverload && this.elapsed + 1e-6 < 1500) return;
     // Ortalama iyi görünse de 60 Hz'de üç yenileme süren kareleri yakala.
     // 30 FPS sınırındaki 33,3 / 33,4 ms farkı kaliteyi düşürmesin.
     const uneven = this.drops >= 3 && this.drops * 20 >= this.frames;
@@ -4336,11 +4345,15 @@ class PitchDensity {
     // kareler üç dilim boyunca karışıyorsa ikinci ölçümü bekleme.
     const spread = this.missPeriods === 0b111 && this.shortFrames * 4 > this.frames;
     const stillBusy = midBusy && (this.waitForStable || (frequentMiss && (this.drops >= 2 || spread)));
+    // İlk ölçümde de yük varsa dört kareden birinin uzaması ikinci
+    // uyarı için yeterli. Tek bir yığılmada veya sabit hızda geri dönme.
+    const repeatedMid = this.midStep && this.riseChecks === 1 && this.wasBusy &&
+      this.nearLimit * 4 >= this.frames && frequentMiss && spread;
     // Süzmeyi geri açtığımız ilk ölçümde, üç dilime de yayılan yükle
     // birlikte gerçek bir takılma varsa son akıcı ara boyuta dön.
     const detailBusy = this.detailTrial && underLoad && frequentMiss && spread && this.drops > 0;
     this.detailTrial = false;
-    const rollback = this.riseChecks > 0 && (uneven || saturated || stillBusy || worsening || detailBusy);
+    const rollback = this.riseChecks > 0 && (uneven || saturated || stillBusy || repeatedMid || worsening || detailBusy);
     // Santradan sonra 16,7 ve 33,4 ms aralıkları ortalamayı 25 ms altında
     // tutabilir. İki tam ölçümde de sık bütçe aşımıyla birlikte takılma
     // veya belirgin hız farkı ara boyutu denemek için yeterli. Sabit

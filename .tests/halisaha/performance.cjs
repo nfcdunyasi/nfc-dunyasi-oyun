@@ -1897,6 +1897,81 @@ test("Ara boyut bir gecikme kümesinde, kesintide veya sabit 30 FPS'de korunur",
   }
 });
 
+// Yağmurlu 5'e 5 kale önü. İlk ölçümde 75 aralığın 6'sı 33,3 ms,
+// biri 42 ms üstünde. İkinci ölçümün başında yük iki ayrı dilimde sürüyor.
+function midTrial(stall = 50) {
+  const trial = measuredPitch();
+  const { q, feed, recover, width } = trial;
+  recover();
+  feed(1,stall); feed(5,33.4); feed(9,33.3); feed(60,16.66);
+  assert.equal(q.frames,0);
+  assert.equal(q.riseChecks,1);
+  assert.equal(width(),675);
+  return trial;
+}
+
+const midAttack = [
+  33.4,16.6,33.4,16.6,16.7,33.3,16.7,16.6,16.7,33.4,33.2,16.8,33.3,33.3,16.6,33.4,
+  16.6,33.4,16.7,33.3,16.6,33.4,16.7,16.6,16.7,16.7,33.2,16.8,16.6,16.6,33.4,33.3
+];
+
+test("Ara boyutta takılmanın ardından yük sürüyorsa ikinci ölçümün yarısında geri döner", () => {
+  const { q, feed, width } = midTrial();
+  for (const ms of midAttack.slice(0,-1)) feed(1,ms);
+  assert.equal(width(),675);
+  feed(1,midAttack.at(-1));
+  assert.equal(width(),608);
+  assert.equal(q.waitForStable,true);
+  assert.equal(q.frames,0);
+  feed(168,18);
+  assert.equal(width(),608);
+  feed(84,18);
+  assert.equal(width(),760);
+});
+
+test("Ara boyutta tek küme, sabit hız, seyrek aşım ve kesinti erken dönüşe yol açmaz", () => {
+  for (const mode of ["başta","ortada","sonda","sabit","eşik","kesinti","tek","toparlandı"]) {
+    const { q, feed, width } = midTrial(mode==="tek" ? 42 : 50);
+    if (mode==="kesinti") q.step(50,false,true);
+    if (mode==="sabit") feed(23,33.4);
+    else if (mode==="eşik") {
+      // 30 aralıkta tam %10 aşım.
+      feed(2,33.4); feed(13,33.3); feed(14,16.6); feed(1,33.4);
+    } else if (mode==="toparlandı") feed(42,18);
+    else if (mode==="kesinti" || mode==="tek") {
+      for (const ms of midAttack) feed(1,ms);
+    } else {
+      const offset = mode==="başta" ? 0 : mode==="ortada" ? 10 : 16;
+      feed(offset,16.7); feed(7,33.3); feed(7,33.4); feed(18-offset,16.7);
+    }
+    assert.equal(width(),675,mode);
+    assert.ok(q.frames>0,mode);
+  }
+});
+
+test("Ara boyutta dört kareden biri uzunsa yalnızca önceki uyarıyla ve yaygın aşımla geri döner", () => {
+  for (const mode of ["sürdü","küme","ilk","kesinti","seyrek","hafif"]) {
+    const { q, feed, recover, width } = measuredPitch();
+    recover();
+    // İlk ölçümde 74 kareden 17'si uzun, 6'sı 33,3 ms üzerinde.
+    if (mode!=="ilk") {
+      feed(6,33.4); feed(11,33.3); feed(57,16.65);
+      assert.equal(q.riseChecks,1);
+      assert.equal(width(),675);
+    }
+    if (mode==="kesinti") q.step(60,false,true);
+    // İkinci ölçümde 72 kareden tam 18'i uzun. Hiçbiri 42 ms'yi aşmıyor.
+    for (let i=0; i<3; i++) {
+      const n = mode==="hafif" && !i ? 5 : 6;
+      const late = mode==="küme" ? [0,4,4][i] : mode==="seyrek" ? [2,2,3][i] : [2,3,3][i];
+      feed(late,33.4); feed(n-late,33.3);
+      feed(24-n,(500-late*33.4-(n-late)*33.3)/(24-n));
+    }
+    assert.equal(q.frames,0,mode);
+    assert.equal(width(),mode==="sürdü" ? 608 : 675,mode);
+  }
+});
+
 test("Ara boyut denemesinde sık bütçe aşımı ve iki takılma varsa ikinci ölçümü beklemez", () => {
   for (const reason of ["tekrar", "tek", "seyrek", "mola", "eşik"]) {
     const { q, feed, width, recover } = measuredPitch();
