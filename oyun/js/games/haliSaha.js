@@ -4547,7 +4547,10 @@ class PitchDensity {
     const growingMidLoad = this.midOverBudget && midOverBudget && frequentMiss &&
       this.nearLimit * 3 > this.frames && this.drops > 0;
     this.midOverBudget = midOverBudget;
-    const leaveMid = this.midStep && (sustained || growingMidLoad);
+    // Kale önünde ara boyut denemesi bittikten sonra da üç dilime yayılan
+    // sık gecikmelere hemen yanıt ver. Tek küme ve sabit 30 Hz sayılmaz.
+    const goalLoad = midBusy && frequentMiss && spread && Math.abs(cameraX) >= 10;
+    const leaveMid = goalLoad || (this.midStep && (sustained || growingMidLoad));
     // 0,72'de ağır yük ölçümün tamamına yayılıyorsa 1,5 sn daha bekleme.
     // İlk ve son takılmanın kendi sürelerini aralığa katma. Sabit düşük
     // FPS ile karıştırmamak için en az %10 hızlı kare de arıyoruz.
