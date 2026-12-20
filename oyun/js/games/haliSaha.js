@@ -2947,14 +2947,30 @@ function athCanvas(o) {
 }
 
 // ---------- çizici: iskeletli ışıklı program + gölge derinliği ----------
-const ATH_VS = `attribute vec3 aP;attribute vec3 aN;attribute vec4 aC;attribute vec2 aT;attribute vec3 aB;
-uniform mat4 uVP;uniform mat4 uB[16];uniform vec3 uCam;uniform mat4 uLVP;
+// Her kemikte üç sütunun xyz bileşenleri dönüş, w bileşenleri öteleme.
+// Renk ve gölge geçişleri aynı 12 sayıyı kullanır.
+const ATH_SKIN = `attribute vec3 aB;
+uniform vec4 uB[${NBONE * 3}];
+void skin(out mat3 basis,out vec3 offset){
+int i=int(aB.x)*3;
+vec4 x=uB[i],y=uB[i+1],z=uB[i+2];
+if(aB.z>0.0){
+  int j=int(aB.y)*3;
+  x=x*(1.0-aB.z)+uB[j]*aB.z;
+  y=y*(1.0-aB.z)+uB[j+1]*aB.z;
+  z=z*(1.0-aB.z)+uB[j+2]*aB.z;
+}
+basis=mat3(x.xyz,y.xyz,z.xyz);
+offset=vec3(x.w,y.w,z.w);
+}`;
+const ATH_VS = ATH_SKIN + `
+attribute vec3 aP;attribute vec3 aN;attribute vec4 aC;attribute vec2 aT;
+uniform mat4 uVP;uniform vec3 uCam;uniform mat4 uLVP;
 varying vec3 vN;varying vec4 vC;varying vec2 vT;varying vec3 vR;varying vec4 vS;
 void main(){
-mat4 m=uB[int(aB.x+0.5)];
-if(aB.z>0.0)m=m*(1.0-aB.z)+uB[int(aB.y+0.5)]*aB.z;
-vec4 w=m*vec4(aP,1.0);
-vN=(m*vec4(aN,0.0)).xyz;vC=aC;vT=aT;vR=w.xyz-uCam;
+mat3 basis;vec3 offset;skin(basis,offset);
+vec4 w=vec4(basis*aP+offset,1.0);
+vN=basis*aN;vC=aC;vT=aT;vR=w.xyz-uCam;
 #ifndef ATH_FAST
 vS=uLVP*w;
 #endif
@@ -3000,8 +3016,12 @@ if(uClose)c+=uLC*(pow(max(dot(n,normalize(uL1+v)),0.0),e)+pow(max(dot(n,normaliz
 c+=uRim.rgb*pow(1.0-clamp(dot(n,v),0.0,1.0),2.6)*uRim.a;
 float f=clamp((length(vR)-uFogR.x)/(uFogR.y-uFogR.x),0.0,1.0);
 gl_FragColor=vec4(mix(c,uFog,f*f*(3.0-2.0*f)),1.0);}`;
-const ATHD_VS = `attribute vec3 aP;attribute vec3 aB;uniform mat4 uLVP;uniform mat4 uB[16];
-void main(){mat4 m=uB[int(aB.x+0.5)]*(1.0-aB.z)+uB[int(aB.y+0.5)]*aB.z;gl_Position=uLVP*(m*vec4(aP,1.0));}`;
+const ATHD_VS = ATH_SKIN + `
+attribute vec3 aP;uniform mat4 uLVP;
+void main(){
+mat3 basis;vec3 offset;skin(basis,offset);
+gl_Position=uLVP*vec4(basis*aP+offset,1.0);
+}`;
 const ATHD_FS = `#ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
 #else
@@ -3041,12 +3061,12 @@ function skinInFrame(a, vp, boxes, padding = 0) {
       const w = vp[15] + s * vp[12 + axis] + 0.01;
       if (x * hip[12] + y * hip[13] + z * hip[14] + w >= 0) continue;
       let inside = false;
-      for (let j = 0, i = 0; j < boxes.length; j += 6, i += 16) {
+      for (let j = 0, i = 0; j < boxes.length; j += 6, i += 12) {
         if (boxes[j] > boxes[j + 3]) continue;
         const dx = x * m[i] + y * m[i + 1] + z * m[i + 2];
         const dy = x * m[i + 4] + y * m[i + 5] + z * m[i + 6];
         const dz = x * m[i + 8] + y * m[i + 9] + z * m[i + 10];
-        const d = x * m[i + 12] + y * m[i + 13] + z * m[i + 14] + w;
+        const d = x * m[i + 3] + y * m[i + 7] + z * m[i + 11] + w;
         const extra = padding ? padding * (Math.abs(dx) + Math.abs(dy) + Math.abs(dz)) : 0;
         if (d + extra + dx * boxes[j + (dx < 0 ? 0 : 3)] + dy * boxes[j + (dy < 0 ? 1 : 4)] +
             dz * boxes[j + (dz < 0 ? 2 : 5)] >= 0) { inside = true; break; }
@@ -3231,7 +3251,7 @@ class AthR {
       }
     }
     gl.bindTexture(gl.TEXTURE_2D, actor.tex || this.white());
-    gl.uniformMatrix4fv(u.uB, false, a.S);
+    gl.uniform4fv(u.uB, a.S);
     this.drawMesh(m, false);
   }
   end() {
@@ -3244,7 +3264,7 @@ class AthR {
   cast(actor, a) {
     const m = this.mesh(actor, a);
     const gl = this.X.gl;
-    gl.uniformMatrix4fv(this.D.u.uB, false, a.S);
+    gl.uniform4fv(this.D.u.uB, a.S);
     this.drawMesh(m, true);
   }
   castEnd() {
@@ -3264,7 +3284,7 @@ const SOLE = [[-0.058, -0.081], [0.1, -0.081], [0.19, -0.075]];   // ayak kemiğ
 class Ath {
   constructor(seed = 0) {
     this.W = Array.from({ length: NBONE }, () => new Float32Array(16));
-    this.S = new Float32Array(NBONE * 16);
+    this.S = new Float32Array(NBONE * 12);
     this.p = new Float32Array(NQ); this.g = new Float32Array(NQ); this.tA = new Float32Array(NQ);
     this.x = 0; this.z = 0; this.yaw = 0;
     this.seed = seed; this.ph = (seed * 2.399) % TAU;
@@ -3322,12 +3342,13 @@ class Ath {
     if (dy) for (let b = 0; b < NBONE; b++) W[b][13] += dy;
     const Sm = this.S;
     for (let b = 0; b < NBONE; b++) {
-      const w = W[b], j = JB[b], o = b * 16;
-      for (let qq = 0; qq < 12; qq++) Sm[o + qq] = w[qq];
-      Sm[o + 12] = w[12] - (w[0] * j[0] + w[4] * j[1] + w[8] * j[2]);
-      Sm[o + 13] = w[13] - (w[1] * j[0] + w[5] * j[1] + w[9] * j[2]);
-      Sm[o + 14] = w[14] - (w[2] * j[0] + w[6] * j[1] + w[10] * j[2]);
-      Sm[o + 15] = 1;
+      const w = W[b], j = JB[b], o = b * 12;
+      for (let k = 0; k < 3; k++) {
+        Sm[o + k] = w[k];
+        Sm[o + 4 + k] = w[4 + k];
+        Sm[o + 8 + k] = w[8 + k];
+        Sm[o + 3 + 4 * k] = w[12 + k] - (w[k] * j[0] + w[4 + k] * j[1] + w[8 + k] * j[2]);
+      }
     }
   }
   // Pozu topun dış yüzeyine yaklaştır. Yalnız çizim iskeleti ve tekrar kaydı etkilenir.
@@ -4551,6 +4572,9 @@ class Game {
     window.addEventListener('online', this.onRetry);
     // Her tuş yalnız kendi parmağını dinler. İptal edilen bir dokunuş vuruş üretmez.
     const active = new Map();
+    // Yakalama desteklenmezse parmak düğmeden sahaya kayabilir.
+    // Aynı parmağın kalan hareketlerini oyun alanından takip et.
+    const uncaptured = new Map();
     const bind = (btn, start, release, cancel, move) => {
       btn.addEventListener('pointerdown', e => {
         e.preventDefault();
@@ -4562,7 +4586,10 @@ class Game {
         this.perf.touch(e);
         active.set(btn, e.pointerId);
         btn.classList.add('on');
-        try { btn.setPointerCapture(e.pointerId); } catch { /* eski tarayıcı */ }
+        try {
+          btn.setPointerCapture(e.pointerId);
+          if (btn.hasPointerCapture?.(e.pointerId) === false) uncaptured.set(e.pointerId, fallback);
+        } catch { uncaptured.set(e.pointerId, fallback); }
         start(e);
       });
       if (move) btn.addEventListener('pointermove', move);
@@ -4571,10 +4598,12 @@ class Game {
         // Hızlı kaydırmada bazı tarayıcılar ara hareketi iletmeden parmağı kaldırır.
         if (e.type === 'pointerup') move?.(e);
         active.delete(btn);
+        uncaptured.delete(e.pointerId);
         btn.classList.remove('on');
         if (e.type === 'pointerup') release?.(e);
         else cancel?.();
       };
+      const fallback = { move, finish };
       for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) btn.addEventListener(type, finish);
     };
     // Eşik geçilince hareket kilitlenir. Parmağı kaldırırken küçük bir kayma türü değiştirmez.
@@ -4613,6 +4642,7 @@ class Game {
       try { w.setPointerCapture(e.pointerId); } catch { /* yok say */ }
     };
     this.onMove = (e) => {
+      uncaptured.get(e.pointerId)?.move?.(e);
       const j = this.joy;
       if (!j || j.id !== e.pointerId) return;
       const R = 52 / this.sensitivity;
@@ -4633,7 +4663,10 @@ class Game {
       const kd = m * 40;
       this.el.knob.style.transform = `translate(${l2 ? (dx / l2) * kd : 0}px, ${l2 ? (dy / l2) * kd : 0}px)`;
     };
-    this.onUp = (e) => { if (this.joy && this.joy.id === e.pointerId) { this.joy = null; this.el.joy.style.display = 'none'; } };
+    this.onUp = (e) => {
+      if (e.type !== 'lostpointercapture') uncaptured.get(e.pointerId)?.finish(e);
+      if (this.joy && this.joy.id === e.pointerId) { this.joy = null; this.el.joy.style.display = 'none'; }
+    };
     w.addEventListener('pointerdown', this.onDown);
     w.addEventListener('pointermove', this.onMove);
     w.addEventListener('pointerup', this.onUp);
@@ -4681,6 +4714,7 @@ class Game {
       this.el.joy.style.display = 'none';
       for (const btn of active.keys()) btn.classList.remove('on');
       active.clear();
+      uncaptured.clear();
       this.cancelShot();
       this.cancelPass();
       sb.classList.remove('on');

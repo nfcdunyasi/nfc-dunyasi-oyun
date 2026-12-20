@@ -49,8 +49,8 @@ function timedControls(t) {
       classList: { add() {}, remove() {} }, setPointerCapture() {}
     };
   }
-  const bind = Function("window", "document", "return ({" +
-    part("  bindInput() {", "  inputVec() {") + "}).bindInput")(page, page);
+  const bind = Function("window", "document", "vibrate", "return ({" +
+    part("  bindInput() {", "  inputVec() {") + "}).bindInput")(page, page, () => {});
   bind.call(g);
   function send(button, type, at, timeStamp, extra) {
     now = at;
@@ -59,6 +59,31 @@ function timedControls(t) {
   }
   return { g, send, kicks, setNow(at) { now = at; }, advance(at) { now = at; g.releaseLongShot(); } };
 }
+
+test("Parmak düğmeye kilitlenemezse sahada bırakılan pas ve şut bir kez işlenir", t => {
+  const { g, send, kicks } = timedControls(t);
+  g.el.sbt.hasPointerCapture = () => false;
+  g.el.pb.setPointerCapture = () => { throw new Error("yakalama yok"); };
+  const down = { clientX: 560, clientY: 200 };
+  send("sbt", "pointerdown", 1000, 1000, down);
+  send("wrap", "pointerup", 1020, 1020, { pointerId: 9 });
+  assert.ok(g.passHold);
+  send("wrap", "pointermove", 1050, 1050, { ...down, clientX: 508 });
+  assert.equal(g.passHold.mode, "driven");
+  send("wrap", "pointerup", 1160, 1160, down);
+  send("sbt", "pointerup", 1161, 1161, down);
+  assert.equal(g.passHold, null);
+  assert.equal(kicks.length, 1);
+  assert.equal(kicks[0][3], "driven");
+  send("pb", "pointerdown", 1300, 1300, down);
+  send("wrap", "pointercancel", 1360, 1360);
+  assert.equal(g.charge, null);
+  send("pb", "pointerdown", 1500, 1500, down);
+  send("wrap", "pointerup", 1750, 1750, { ...down, clientX: 495 });
+  assert.equal(g.charge, null);
+  assert.equal(kicks.length, 2);
+  assert.equal(kicks[1][3], "curlL");
+});
 
 test("Geciken bırakma kısa pası kaldırmaz ve plaseyi sert şuta çevirmez", t => {
   const { send, kicks } = timedControls(t);

@@ -13,7 +13,7 @@ function part(start, end, s = src) {
 
 // Oyundaki gerçek ağ üreticisini, çizim seçimini ve tampon ömrünü WebGL olmadan sına.
 const calls = [];
-const { M, Ath, SkinMB, skinInFrame, skinBounds, KY_R, clothGrain, athGeo, AthR, TEAM, KEEPER, BN, boxInFrame, drawStatic, staticMesh } =
+const { M, Ath, SkinMB, skinInFrame, skinBounds, JB, KY_R, clothGrain, athGeo, AthR, TEAM, KEEPER, BN, boxInFrame, drawStatic, staticMesh } =
   Function("clamp", "lerp", "makeTexture", "drawMesh", "MB", [
     part("const M = {", "/* ============================ WebGL", read("kuryeYarisi.js")),
     part("const hexRGB =", "\n", read("kuryeYarisi.js")),
@@ -23,10 +23,10 @@ const { M, Ath, SkinMB, skinInFrame, skinBounds, KY_R, clothGrain, athGeo, AthR,
     part("const NQ =", "class FrameStats"),
     part("const KY_R =", "\n"),
     part("function clothGrain(", "function athCanvas("),
-    part("const ATH_VS =", "// ---------- iskelet pozu"),
+    part("const ATH_SKIN =", "// ---------- iskelet pozu"),
     "const ONE = [], ONE_M = [], ONE3 = [1,1,1];",
     part("function staticMesh(", "function envModel("),
-    "return { M, Ath, SkinMB, skinInFrame, skinBounds, KY_R, clothGrain, athGeo, AthR, TEAM, KEEPER, BN, boxInFrame, drawStatic, staticMesh }"
+    "return { M, Ath, SkinMB, skinInFrame, skinBounds, JB, KY_R, clothGrain, athGeo, AthR, TEAM, KEEPER, BN, boxInFrame, drawStatic, staticMesh }"
   ].join("\n"))((x, lo, hi) => Math.min(hi, Math.max(lo, x)), (a, b, k) => a + (b-a)*k,
     () => ({}), (_, r) => calls.push([r.o, r.n]),
     class { d = []; build() { return { b: {}, n: this.d.length / 10, kind: "lit" }; } });
@@ -100,11 +100,13 @@ test("Gölgesiz uzak ve küçük tekrar modelinde hızlı ışık her çizimde d
   let active;
   const gl = {
     useProgram(p) { active = p; },
-    uniformMatrix4fv(loc, _, value) {
+    uniformMatrix4fv(loc) {
       if (loc === "camera") frames.push(active);
+    },
+    uniform4fv(loc, value) {
       if (loc === "bones") poses.push([active, value]);
     },
-    uniform3f() {}, uniform2f() {}, uniform1i(loc, val) { if (loc === "close") lights.push([active, val]); }, uniform3fv() {}, uniform4fv() {},
+    uniform3f() {}, uniform2f() {}, uniform1i(loc, val) { if (loc === "close") lights.push([active, val]); }, uniform3fv() {},
     activeTexture() {}, bindTexture() {}, bindBuffer() {}, disableVertexAttribArray() {},
     drawElements() { programs.push(active); }
   };
@@ -317,6 +319,32 @@ test("En düşük saha ayarında kamera yaklaşırken ağlar sabit kalır, tekra
   assert.equal(r.mesh(detailed, pose), "near");
 });
 
+test("Deri verisi her kemikte dünya dönüşünü ve eklem ötelemesini 12 sayıda korur", () => {
+  const a = new Ath(19);
+  a.x = -11.6;
+  a.z = 7.85;
+  assert.equal(a.S.byteLength, JB.length * 12 * Float32Array.BYTES_PER_ELEMENT);
+  for (const yaw of [0, 1.35, -2.7]) {
+    a.yaw = yaw;
+    a.p.set(a.g);
+    a.p[17] = -0.84;
+    a.p[27] = 0.78;
+    a.fk();
+    for (let bone = 0; bone < JB.length; bone++) {
+      const w = a.W[bone], o = bone * 12;
+      for (let axis = 0; axis < 3; axis++) {
+        let joint = a.S[o + 3 + 4 * axis];
+        for (let col = 0; col < 3; col++) {
+          const c = col * 4 + axis;
+          assert.equal(a.S[o + c], w[c]);
+          joint += a.S[o + c] * JB[bone][col];
+        }
+        assert.ok(Math.abs(joint - w[12 + axis]) < 1e-6);
+      }
+    }
+  }
+});
+
 test("Kadraj dışında kalan kalça görünür eldiven veya kramponu gizlemez", () => {
   const vp = M.make(), V = M.make(), P = M.make();
   let clipped = 0, partial = 0;
@@ -334,8 +362,8 @@ test("Kadraj dışında kalan kalça görünür eldiven veya kramponu gizlemez",
       const points = [];
       for (let i=0; i<v.length; i+=15) {
         const pos = (k,axis) => {
-          const j = v[i+12+k]*16 + axis;
-          return a.S[j]*v[i] + a.S[j+4]*v[i+1] + a.S[j+8]*v[i+2] + a.S[j+12];
+          const j = v[i+12+k]*12 + axis;
+          return a.S[j]*v[i] + a.S[j+4]*v[i+1] + a.S[j+8]*v[i+2] + a.S[j+3+3*axis];
         };
         points.push([0,1,2].map(axis => pos(0,axis)*(1-v[i+14]) + pos(1,axis)*v[i+14]));
       }
@@ -717,7 +745,7 @@ test("Gol sevinci ağına geçince yakın planın forma ve yüz aydınlatması k
   r.vp = new Float32Array(16);
   r.vp[15] = 10;
   r.playerPixels = 1100;
-  r.X = { shdOff: true, gl: { uniform1i(k, v) { assert.equal(k, "close"); calls.push(v); }, bindTexture() {}, uniformMatrix4fv() {}, uniform3fv() {} } };
+  r.X = { shdOff: true, gl: { uniform1i(k, v) { assert.equal(k, "close"); calls.push(v); }, bindTexture() {}, uniform4fv() {}, uniform3fv() {} } };
   const player = r.make(model(false, "long"), null);
   player.tex = {};
   const pose = { W: [new Float32Array(16)] };
@@ -767,7 +795,7 @@ test("Gölge açılıp kapanırken uzak ve yakın plan ışığı birbirine kar�
   r.P = { u: {} };
   r.fast = { u: { uClose: "detail" } };
   r.X = { gl: {
-    bindTexture() {}, uniform3fv() {}, uniformMatrix4fv() {},
+    bindTexture() {}, uniform3fv() {}, uniform4fv() {},
     uniform1i(k, value) { assert.equal(k, "detail"); calls.push(value); }
   } };
   r.mesh = () => ({});
@@ -793,7 +821,7 @@ test("Yeni WebGL bağlamında ilk formanın ışık ayarı tekrar gönderilir", 
       shdOff: true,
       mkProg() { return { u: { uClose: i } }; },
       gl: {
-        bindTexture() {}, uniform3fv() {}, uniformMatrix4fv() {},
+        bindTexture() {}, uniform3fv() {}, uniform4fv() {},
         uniform1i(k, value) { levels.push([k, value]); }
       }
     });
