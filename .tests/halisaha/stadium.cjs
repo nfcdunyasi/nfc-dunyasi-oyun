@@ -1648,3 +1648,39 @@ test("Duran file kadraj sınırında indeks sırasını korur, darbe ve tekrar t
     assert.ok(clipped && seen);
   }
 });
+
+test("Kale kamerasında çoklu çizim daha az tribün üçgeni gönderir ve görünen yüzleri korur", () => {
+  const basic = stadiumContext(false), multi = stadiumContext(true);
+  const plain = standMeshes(basic, 41), grouped = standMeshes(multi, 41);
+  const P = M.make(), V = M.make(), vp = M.make();
+  M.persp(P, 0.56, 844 / 390, 0.4, 420);
+  for (const X of [basic, multi]) {
+    X.cur = {u:{}};
+    X.gl.uniformMatrix4fv = () => {};
+  }
+  for (const {sd, m} of grouped) {
+    const other = plain.find(st => st.sd === sd).m;
+    const raw = staticMesh(null, (mb, split) => standModel(mb, sd, 41, split));
+    for (const x of [-10.24, 10.24]) {
+      M.look(V, x, 11.66, -sd * 7.66, x, 1, sd * 9.35);
+      M.mul(vp, P, V);
+      basic.calls.length = multi.calls.length = 0;
+      drawStatic(basic, other, vp);
+      drawStatic(multi, m, vp);
+      const count = X => X.calls.reduce((sum, [,n]) => sum+n, 0);
+      assert.ok(count(multi) > 0 && count(multi) < count(basic));
+      const sent = new Uint8Array(raw.n);
+      for (const [first, n] of multi.calls) sent.fill(1, first, first+n);
+      for (const [first, n] of basic.calls) {
+        for (let i=first; i<first+n; i+=3) if (!sent[i]) {
+          // Yeni atlanan her üçgenin üç köşesi de aynı düzlemin dışında.
+          assert.ok([0,1].some(axis => [-1,1].some(sign => [i,i+1,i+2].every(j => {
+            const d = raw.b, o = j * 10;
+            const dot = k => vp[k]*d[o]+vp[k+4]*d[o+1]+vp[k+8]*d[o+2]+vp[k+12];
+            return dot(3)+sign*dot(axis) < 0;
+          }))));
+        }
+      }
+    }
+  }
+});

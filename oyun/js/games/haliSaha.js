@@ -1495,6 +1495,9 @@ const flagBase = (x, r, s) => [x, stRow(r).y + 2.05, s * stRow(r).z0];
 // ekseninde yansıt, farklı bayrak ve direk köşelerini tamponun sonuna ekle.
 // Görüş sınırları ve indeks dizileri iki taraf için ayrı kalır.
 function standMeshes(X, seed) {
+  // Çoklu çizimde ayrı bir WebGL çağrısı açmadan kadraj dışındaki
+  // bayrak ve direkleri atla. Uzantı yoksa yakın aralıkları birleştir.
+  const gap = X?.surfaceDraw ? 12 : 48;
   const stands = [-1, 1].map(sd => {
     const { mb, parts } = staticGeometry((buf, split) => standModel(buf, sd, seed, split), 16);
     return { sd, mb, parts, packed: indexStatic(mb) };
@@ -1504,7 +1507,7 @@ function standMeshes(X, seed) {
   // Model ileride 16 bit sınırını aşarsa ayrı tamponlarla çiz.
   if (!a.packed || !b.packed || left.length + right.length > 65535 * 10) {
     return stands.map(({sd, mb, parts, packed}) => ({
-      sd, m: staticRanges(X, packed ? buildIndexed(X, packed) : mb.build(X), parts, 48)
+      sd, m: staticRanges(X, packed ? buildIndexed(X, packed) : mb.build(X), parts, gap)
     }));
   }
   // indexStatic sıkıştırmayı yerinde yapar. Boşalan alan ikinci
@@ -1534,8 +1537,8 @@ function standMeshes(X, seed) {
   const model = new Float32Array([1,0,0,0, 0,1,0,0, 0,0,-1,0, 0,0,0,1]);
   const mirror = { ...shared, model, sharedVertices: true };
   return [
-    { sd: -1, m: staticRanges(X, addIndices(X, shared, a.packed.ix), a.parts, 48) },
-    { sd: 1, m: staticRanges(X, addIndices(X, mirror, indices), b.parts, 48) }
+    { sd: -1, m: staticRanges(X, addIndices(X, shared, a.packed.ix), a.parts, gap) },
+    { sd: 1, m: staticRanges(X, addIndices(X, mirror, indices), b.parts, gap) }
   ];
 }
 
@@ -1544,16 +1547,20 @@ function standModel(mb, s, seed, split) {
   const con = C('#8d939c', 0), conD = C('#6e747d', 0), wall = C('#202d45'), roofC = C('#324566', -0.2), trim = C('#ffcf56', 1);
   const zf = (z) => s * z;
   const cenB = [0, -5, zf(HZ + 30)];
+  // Her sıranın iki yüzü aynı kutuda kalsın. Korkuluğu, bayrakları
+  // ve direkleri komşu parçanın sınırlarına katma.
   // basamaklar: basma yüzü + rıht (her sıra)
   for (let r = 0; r < ST_N; r++) {
     const { z0, z1, y } = stRow(r);
     mb.quad([-ST_X, y, zf(z0)], [ST_X, y, zf(z0)], [ST_X, y, zf(z1)], [-ST_X, y, zf(z1)], r % 2 ? con : C('#959ba4', 0), [0, y - 5, zf((z0 + z1) / 2)]);
     mb.quad([-ST_X, y - ST_RISE, zf(z0)], [ST_X, y - ST_RISE, zf(z0)], [ST_X, y, zf(z0)], [-ST_X, y, zf(z0)], conD, [0, y, zf(z0 + 3)]);
   }
+  split(4);
   // ön duvar (korkuluk) ve üstünde ince boru
   const zF = ST_Z0 - 0.02, hF = ST_Y0 + 0.42;
   mb.quad([-ST_X, 0, zf(zF)], [ST_X, 0, zf(zF)], [ST_X, hF, zf(zF)], [-ST_X, hF, zf(zF)], wall, [0, hF / 2, zf(zF + 3)]);
   mb.quad([-ST_X, hF, zf(zF)], [ST_X, hF, zf(zF)], [ST_X, hF, zf(zF + 0.25)], [-ST_X, hF, zf(zF + 0.25)], trim, [0, hF - 2, zf(zF)]);
+  split();
   // takım bayrakları (ön duvarda): şeritli kumaş, sol yarı kırmızı tribün, sağ yarı mavi tribün
   for (let i = 0; i < 9; i++) {
     const x = -ST_X + 2.2 + i * 3.9 + (R() - 0.5) * 0.6, w = 1.5 + R() * 1.4, team = x < -4 ? 0 : x > 4 ? 1 : (R() < 0.5 ? 0 : 1);
@@ -1562,6 +1569,7 @@ function standModel(mb, s, seed, split) {
       const xa = x - w / 2 + (k / st) * w, xb = x - w / 2 + ((k + 1) / st) * w;
       mb.quad([xa, 0.18, zf(zF - 0.03)], [xb, 0.18, zf(zF - 0.03)], [xb, hF - 0.1, zf(zF - 0.03)], [xa, hF - 0.1, zf(zF - 0.03)], k % 2 ? cB : cA, [x, 0.5, zf(zF + 2)]);
     }
+    split();
   }
   // koltuklar: her sırada 0,58 m arayla, merdiven boşlukları hariç; tribün yarısına göre renk blokları
   const SEAT = [C('#d8382e', -0.35), C('#2f6fe3', -0.35), C('#e9e9e4', -0.35), C('#f2c230', -0.35)];
@@ -1592,6 +1600,7 @@ function standModel(mb, s, seed, split) {
     const { z0, z1, y } = stRow(r);
     mb.quad([ax - 0.6, y + 0.004, zf(z0)], [ax + 0.6, y + 0.004, zf(z0)], [ax + 0.6, y + 0.004, zf(z0 + 0.1)], [ax - 0.6, y + 0.004, zf(z0 + 0.1)], trim, [ax, y - 2, zf(z0)]);
   }
+  split(4);
   const zB = ST_Z0 + ST_N * ST_ROW, yTop = ST_Y0 + ST_N * ST_RISE;
   // arka duvar (çatıya kadar) + yan duvarlar (eğimli)
   const yR = yTop + 3.1;
@@ -1601,11 +1610,12 @@ function standModel(mb, s, seed, split) {
     mb.quad(P0, P3, P2, P1, wall, [x - sx * 3, 2, zf((ST_Z0 + zB) / 2)]);
     mb.quad(P0, P3, P2, P1, wall, [x + sx * 3, 2, zf((ST_Z0 + zB) / 2)]);
   }
+  split(2);
   for (const [x, r] of ST_FLAGS) {
     const [, y, z] = flagBase(x, r, s);
     mb.cyl(x, y - 1.25, z, 0.035, 2.58, 0.026, 5, C('#d0deef', 0));
+    split();
   }
-  split(12);
   // Öne yükselen çatı, takım renklerinde alın, kafes kiriş ve projektör sıraları.
   const zR0 = ST_Z0 + 0.9, yF = yR + 0.55, th = 0.32;
   mb.quad([-ST_X - 0.6, yR, zf(zB + 0.2)], [ST_X + 0.6, yR, zf(zB + 0.2)], [ST_X + 0.6, yF, zf(zR0)], [-ST_X - 0.6, yF, zf(zR0)], roofC, [0, yR - 5, zf((zB + zR0) / 2)]);
