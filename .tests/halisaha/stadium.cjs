@@ -893,7 +893,7 @@ test("Çizgiler ve çevre ortak köşeleri paylaşırken tüm renkler, normaller
   }
 });
 
-test("Yüksek iç kamerada bina, saçak ve panonun yalnız alt ve dış yüzleri atlanır", () => {
+test("Yüksek kamerada bina tabanı, pano ve saçak kalır, yalnız iki arka duvar elenir", () => {
   const gl = {
     createBuffer: () => ({}),
     bindBuffer(_, buffer) { this.bound = buffer; },
@@ -906,17 +906,22 @@ test("Yüksek iç kamerada bina, saçak ve panonun yalnız alt ve dış yüzleri
   assert.equal(mesh.parts[0].first, 0);
   const ends = [HS.HX + 11.6, HS.HX + 5.8, HS.HX + 0.17];
   const bottoms = [0, 6.02, 3.98];
-  assert.equal(mesh.parts[0].end, 72);
-  for (let i = 0; i < 72; i++) {
+  assert.equal(mesh.parts[0].end, 12);
+  for (let i = 0; i < 12; i++) {
     const offset = mesh.ib.data[i] * 10;
-    const side = i < 36 ? -1 : 1;
-    const box = Math.floor(i / 12) % 3;
-    if (i % 12 < 6) {
-      assert.equal(mesh.b[offset + 1], Math.fround(bottoms[box]));
-      assert.equal(mesh.b[offset + 4], -1);
-    } else {
-      assert.equal(mesh.b[offset], Math.fround(side * ends[box]));
-      assert.equal(mesh.b[offset + 3], side);
+    const side = i < 6 ? -1 : 1;
+    assert.equal(mesh.b[offset], Math.fround(side * (HS.HX + 11.6)));
+    assert.equal(mesh.b[offset + 3], side);
+  }
+  // Her iki kalede de taban, saçak ve pano altı ikişer üçgen içerir.
+  for (const side of [-1, 1]) {
+    for (const [minX, y] of [[HS.HX + 5.6, 0], [HS.HX + 3.8, 6.02], [HS.HX - 0.09, 3.98]]) {
+      let count = 0;
+      for (const index of mesh.ib.data.subarray(mesh.parts[0].end)) {
+        const p = index * 10;
+        if (mesh.b[p] === Math.fround(side * minX) && mesh.b[p+1] === Math.fround(y) && mesh.b[p+4] === -1) count++;
+      }
+      assert.equal(count, 3);
     }
   }
   const submit = Function("HX", "detailOn", "drawPitchDetail", "drawStatic",

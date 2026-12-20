@@ -85,6 +85,44 @@ test("Kademeli daralmada ilk parmağı esas al, yeni dokunuşun ölçüsünü ye
   assert.equal(kicks.length, 1);
 });
 
+test("Yükseklik geri dönerken ikinci parmağın başlangıcını da denetle", t => {
+  const { g, send, kicks, page } = timedControls(t);
+  Object.assign(g, { snd: { syncMute() {} }, contactEvents: [] });
+  g.el.joy = { style: {} };
+  g.perf.pause = () => {};
+  const resize = h => { page.innerHeight = h; g.onResize(); };
+  send("pb", "pointerdown", 1000, 1000);
+  resize(754);
+  send("sbt", "pointerdown", 1100, 1100, { pointerId: 7 });
+  resize(844);
+  resize(874);
+  assert.ok(g.charge && g.passHold);
+  resize(875);
+  assert.equal(g.passHold, null);
+  assert.equal(g.charge, null);
+  send("sbt", "pointerup", 1400, 1400, { pointerId: 7 });
+  send("pb", "pointerup", 1500, 1500);
+  assert.equal(kicks.length, 0);
+});
+
+test("Kalkan parmağın eski ekran ölçüsü diğer parmağın pasını iptal etmez", t => {
+  const { g, send, kicks, page } = timedControls(t);
+  Object.assign(g, { snd: { syncMute() {} }, contactEvents: [] });
+  g.el.joy = { style: {} };
+  g.perf.pause = () => {};
+  send("pb", "pointerdown", 1000, 1000);
+  page.innerHeight = 754;
+  g.onResize();
+  send("sbt", "pointerdown", 1100, 1100, { pointerId: 7 });
+  send("pb", "pointercancel", 1200, 1200);
+  page.innerHeight = 700;
+  g.onResize();
+  assert.ok(g.passHold);
+  send("sbt", "pointerup", 1300, 1300, { pointerId: 7 });
+  assert.equal(kicks.length, 1);
+  assert.equal(kicks[0][0], "pass");
+});
+
 test("Parmak düğmeye kilitlenemezse sahada bırakılan pas ve şut bir kez işlenir", t => {
   const { g, send, kicks } = timedControls(t);
   g.el.sbt.hasPointerCapture = () => false;

@@ -1243,7 +1243,7 @@ function drawPitchDetail(X, compact, draw, mesh, matrix) {
 
 function environmentMesh(X, sign, seed) {
   const mesh = staticMesh(X, (mb, split) => envModel(mb, sign, seed, split), true, 42, 4);
-  // İlk grup alttan veya dışarıdan görünen yüzler. İki görünüm aynı tamponları kullanır.
+  // İlk grup iki binanın dış duvarları. İki görünüm aynı tamponları kullanır.
   mesh.field = { ...mesh, parts: mesh.parts.slice(1) };
   return mesh;
 }
@@ -1297,24 +1297,18 @@ function envModel(mb, mbT, seed, split) {
   const R = KY_R(seed);
   const asph = C('#2c3038'), curb = C('#8e96a1'), pave = C('#4a4f58');
   const up = [0, 1, 0];
+  // Yalnız iki binanın dış duvarlarını ayır. Taban, saçak ve pano kenarlarını
+  // yakın ve yüksek kamerada aynı sırayla çizerek renk geçişlerini koru.
   const steel = C('#243249', -0.25), dark = C('#0e192b'), led = C('#cdf8ff', 0.85);
-  // Yüksek iç kamerada kapalı kutuların tabanını ve sahaya ters
-  // bakan yüzünü hiçbir açıdan göremeyiz. Dış çekimler için sakla.
-  const skipOutside = s => s > 0 ? 'br' : 'bl';
-  function club(s, skip) {
+  function club(s, outside) {
     const front = s * (HX + 5.6);
+    // MB.box solda l, sağda r yüzünü kullanır. İlk geçişte yalnız
+    // dış yüzü, ikinci geçişte kutunun kalan beş yüzünü ekle.
+    const skip = outside ? (s > 0 ? 'tbfkl' : 'tbfkr') : (s > 0 ? 'r' : 'l');
     mb.box(front + s * 3 - 3, 0, -11, front + s * 3 + 3, 6.5, 11, steel, skip);
-    mb.box(front - s * 0.8 - 1, 6.02, -11.3, front - s * 0.8 + 1, 6.5, 11.3, dark, skip);
   }
-  function scoreboard(s, skip) {
-    const x = s * (HX + 0.04);
-    mb.box(x - 0.13, 3.98, -3.88, x + 0.13, 6.10, 3.88, dark, skip);
-  }
-  for (const s of [-1, 1]) {
-    const skip = s > 0 ? 'tfkl' : 'tfkr';
-    club(s, skip);
-    scoreboard(s, skip);
-  }
+  club(-1, true);
+  club(1, true);
   split();
   // kafesin dibinde beton bant
   const P = rimPath(-0.08, 1);
@@ -1328,8 +1322,9 @@ function envModel(mb, mbT, seed, split) {
   // Kale arkasındaki camlı kulüp katı, oyuncu tüneli ve kafese asılı skor ekranı.
   for (const s of [-1, 1]) {
     const front = s * (HX + 5.6), accent = C(TEAM[s > 0 ? 1 : 0].hex, 1);
-    // Yakındaki pano, örttüğü cephe piksellerinden önce derinlik yazsın.
-    scoreboard(s, skipOutside(s));
+    // Pano cepheden önce derinlik yazsın. İki yüzeyi ayrı ele.
+    const x = s * (HX + 0.04);
+    mb.box(x - 0.13, 3.98, -3.88, x + 0.13, 6.10, 3.88, dark);
     split();
     const facade = (d, y, z, h, w, col) => {
       const x = front - s * d;
@@ -1344,12 +1339,15 @@ function envModel(mb, mbT, seed, split) {
     facade(0.04, 0, -2.54, 2.68, 5.08, C('#050910'));
     facade(0.05, 2.82, -10.93, 0.22, 21.86, accent);
     // Çatı saçağı duvarla aynı yükseklikte, en üstte kalmalı.
+    club(s, false);
     facade(1.81, 6.11, -11.25, 0.1, 22.5, led);
-    club(s, skipOutside(s));
+    mb.box(front - s * 0.8 - 1, 6.02, -11.3, front - s * 0.8 + 1, 6.5, 11.3, dark);
+    // Skor panosunun yakın çerçevesi, gerideki saçak ve duvarların
+    // sınırlarını genişletmesin.
     split(12);
-    const x = s * (HX + 0.04);
     const face = x - s * 0.17;
     mbT.tquad([face, 4.1, -s * 3.76], [face, 4.1, s * 3.76], [face, 5.98, s * 3.76], [face, 5.98, -s * 3.76], 0, 0, 1, 1, [x, 4, 0]);
+    split(12);
   }
   // uzak apartmanlar (ışıklı pencereler)
   for (let i = 0; i < 46; i++) {
@@ -4576,11 +4574,6 @@ class Game {
     window.addEventListener('online', this.onRetry);
     // Her tuş yalnız kendi parmağını dinler. İptal edilen bir dokunuş vuruş üretmez.
     const active = new Map();
-    // Animasyonlu daralmada ikinci parmak ilk dokunuşun ölçüsünü değiştirmesin.
-    let touchHeight;
-    const beginTouch = () => {
-      if (!active.size && !this.joy) touchHeight = window.innerHeight;
-    };
     // Yakalama desteklenmezse parmak düğmeden sahaya kayabilir.
     // Aynı parmağın kalan hareketlerini oyun alanından takip et.
     const uncaptured = new Map();
@@ -4593,8 +4586,7 @@ class Game {
         if (!this.buttonMatches(btn)) return;
         this.takeControl();
         this.perf.touch(e);
-        beginTouch();
-        active.set(btn, e.pointerId);
+        active.set(btn, { id: e.pointerId, height: window.innerHeight });
         btn.classList.add('on');
         try {
           btn.setPointerCapture(e.pointerId);
@@ -4604,7 +4596,7 @@ class Game {
       });
       if (move) btn.addEventListener('pointermove', move);
       const finish = e => {
-        if (active.get(btn) !== e.pointerId) return;
+        if (active.get(btn)?.id !== e.pointerId) return;
         // Hızlı kaydırmada bazı tarayıcılar ara hareketi iletmeden parmağı kaldırır.
         if (e.type === 'pointerup') move?.(e);
         active.delete(btn);
@@ -4619,7 +4611,7 @@ class Game {
     // Eşik geçilince hareket kilitlenir. Parmağı kaldırırken küçük bir kayma türü değiştirmez.
     const swipe = (btn, press, state, choose) => {
       const h = state();
-      if (!h || h.mode || h.x == null || !this.iOwn() || active.get(btn) !== press.pointerId) return;
+      if (!h || h.mode || h.x == null || !this.iOwn() || active.get(btn)?.id !== press.pointerId) return;
       const dx = press.clientX - h.x, dy = press.clientY - h.y;
       if (Math.max(Math.abs(dx), Math.abs(dy)) < 25) return;
       h.mode = choose(dx, dy);
@@ -4643,8 +4635,7 @@ class Game {
       if ((this.lefty ? area.width - x : x) > area.width * 0.55) return;
       this.perf.touch(e);
       this.takeControl();
-      beginTouch();
-      this.joy = { id: e.pointerId, bx: x, by: y, left: area.left, top: area.top, x: 0, y: 0 };
+      this.joy = { id: e.pointerId, height: window.innerHeight, bx: x, by: y, left: area.left, top: area.top, x: 0, y: 0 };
       this.el.joy.style.display = 'block';
       this.el.joyh.classList.add('off');
       this.el.joy.style.transform = `translate(${x}px, ${y}px)`;
@@ -4746,9 +4737,13 @@ class Game {
       this.sizeDirty = true;
       const w = window.innerWidth, h = window.innerHeight;
       const smallChange = from => Math.abs(h - from) <= Math.min(120, Math.max(h, from) * 0.25);
-      const start = active.size || this.joy ? touchHeight : null;
-      const bar = w === width && (w > h) === (width > height) &&
-        smallChange(height) && (start == null || smallChange(start));
+      // Her parmağı kendi başlangıcına göre denetle. Bırakılan parmağın
+      // eski ölçüsü devam eden pası veya koşuyu etkilemesin.
+      let bar = w === width && (w > h) === (width > height) &&
+        smallChange(height) && (this.joy?.height == null || smallChange(this.joy.height));
+      for (const press of active.values()) {
+        if (!smallChange(press.height)) { bar = false; break; }
+      }
       width = w;
       height = h;
       if (!bar) this.onBlur();
