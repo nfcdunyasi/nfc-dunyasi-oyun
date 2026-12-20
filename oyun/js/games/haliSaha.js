@@ -3939,6 +3939,7 @@ class PitchDensity {
   }
   resetWindow() {
     this.elapsed = this.frames = this.shortFrames = this.nearLimit = this.overBudget = this.drops = 0;
+    this.missPeriods = 0;
   }
   step(ms, active, lowest) {
     if (!lowest) { this.level = 0; this.midStep = this.waitForStable = this.holdDetail = false; }
@@ -3950,7 +3951,12 @@ class PitchDensity {
     this.frames++;
     if (ms <= 20) this.shortFrames++;
     else if (ms > 25) this.nearLimit++;
-    if (ms > 33.3 + 1e-6) this.overBudget++;
+    if (ms > 33.3 + 1e-6) {
+      this.overBudget++;
+      // Ara boyut denemesinde her yarım saniye için bir bit. Aralığın
+      // başladığı dilimi say ki tek gecikme iki dilime yazılmasın.
+      if (this.midStep && this.riseChecks) this.missPeriods |= 1 << Math.floor((this.elapsed - ms + 1e-6) / 500);
+    }
     if (ms > 42) {
       if (!this.drops) this.firstDropEnd = this.elapsed;
       this.lastDropStart = this.elapsed - ms;
@@ -4005,9 +4011,10 @@ class PitchDensity {
     // uzun kareyle geri dönme, akıcı bir ölçümde denemeyi hemen bitir.
     // Geri döndüğümüz ara boyutta da dört kareden biri iki yenileme
     // sürüyor ve zaman bütçesi aşılıyorsa ikinci kez aynı boyutu seçme.
-    // İlk ara boyut denemesinde de aralıkların %10'dan fazlası bütçeyi
-    // aştıysa ve iki ayrı takılma olduysa ikinci ölçümü bekleme.
-    const stillBusy = midBusy && (this.waitForStable || (frequentMiss && this.drops >= 2));
+    // Sık gecikmeler iki takılmayla birlikteyse veya kısa ve uzun
+    // kareler üç dilim boyunca karışıyorsa ikinci ölçümü bekleme.
+    const spread = this.missPeriods === 0b111 && this.shortFrames * 4 > this.frames;
+    const stillBusy = midBusy && (this.waitForStable || (frequentMiss && (this.drops >= 2 || spread)));
     const rollback = this.riseChecks > 0 && (uneven || saturated || stillBusy || worsening);
     // Santradan sonra 16,7 ve 33,4 ms aralıkları ortalamayı 25 ms altında
     // tutabilir. İki tam ölçümde de sık bütçe aşımıyla birlikte takılma

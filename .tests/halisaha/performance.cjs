@@ -1451,3 +1451,50 @@ test("Hız farkı için iki ölçümde de kısa, uzun ve geç kare oranlarının
     }
   }
 });
+
+test("Ara boyutta kale önüne yayılan gecikmeler ilk tam ölçümde 608 piksele döndürür", () => {
+  const {q, width, feed, recover} = measuredPitch();
+  recover();
+  // Yağmurlu 5'e 5 maç. 68 aralıkta 8 bütçe aşımı var, hiçbiri 42 ms'yi geçmiyor.
+  const times = [
+    33.4,16.7,16.6,33.3,16.7,16.6,16.8,16.6,33.3,16.7,16.7,16.7,33.3,16.7,16.6,16.7,16.7,
+    33.3,16.6,33.4,16.6,33.3,16.7,16.6,33.4,33.3,16.7,16.6,33.4,33.4,16.6,16.7,16.7,33.2,
+    16.7,16.7,33.3,16.7,16.7,16.6,33.3,16.7,16.7,16.6,33.4,33.3,16.6,16.7,16.7,16.7,33.3,
+    16.7,33.3,16.7,33.3,16.7,16.7,16.6,33.4,16.6,33.3,16.7,33.4,16.6,16.7,16.6,16.7,16.7
+  ];
+  for (const ms of times) {
+    assert.equal(width(),675);
+    feed(1,ms);
+  }
+  assert.equal(q.frames,0);
+  assert.equal(width(),608);
+  assert.equal(q.waitForStable,true);
+  feed(168,18);
+  assert.equal(width(),608);
+  feed(84,18);
+  assert.equal(width(),760);
+});
+
+test("Sık gecikmeler üç yarım saniyeye dağılmalı ve hem kısa hem uzun kareler sık olmalı", () => {
+  for (const mode of ["yaygın","başta","ortada","sonda","sınır","az kısa","az uzun","ara"]) {
+    const {q,width,feed,recover} = measuredPitch();
+    recover();
+    const part = late => {
+      const near = mode==="az uzun" ? 6 : 8;
+      const short = mode==="az kısa" ? 5 : near===6 ? 18 : 12;
+      feed(late,33.4);
+      feed(near-late,33.3);
+      const rest = 500 - late*33.4 - (near-late)*33.3;
+      if (short===5) { feed(5,17); feed(7,(rest-85)/7); }
+      else feed(short,rest/short);
+    };
+    const cluster = ["başta","ortada","sonda"].indexOf(mode);
+    for (let i=0; i<3; i++) {
+      if (mode==="ara" && i===1) q.step(60,false,true);
+      part(cluster>=0 ? (cluster===i ? 8 : 0) : mode==="sınır" ? 2 : 3);
+    }
+    if (mode==="ara") part(0);
+    assert.equal(q.frames,0,mode);
+    assert.equal(width(),mode==="yaygın" ? 608 : 675,mode);
+  }
+});
