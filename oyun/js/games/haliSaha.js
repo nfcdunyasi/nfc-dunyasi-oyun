@@ -4205,6 +4205,7 @@ class PitchDensity {
     this.elapsed = this.frames = this.shortFrames = this.nearLimit = this.overBudget = this.drops = 0;
     this.firstMissEnd = 0;
     this.missPeriods = 0;
+    this.sliceBalance = this.busySlices = 0;
   }
   // Küçük sahada 6 → 5 geçişinde önce çözünürlük artsın. Üç yarım
   // saniye boyunca uzak ayrıntıları sabit tutarken yeni yükü ölç.
@@ -4271,6 +4272,15 @@ class PitchDensity {
     this.frames++;
     if (ms <= 20) this.shortFrames++;
     else if (ms > 25) this.nearLimit++;
+    // Hafif süzmede her yarım saniyeyi ayrı değerlendir. Tek takılma
+    // çoğunluğu değiştirmesin, yalnız 25–42 ms aralıklarını say.
+    if (this.holdDetail && !this.riseChecks) {
+      this.sliceBalance += ms > 25 && ms <= 42 ? 1 : -1;
+      if (Math.floor((this.elapsed - ms + 1e-6) / 500) < Math.floor((this.elapsed + 1e-6) / 500)) {
+        if (this.sliceBalance > 0) this.busySlices++;
+        this.sliceBalance = 0;
+      }
+    }
     if (ms > 33.3 + 1e-6) {
       if (!this.overBudget) this.firstMissEnd = this.elapsed;
       this.overBudget++;
@@ -4368,7 +4378,10 @@ class PitchDensity {
     // üç dilime yayılan sık gecikmeler ve yoğun takılma birlikteyse bir
     // kademe in. Tek bir gecikme kümesi için ikinci ölçümü bekle.
     const sustained = !this.riseChecks && saturated && uneven && frequentMiss && spread;
-    const returnToMid = (this.fieldStall || (this.holdDetail && sustained)) && fieldStall && this.slow < 2 && mean <= 37.5;
+    // Tekrar sonrasında üç dilimde de iki yenileme süren kareler baskınsa
+    // ve gerçek bir takılma da varsa kale önünde bir ölçüm daha bekleme.
+    const persistentLoad = this.holdDetail && (sustained || (this.busySlices === 3 && this.drops > 0 && spread));
+    const returnToMid = (this.fieldStall || persistentLoad) && fieldStall && this.slow < 2 && mean <= 37.5;
     const leaveMid = this.midStep && sustained;
     // 0,72'de ağır yük ölçümün tamamına yayılıyorsa 1,5 sn daha bekleme.
     // İlk ve son takılmanın kendi sürelerini aralığa katma. Sabit düşük
@@ -6180,12 +6193,37 @@ class Game {
     clearTimeout(this.tkT);
     this.tkT = setTimeout(() => el.classList.remove('on'), ms);
   }
-  tip(text, ms = 2200) {
+  tip(text, ms = 2200, needsBall = false) {
     const el = this.el.tip;
     el.textContent = text;
     el.classList.add('on');
     clearTimeout(this.tipT);
-    this.tipT = setTimeout(() => el.classList.remove('on'), ms);
+    this.tipNeedsBall = needsBall;
+    this.tipT = setTimeout(() => {
+      this.tipNeedsBall = false;
+      el.classList.remove('on');
+    }, ms);
+  }
+  updateChipTip(own) {
+    // Düğmelerle aynı sahiplik tahminini kullan. Sonradan gelen başka
+    // bir ipucunun süresine dokunma.
+    if (!own || this.view.sub !== 'live' || this.view.drill || this.rpOn) {
+      if (this.tipNeedsBall) {
+        clearTimeout(this.tipT);
+        this.tipNeedsBall = false;
+        this.el.tip.classList.remove('on');
+        this.el.tip.textContent = '';
+      }
+      return;
+    }
+    if (this.chipTip) return;
+    const gx = HS.dirOf(this.myTeam) * HX, m = this.me;
+    if (Math.abs(gx - m.x) >= 17) return;
+    const kp = this.ents.find(e => e.kp && e.team !== this.myTeam && e.rx !== undefined);
+    if (kp && Math.abs(gx - kp.rx) > 2.2 && Math.hypot(kp.rx - m.x, kp.rz - m.z) > 3) {
+      this.chipTip = true;
+      this.tip('🎈 Kaleci önde: ŞUT’a bas, parmağını yukarı kaydır → aşırtma', 2600, true);
+    }
   }
 
   /* ---------- kendi futbolcun ---------- */
@@ -9052,11 +9090,7 @@ Object.assign(Game.prototype, {
       this.tipShown = true; this.chipTip = false;
       this.tip('Depar için tam sürükle · Şutu yeşilde bırak', 3200);
     }
-    // maçta bir kez: topla kaleye yaklaşırken rakip kaleci çizgiden çıkmışsa aşırtmayı hatırlat
-    if (play && !v.drill && !this.chipTip && v.sub === 'live' && this.iOwn()) {
-      const dir = HS.dirOf(this.myTeam), gx = dir * HX, m = this.me, kp = this.ents.find((e) => e.kp && e.team !== this.myTeam && e.rx !== undefined);
-      if (kp && Math.abs(gx - m.x) < 17 && Math.abs(gx - kp.rx) > 2.2 && Math.hypot(kp.rx - m.x, kp.rz - m.z) > 3) { this.chipTip = true; this.tip('🎈 Kaleci önde: ŞUT’a bas, parmağını yukarı kaydır → aşırtma', 2600); }
-    }
+    this.updateChipTip(own && !takeover);
     if (play && v.sub === 'ko' && own && this.koTip !== v.rs) { this.koTip = v.rs; this.tip('Başlama vuruşu sende · Pas ver veya şut çek', 3000); }
     // radar
     const radarOn = play && this.X && this.vw > this.vh && !v.drill && !el.wrap.classList.contains('playbreak');

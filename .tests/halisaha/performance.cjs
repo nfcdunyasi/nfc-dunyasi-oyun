@@ -2117,3 +2117,46 @@ test("Sık gecikmeler üç yarım saniyeye dağılmalı ve hem kısa hem uzun ka
     assert.equal(width(),mode==="yaygın" ? 608 : 675,mode);
   }
 });
+
+// Gol tekrarından sonra 5'e 5 maçın 641–694. aralıkları. Üç yarım
+// saniyede de çoğunluk iki yenileme, yalnız bir aralık 42 ms üstünde.
+const lightFieldReplay = [
+  16.7,33.3,33.4,33.3,33.4,33.3,16.6,33.3,16.7,33.3,33.4,33.4,33.3,16.6,33.3,16.7,33.4,33.3,
+  16.6,33.4,33.3,16.7,33.3,16.7,33.3,33.3,16.7,33.3,16.7,33.4,33.3,33.3,16.6,33.4,33.3,16.7,
+  33.3,33.4,16.7,33.2,33.4,33.3,16.6,33.4,16.7,33.3,33.3,16.7,50,16.6,33.4,16.7,33.3,33.4
+];
+
+test("Tekrardan sonra her dilimde uzun kareler çoğunluktaysa ikinci ölçümü beklemez", () => {
+  const {q,width,feed} = steadyPitch();
+  q.step(17,false,true);
+  for (const ms of lightFieldReplay) {
+    assert.equal(width(),760);
+    feed(1,ms);
+  }
+  assert.equal(width(),675);
+  assert.equal(q.waitForStable,true);
+  assert.equal(q.fieldStall,false);
+  feed(168,18);
+  assert.equal(width(),675);
+  feed(84,18);
+  assert.equal(width(),760);
+});
+
+test("Tek takılma, kısa yığılma, mola, son dilimde düzelme ve sabit hız erken düşüş yapmaz", () => {
+  for (const mode of ["tek","küme","mola","düzeldi","sabit","yuvarlama","tam","ekran"]) {
+    const {q,width,feed} = mode==="tam" ? fullDetailPitch() : steadyPitch();
+    let times = lightFieldReplay.slice();
+    if (mode==="tek") times = [50,...Array(87).fill(16.7)];
+    if (mode==="küme") times.sort((a,b)=>b-a);
+    if (mode==="düzeldi") times = [50,...times.slice(0,35),...Array(30).fill(16.7)];
+    if (mode==="sabit") times = [50,...Array.from({length:44},(_,i)=>i%3 ? 33.3 : 33.4)];
+    if (mode==="yuvarlama") times[times.indexOf(50)]=33.4;
+    for (const [i,ms] of times.entries()) {
+      if (i===30 && mode==="mola") q.step(17,false,true);
+      if (i===30 && mode==="ekran") q.fit(1.1,640,280);
+      feed(1,ms);
+    }
+    assert.equal(width(),760,mode);
+    if (mode!=="mola") assert.ok(q.frames<5,mode);
+  }
+});

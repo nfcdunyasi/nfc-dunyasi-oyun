@@ -1821,3 +1821,56 @@ test("Sahaya kayan parmakta eski, geçersiz ve yabancı hareketler vuruş seçme
   send("wrap", "pointerup", 1170, 1170);
   assert.deepEqual(kicks, []);
 });
+
+function chipSituation(t) {
+  const g = field();
+  const shown = new Set();
+  g.me.x = 12;
+  Object.assign(g.ents[1], {kp:true, rx:16, rz:2});
+  g.el.tip = {classList:{add:k=>shown.add(k), remove:k=>shown.delete(k)}};
+  const timers = new Set();
+  t.mock.method(globalThis, "setTimeout", fn => { timers.add(fn); return fn; });
+  t.mock.method(globalThis, "clearTimeout", fn => timers.delete(fn));
+  const refresh = () => g.updateChipTip(g.canAct() && g.iOwn());
+  return {g,refresh,timers,visible:()=>shown.has("on")};
+}
+
+test("Aşırtma önerisi top kaybında, pas çıkışında ve oyun kesilince hemen kalkar", t => {
+  for (const change of [
+    g => { g.seg.own=1; }, g => { g.seg.own=2; }, g => { g.seg.own=-1; },
+    g => { g.pred={kind:"pass"}; }, g => { g.view.sub="goal"; },
+    g => { g.rpOn=true; }, g => { g.stalled=true; }, g => { g.me.slide=true; }
+  ]) {
+    const {g,refresh,timers,visible} = chipSituation(t);
+    refresh();
+    assert.equal(visible(), true);
+    assert.match(g.el.tip.textContent, /aşırtma/);
+    assert.equal(timers.size,1);
+    change(g);
+    refresh();
+    assert.equal(visible(),false);
+    assert.equal(timers.size,0);
+    assert.equal(g.chipTip,true);
+    t.mock.restoreAll();
+  }
+});
+
+test("Aşırtma önerisi maçta bir kez çıkar ve yerine gelen ipucunu kapatmaz", t => {
+  const {g,refresh,timers,visible} = chipSituation(t);
+  g.stalled=true;
+  refresh();
+  assert.equal(visible(),false);
+  g.stalled=false;
+  refresh();
+  assert.equal(visible(),true);
+  g.tip("Kontrol sende",1300);
+  g.seg.own=1;
+  refresh();
+  assert.equal(visible(),true);
+  assert.equal(g.el.tip.textContent,"Kontrol sende");
+  assert.equal(timers.size,1);
+  [...timers][0]();
+  g.seg.own=0;
+  refresh();
+  assert.equal(visible(),false);
+});
