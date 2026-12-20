@@ -13,7 +13,7 @@ function part(a, b, text = src) {
 }
 
 // Gerçek tribün ve çit modellerini üret. Yalnız WebGL yükleme ve çizim çağrılarını taklit et.
-const { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, envModel, environmentMesh, standModel, fenceModel, goalFrameModel, lightMastModel, staticMesh, surfaceDrawExtension, drawStatic, drawEnvironment, groundFillsView, crowdVerts, crowdMesh, crowdVisible, bindCrowd, quadBlocks, quadMesh, visibleQuads, buildNet, drawNet, visibleGoalNet, FENCE_TINT, ContactShadows, goalNetModel, GOAL_NET_BOUNDS } =
+const { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, envModel, environmentMesh, standMeshes, standModel, fenceModel, goalFrameModel, lightMastModel, staticMesh, surfaceDrawExtension, drawStatic, drawEnvironment, groundFillsView, crowdVerts, crowdMesh, crowdVisible, bindCrowd, quadBlocks, quadMesh, visibleQuads, buildNet, drawNet, visibleGoalNet, FENCE_TINT, ContactShadows, goalNetModel, GOAL_NET_BOUNDS } =
   Function("clamp", "upload", "drawMesh", "detailOn", [
     part("const M = {", "/* ============================ WebGL", engine),
     part("const hexRGB =", "\n", engine), part("const C = (h,", "\n", engine),
@@ -23,7 +23,7 @@ const { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, en
     part("function crowdVerts(", "// sabit tohumlu rastgele"), part("const KY_R =", "\n"),
     part("const { HX, HZ, GW, GH, GD,", "// tribün seyircileri:"),
     "const ONE = [], ONE_M = [];",
-    "return { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, envModel, environmentMesh, standModel, fenceModel, goalFrameModel, lightMastModel, staticMesh, surfaceDrawExtension, drawStatic, drawEnvironment, groundFillsView, crowdVerts, crowdMesh, crowdVisible, bindCrowd, quadBlocks, quadMesh, visibleQuads, buildNet, drawNet, visibleGoalNet, FENCE_TINT, ContactShadows, goalNetModel, GOAL_NET_BOUNDS };"
+    "return { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, envModel, environmentMesh, standMeshes, standModel, fenceModel, goalFrameModel, lightMastModel, staticMesh, surfaceDrawExtension, drawStatic, drawEnvironment, groundFillsView, crowdVerts, crowdMesh, crowdVisible, bindCrowd, quadBlocks, quadMesh, visibleQuads, buildNet, drawNet, visibleGoalNet, FENCE_TINT, ContactShadows, goalNetModel, GOAL_NET_BOUNDS };"
   ].join("\n"))((v, a, b) => Math.min(b, Math.max(a, v)),
     (_, d, kind) => ({ b: d, n: d.length / ({lit: 10, tex: 8, un: 7})[kind], kind }),
     (calls, r) => calls.push([r.o, r.n]),
@@ -140,6 +140,41 @@ test("16 bit sınırını aşan sabit model indeks taşması olmadan çizilir", 
   assert.equal(mesh.parts[0].end,mesh.n);
 });
 
+test("İki tribün aynı köşe tamponunu kullanır ve her yüzün konum, ışık ve rengini korur", () => {
+  for (const multi of [true, false]) for (const seed of [7, 41, 92]) {
+    const X = stadiumContext(multi);
+    const stands = standMeshes(X, seed);
+    assert.deepEqual(stands.map(st => st.sd), [-1, 1]);
+    assert.equal(stands[0].m.b, stands[1].m.b);
+    assert.notEqual(stands[0].m.ib, stands[1].m.ib);
+    const [a,b] = stands.map(st => st.m);
+    const bytes = a.b.byteLength + a.ib.data.byteLength + b.ib.data.byteLength;
+    let baseline = 0;
+    for (const {sd,m} of stands) {
+      const raw = staticMesh(null, (mb,split) => standModel(mb,sd,seed,split), false,48,16);
+      const old = staticMesh(X, (mb,split) => standModel(mb,sd,seed,split), true,48,16);
+      baseline += old.b.byteLength + old.ib.data.byteLength;
+      assert.deepEqual(m.parts, raw.parts);
+      assert.equal(m.count, raw.n);
+      let model;
+      X.cur = {u:{}};
+      X.gl.uniformMatrix4fv = (_, transpose, v) => { model = v; };
+      drawStatic(X,m,M.make(),1.4);
+      assert.equal(X.gl.ib, null);
+      const z = sd === 1 ? -1 : 1;
+      if (sd === 1) assert.deepEqual(Array.from(model), [1,0,0,0,0,1,0,0,0,0,-1,0,0,0,0,1]);
+      for (let i=0; i<m.count; i++) {
+        const o = m.ib.data[i] * 10;
+        for (let k=0;k<10;k++) {
+          const value = m.b[o+k] * (k===2 || k===5 ? z : 1);
+          assert.ok(value === Math.fround(raw.b[i*10+k]));
+        }
+      }
+    }
+    assert.ok(bytes < baseline * 0.65);
+  }
+});
+
 test("Saha kapanınca tüm köşe ve indeks tamponları yalnız bir kez silinir", () => {
   const free=Function("freeMesh","return ({"+part("  freeWorld() {","  // hakem: siyah forma")+"}).freeWorld;")((X,m)=>{ if (m?.b) X.gl.deleteBuffer(m.b); });
   const world=()=>({
@@ -148,6 +183,12 @@ test("Saha kapanınca tüm köşe ve indeks tamponları yalnız bir kez silinir"
     stand:[{m:{ib:"sol"}},{m:{ib:"sağ"}}],
     fence:[{L:{ib:"uç"}},{L:{ib:"ön"}},{L:{ib:"arka"}}]
   });
+  const shared = world();
+  shared.stand = standMeshes(stadiumContext(true),41);
+  const [left,right] = shared.stand.map(st => st.m);
+  const released = [];
+  free.call({ W:shared, X:{gl:{isContextLost:()=>false, deleteBuffer:b=>released.push(b)}} });
+  for (const buffer of [left.b, left.ib,right.ib]) assert.equal(released.filter(b=>b===buffer).length,1);
   const removed=[];
   const game={W:world(),X:{gl:{isContextLost:()=>false,deleteBuffer:b=>removed.push(b)}}};
   free.call(game);

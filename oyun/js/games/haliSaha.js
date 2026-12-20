@@ -949,6 +949,13 @@ function indexStatic(mb, reuse = 12) {
 // Sabit, aydınlatılan nesneler aynı WebGL tamponunda kalır. Dünya konumundaki
 // köşelerden her grubun sınırlarını sadece saha oluşturulurken hesapla.
 function staticMesh(X, fill, indexed = false, gapTriangles = 0, blockSize = 0, reuse = 12) {
+  const { mb, parts } = staticGeometry(fill, blockSize);
+  const packed = indexed && indexStatic(mb, reuse);
+  const mesh = packed ? buildIndexed(X, packed) : mb.build(X);
+  return staticRanges(X, mesh, parts, gapTriangles);
+}
+
+function staticGeometry(fill, blockSize) {
   const mb = new MB(), parts = [];
   let start = 0;
   function bounds(first, end) {
@@ -981,9 +988,7 @@ function staticMesh(X, fill, indexed = false, gapTriangles = 0, blockSize = 0, r
       parts[i].block = blockBounds(parts, i, Math.min(i + blockSize, parts.length));
     }
   }
-  const packed = indexed && indexStatic(mb, reuse);
-  const mesh = packed ? buildIndexed(X, packed) : mb.build(X);
-  return staticRanges(X, mesh, parts, gapTriangles);
+  return { mb, parts };
 }
 
 function staticRanges(X, mesh, parts, gapTriangles) {
@@ -1266,7 +1271,7 @@ function drawStatic(X, mesh, vp, glow = 1, bind) {
     if (part && !boxInFrame(part, vp)) continue;
     if (range.n && (!part || part.first > range.o + range.n + maxGap)) {
       if (mesh.ib || ext) {
-        if (!gl) { (bind || bindSurface)(X, mesh, ONE_M, glow); gl = X.gl; }
+        if (!gl) { (bind || bindSurface)(X, mesh, mesh.model || ONE_M, glow); gl = X.gl; }
         // İndeksli başlangıç bayt, düz başlangıç köşe cinsindendir.
         const offset = mesh.ib ? range.o * Uint16Array.BYTES_PER_ELEMENT : range.o;
         if (ext) {
@@ -1486,6 +1491,54 @@ const ST_AISLE = [-11.6, 0, 11.6];
 // Direk ve kumaş aynı sıra ve ankrajı paylaşır.
 const ST_FLAGS = [[-15.8, 3], [-9.6, 5], [-5.4, 1], [3.2, 1], [7.6, 5], [13.8, 3]];
 const flagBase = (x, r, s) => [x, stRow(r).y + 2.05, s * stRow(r).z0];
+// İki tribünün basamakları ve koltukları simetrik. İkinci tarafı z
+// ekseninde yansıt, farklı bayrak ve direk köşelerini tamponun sonuna ekle.
+// Görüş sınırları ve indeks dizileri iki taraf için ayrı kalır.
+function standMeshes(X, seed) {
+  const stands = [-1, 1].map(sd => {
+    const { mb, parts } = staticGeometry((buf, split) => standModel(buf, sd, seed, split), 16);
+    return { sd, mb, parts, packed: indexStatic(mb) };
+  });
+  const [a, b] = stands;
+  const left = a.mb.d, right = b.mb.d;
+  // Model ileride 16 bit sınırını aşarsa ayrı tamponlarla çiz.
+  if (!a.packed || !b.packed || left.length + right.length > 65535 * 10) {
+    return stands.map(({sd, mb, parts, packed}) => ({
+      sd, m: staticRanges(X, packed ? buildIndexed(X, packed) : mb.build(X), parts, 48)
+    }));
+  }
+  // indexStatic sıkıştırmayı yerinde yapar. Boşalan alan ikinci
+  // tribünün benzersiz köşelerine yettiği sürece yeniden ayırma.
+  let data = new Float32Array(left.buffer);
+  let end = left.length;
+  const remap = new Uint16Array(right.length / 10);
+  for (let i = 0; i < right.length; i += 10) {
+    right[i + 2] *= -1;
+    right[i + 5] *= -1;
+    let k = 0;
+    while (k < 10 && left[i + k] === right[i + k]) k++;
+    if (k === 10) remap[i / 10] = i / 10;
+    else {
+      if (end === data.length) {
+        data = new Float32Array(left.length + right.length);
+        data.set(new Float32Array(left.buffer));
+      }
+      remap[i / 10] = end / 10;
+      for (let j = 0; j < 10; j++) data[end++] = right[i + j];
+    }
+  }
+  const indices = b.packed.ix;
+  for (let i = 0; i < indices.length; i++) indices[i] = remap[indices[i]];
+  a.mb.d = data.subarray(0, end);
+  const shared = a.mb.build(X);
+  const model = new Float32Array([1,0,0,0, 0,1,0,0, 0,0,-1,0, 0,0,0,1]);
+  const mirror = { ...shared, model, sharedVertices: true };
+  return [
+    { sd: -1, m: staticRanges(X, addIndices(X, shared, a.packed.ix), a.parts, 48) },
+    { sd: 1, m: staticRanges(X, addIndices(X, mirror, indices), b.parts, 48) }
+  ];
+}
+
 function standModel(mb, s, seed, split) {
   const R = KY_R(seed * 7 + (s > 0 ? 3 : 9));
   const con = C('#8d939c', 0), conD = C('#6e747d', 0), wall = C('#202d45'), roofC = C('#324566', -0.2), trim = C('#ffcf56', 1);
@@ -1581,7 +1634,10 @@ function standModel(mb, s, seed, split) {
   }
   split();
   // çatı taşıyıcıları (arka duvarda, ince)
-  for (let x = -ST_X; x <= ST_X + 0.01; x += ST_X / 2) mb.box(x - 0.12, 0, zf(zB) - 0.12, x + 0.12, yR, zf(zB) + 0.12, C('#2c323b', -0.2));
+  for (let x = -ST_X; x <= ST_X + 0.01; x += ST_X / 2) {
+    mb.box(x - 0.12, 0, zf(zB) - 0.12, x + 0.12, yR, zf(zB) + 0.12, C('#2c323b', -0.2));
+    split();
+  }
   void cenB;
 }
 // tribün seyircileri: 64×128 hücrelik doku atlası (16 tip × 2 duruş: kollar aşağı / kollar havada, atkı)
@@ -6845,7 +6901,7 @@ void main(){
   vec4 w=uM*vec4(aP,1.0);
   gl_Position=uVP*w;
   vR=w.xyz-uCam;
-  vec3 n=normalize(aN);
+  vec3 n=normalize(mat3(uM)*aN);
   vUV=vec4(0.0);
   if(uDetK.w>0.5){
     vec3 a=abs(n);
@@ -7375,7 +7431,7 @@ Object.assign(Game.prototype, {
     W.env = environmentMesh(X, sign, seed);
     W.sign = quadMesh(X, sign, 8, 1);
     // tribünler (iki uzun kenar; yalnız kameranın karşısındaki çizilir) + seyirciler
-    W.stand = [-1, 1].map((sd) => ({ sd, m: staticMesh(X, (mb, split) => standModel(mb, sd, seed, split), true, 48, 16) }));
+    W.stand = standMeshes(X, seed);
     {
       const gl = X.gl;
       W.crowd = [-1, 1].map(sd => crowdMesh(X, sd, seed));
@@ -7474,7 +7530,7 @@ Object.assign(Game.prototype, {
     ];
     for (const mesh of meshes) {
       if (mesh?.ib) X.gl.deleteBuffer(mesh.ib);
-      freeMesh(X, mesh);
+      if (!mesh?.sharedVertices) freeMesh(X, mesh);
     }
     this.W = null;
   },
