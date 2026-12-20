@@ -500,21 +500,39 @@ function matchSeconds(v, now) {
 }
 const matchTime = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
-function paintScore(cv, a, b, time, golden) {
+// Saat şeridi ortalanır. Aynı üst ve alt boşluk WebGL'deki Y dönüşünü de karşılar.
+function paintScore(cv, a, b, time, golden, full) {
   const g = cv.getContext('2d');
-  g.fillStyle = '#071326'; g.fillRect(0, 0, 512, 128);
+  g.fillStyle = '#071326'; g.fillRect(0, 0, cv.width, cv.height);
   g.textAlign = 'center'; g.textBaseline = 'middle';
-  for (let i = 0; i < 2; i++) {
-    const x = i ? 422 : 0;
-    g.fillStyle = TEAM[i].hex; g.fillRect(x, 0, 90, 128);
-    g.fillStyle = TEAM[i].css; g.fillRect(i ? 506 : 0, 0, 6, 128);
-    g.fillStyle = '#ffffff'; g.font = `900 36px ${FONT}`;
-    g.fillText(i ? 'MAV' : 'KIR', x + 45, 66, 80);
-    g.font = `900 96px ${FONT}`; g.fillText(i ? b : a, i ? 372 : 140, 67, 86);
+  if (full) {
+    for (let i = 0; i < 2; i++) {
+      const x = i ? 422 : 0;
+      g.fillStyle = TEAM[i].hex; g.fillRect(x, 0, 90, 128);
+      g.fillStyle = TEAM[i].css; g.fillRect(i ? 506 : 0, 0, 6, 128);
+      g.fillStyle = '#ffffff'; g.font = `900 36px ${FONT}`;
+      g.fillText(i ? 'MAV' : 'KIR', x + 45, 66, 80);
+      g.font = `900 96px ${FONT}`; g.fillText(i ? b : a, i ? 372 : 140, 67, 86);
+    }
   }
   g.fillStyle = golden ? '#ffc537' : '#77f4d2';
-  g.font = `800 50px ${FONT}`; g.fillText(time, 256, 66, 135);
-  g.fillRect(202, 12, 108, 4); g.fillRect(202, 112, 108, 4);
+  g.font = `800 50px ${FONT}`; g.fillText(time, cv.width / 2, cv.height / 2 + 2, 135);
+  if (full) {
+    g.fillRect(202, 12, 108, 4); g.fillRect(202, 112, 108, 4);
+  }
+}
+
+function updateScore(gl, board, v, sec) {
+  const a = v.sc?.[0] ?? 0, b = v.sc?.[1] ?? 0, golden = !!v.gg;
+  const prev = board.scoreState;
+  const full = !prev || prev.a !== a || prev.b !== b || prev.golden !== golden;
+  if (!full && prev.sec === sec) return;
+  const cv = full ? board.scoreCv : board.clockCv;
+  const x = (board.scoreCv.width - cv.width) / 2, y = (board.scoreCv.height - cv.height) / 2;
+  paintScore(cv, a, b, matchTime(sec), golden, full);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, gl.RGBA, gl.UNSIGNED_BYTE, cv);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  board.scoreState = { a, b, golden, sec };
 }
 
 /* ============================ saha modelleri ============================ */
@@ -7127,7 +7145,9 @@ Object.assign(Game.prototype, {
     this.crowdJ = new Float32Array(3); this.crowdA = new Float32Array(3);
     this.scoreCv = document.createElement('canvas');
     this.scoreCv.width = 512; this.scoreCv.height = 128;
-    this.scoreKey = '';
+    this.clockCv = document.createElement('canvas');
+    this.clockCv.width = 144; this.clockCv.height = 80;
+    this.scoreState = null;
     this.tex = {
       fence: repTex(X, netCanvas('#0c1f15', 0.9, 128, 6, 2.4)),
       gnet: repTex(X, netCanvas('#ffffff', 0.95, 128, 4, 3.2)),
@@ -8307,18 +8327,12 @@ Object.assign(Game.prototype, {
         gl.bindTexture(gl.TEXTURE_2D, this.tex.ads);
         drawStatic(X, W.boardsT, mt.VP);
       }
-      // scoreKey yüklenen son dokuyu tutar. Pano geri döndüğü ilk karede saati yakalar.
+      // Pano kadraja döndüğü ilk karede saati yakalar.
       if (signVisible) {
         gl.uniform1f(X.tex.u.uSelf, 0.85);
         gl.bindTexture(gl.TEXTURE_2D, this.tex.sign);
-        const sc = v.sc || [0, 0], sec = matchSeconds(v, this.srvNow());
-        const key = `${sc[0]}/${sc[1]}/${sec}/${!!v.gg}`;
-        if (this.scoreKey !== key) {
-          paintScore(this.scoreCv, sc[0], sc[1], matchTime(sec), v.gg);
-          gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, this.scoreCv);
-          gl.generateMipmap(gl.TEXTURE_2D);
-          this.scoreKey = key;
-        }
+        this.boardSeconds = matchSeconds(v, this.srvNow());
+        updateScore(gl, this, v, this.boardSeconds);
         drawMesh(X, W.sign.range, ONE_M);
       }
     }
@@ -8652,7 +8666,7 @@ Object.assign(Game.prototype, {
     el.t1.classList.toggle('me', this.myTeam === 1 && this.meI >= 0);
     if (play) {
       const run = v.sub === 'live' || v.sub === 'ko' || v.sub === 'fk';
-      const s = matchSeconds(v, this.srvNow()), txt = (v.gg ? '⚡ ' : '') + matchTime(s);
+      const s = this.boardSeconds ?? matchSeconds(v, this.srvNow()), txt = (v.gg ? '⚡ ' : '') + matchTime(s);
       if (el.clk.textContent !== txt) el.clk.textContent = txt;
       const mode = !v.gg && v.opt.target ? modeName(v.opt.target) : '';
       if (mode && el.clk.dataset.mode !== mode) el.clk.dataset.mode = mode;
@@ -9042,6 +9056,8 @@ Object.assign(Game.prototype, {
       if (rpOn !== this.rpOn) { this.rpOn = rpOn; this.el.wrap.classList.toggle('rpl', rpOn); }
       // Lobi ve sonuç panelinin ardındaki sahne için tam maç hızında çizim gerekmez.
       const automatic = this.X && !this.lost && window.__qKilit == null && !document.hidden && !this.el.settings.open;
+      // Görünür pano, üst saat ve son beş saniye sesi aynı zaman örneğini kullanır.
+      this.boardSeconds = null;
       let pauseRecovery = false;
       if (automatic && this.view?.phase === 'ready' && this.q?.lv < 6) {
         this.pitchDensity.countdown(this.view.startAt, this.srvNow());

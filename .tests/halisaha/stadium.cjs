@@ -1289,3 +1289,36 @@ test("Tribün dışarıdaysa seyirci programı atlanır, tek görünür bayrak b
   }
   assert.ok(hidden>0 && visible>0);
 });
+
+test("Pano yalnız saat değişince orta bölgeyi yeniler, skor ve altın gol tam çizilir", () => {
+  const update = Function("TEAM", "FONT", part("const matchTime =", "/* ============================ saha modelleri") +
+    "return updateScore;")([{}, {}], "sans-serif");
+  const writes = [], text = [];
+  const cv = (width, height) => ({ width, height, getContext: () => ({
+    fillRect() {}, fillText(...args) { text.push(args); }
+  }) });
+  const board = { scoreCv: cv(512, 128), clockCv: cv(144, 80) };
+  let mipmaps = 0;
+  const gl = {
+    texSubImage2D(_, level, x, y, format, type, img) { writes.push([x, y, img.width, img.height]); },
+    generateMipmap() { mipmaps++; }
+  };
+  const v = { sc: [1, 2] };
+  update(gl, board, v, 60);
+  assert.equal(text.length, 5);
+  text.length = 0;
+  update(gl, board, v, 60);
+  update(gl, board, v, 59);
+  assert.deepEqual(text, [["0:59", 72, 42, 135]]);
+  v.sc[1]++;
+  update(gl, board, v, 59);
+  v.gg = true;
+  update(gl, board, v, 59);
+  update(gl, board, v, 0);
+  update(gl, board, v, 0);
+  board.scoreState = null; // WebGL bağlamı yeniden kuruldu.
+  update(gl, board, v, 0);
+  const full = [0, 0, 512, 128], clock = [184, 24, 144, 80];
+  assert.deepEqual(writes, [full, clock, full, full, clock, full]);
+  assert.equal(mipmaps, writes.length);
+});
