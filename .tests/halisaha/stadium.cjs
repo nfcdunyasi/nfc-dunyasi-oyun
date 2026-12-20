@@ -1494,3 +1494,46 @@ test("Gövde ve yapraklar kadraj kenarında bağımsız elenir, görünen üçge
     assert.ok(partial > 0);
   }
 });
+
+test("Çevre programı her WebGL bağlamında bir kez kurulur", () => {
+  const init = Function("X", "ARENA_VS", "ARENA_FS", part("    this.envProg = null;", "    this.arenaProg = null;"));
+  const game = {}, programs = [];
+  const X = { mkProg(vs, fs) {
+    const program = { vs, fs };
+    programs.push(program);
+    return program;
+  } };
+  for (let i = 0; i < 2; i++) {
+    init.call(game, X, "vertex", "fragment");
+    assert.equal(programs.length, i + 1);
+    assert.equal(game.envProg, programs[i]);
+    assert.match(game.envProg.fs, /#define ENV_PER_PIXEL/);
+  }
+});
+
+test("Santradan oyuna geçerken aynı çevre programı çizgileri ve asfaltı çizer", () => {
+  const calls = [], env = { u: { uFogR: "fog" } };
+  const gl = { uniform2f(u, a, b) { calls.push([u, a, b]); } };
+  const X = { gl }, W = { lines: {}, env: {} }, mt = { VP: {} };
+  const render = Function("useProg", "drawPitchLines", "drawEnvironment", "plainEnvironment",
+    "return function(X, W, mt, env, v, Wp) {" +
+    "const lateGrass=true, replay=false, both=false, compactSurface=true, F={cy:12}, " +
+    "tod={}, gl=X.gl, fogA=48, fogB=160;" +
+    part("      const wideLive = lateGrass", "\n    }\n    gl.depthMask(false);") +
+    "}"
+  )((x, program) => { x.cur = program; },
+    (x, lines) => { assert.equal(lines, W.lines); calls.push(x.cur); },
+    (x, mesh, vp, compact, camera, live) => {
+      assert.equal(mesh, W.env); assert.equal(vp, mt.VP);
+      calls.push(x.cur, compact && live);
+    },
+    (compact, camera, live) => compact && live && camera.cy > 7);
+  const game = { compactField: () => true, plainEnv: {u:{}} };
+  for (const width of [464, 608, 675, 760]) {
+    for (const sub of ["ko", "live", "ko"]) {
+      calls.length = 0;
+      render.call(game, X, W, mt, env, { sub }, width);
+      assert.deepEqual(calls, [["fog", 48, 160], env, env, sub === "live"]);
+    }
+  }
+});

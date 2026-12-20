@@ -6785,9 +6785,7 @@ varying vec3 vR,diffuse;
 #ifndef ENV_PER_PIXEL
 varying vec3 spec;
 #endif
-#ifndef ENV_PLAIN
 varying vec4 vUV;
-#endif
 #ifdef ENV_PER_PIXEL
 varying vec4 vGloss;
 #endif
@@ -6796,11 +6794,13 @@ void main(){
   vec4 w=uM*vec4(aP,1.0);
   gl_Position=uVP*w;
   vR=w.xyz-uCam;
-  vec3 n=normalize(aN),a=abs(n);
-#ifndef ENV_PLAIN
-  vUV.xy=(a.y>max(a.x,a.z)?w.xz:(a.x>a.z?w.zy:w.xy))*uDetK.yz;
-  vUV.zw=vUV.xy*0.21+0.37;
-#endif
+  vec3 n=normalize(aN);
+  vUV=vec4(0.0);
+  if(uDetK.w>0.5){
+    vec3 a=abs(n);
+    vUV.xy=(a.y>max(a.x,a.z)?w.xz:(a.x>a.z?w.zy:w.xy))*uDetK.yz;
+    vUV.zw=vUV.xy*0.21+0.37;
+  }
   float wet=uWet*smoothstep(0.82,0.97,n.y)*step(aC.a,0.25)*(1.0-smoothstep(0.35,1.2,w.y));
   vec3 base=aC.rgb*(1.0-0.42*wet);
   diffuse=base*(mix(uGnd,uSky,n.y*0.5+0.5)+uSunC*max(dot(n,uSun),0.0));
@@ -6830,9 +6830,7 @@ varying vec3 vR,diffuse;
 #ifndef ENV_PER_PIXEL
 varying vec3 spec;
 #endif
-#ifndef ENV_PLAIN
 varying vec4 vUV;
-#endif
 #ifdef ENV_PER_PIXEL
 varying vec4 vGloss;
 ${ARENA_REFLECTION}
@@ -6845,13 +6843,11 @@ void main(){
   vec3 shine=spec;
 #endif
   float detail=1.0;
-#ifndef ENV_PLAIN
   if(uDetK.w>0.5){
     vec2 q=texture2D(uDet,vUV.xy).rg;
     float q2=texture2D(uDet,vUV.zw).g;
     detail+=dot(vec3(q,q2)-0.5,vec3(0.75,0.25,0.55))*uDetK.x;
   }
-#endif
   float f=smoothstep(uFogR.x,uFogR.y,length(vR));
   gl_FragColor=vec4(mix(diffuse*detail+shine,uFog,f),1.0);
 }`;
@@ -7247,14 +7243,6 @@ Object.assign(Game.prototype, {
       this.envProg = X.mkProg(env + ARENA_VS, env + ARENA_FS, ['aP', 'aN', 'aC']);
     }
     catch (err) { console.warn('[hs] standart çevre ışığına dönüldü', err && err.message); }
-    // Küçük maç tamponunda uzak çevre için doku koordinatı ve örnekleyici
-    // gerekmez. Program desteklenmezse aynı ışığı standart yoldan çiz.
-    this.plainEnv = null;
-    if (this.envProg) {
-      const plain = '#define ENV_PER_PIXEL\n#define ENV_PLAIN\n';
-      try { this.plainEnv = X.mkProg(plain + ARENA_VS, plain + ARENA_FS, ['aP', 'aN', 'aC']); }
-      catch (err) { console.warn('[hs] uzak çevrede standart çizim', err && err.message); }
-    }
     this.arenaProg = null;
     try { this.arenaProg = X.mkProg(ARENA_VS, ARENA_FS, ['aP', 'aN', 'aC']); }
     catch (err) { console.warn('[hs] standart tribün ışığına dönüldü', err && err.message); }
@@ -8468,12 +8456,10 @@ Object.assign(Game.prototype, {
       if (lateGrass) this.drawGrass(turf, F, tod, fogA, fogB, c.side, snow, distant, mid);
       const wideLive = lateGrass && !replay && v.sub === 'live' && !v.drill && !both;
       const compact = (replay || lateGrass) && this.compactField();
-      // 608 px'e kadar dokusuz çevreyi sade programla çiz. Oyuncu ağı
-      // eşiği ayrı kalsın, yakın çekimlerde doku ve ışık birlikte korunsun.
-      const plain = compactSurface && Wp <= 608 && plainEnvironment(compact, F, wideLive);
-      const program = plain && this.plainEnv ? this.plainEnv : env;
-      useProg(X, program, F, tod);
-      gl.uniform2f(program.u.uFogR, fogA, fogB);
+      // Santrada yeni bir programı ilk kez çalıştırma. Saha çizgileri ve
+      // çevre aynı programı kullanır. Doku hesabını uDetK.w açıp kapatır.
+      useProg(X, env, F, tod);
+      gl.uniform2f(env.u.uFogR, fogA, fogB);
       drawPitchLines(X, W.lines, mt.VP);
       drawEnvironment(X, W.env, mt.VP, compact, F, wideLive);
     }
