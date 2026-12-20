@@ -2238,3 +2238,51 @@ test("Sabit 30 Hz, yeni yükseltilen çözünürlüğü de geri almaz", () => {
   feed(84,18);
   assert.equal(width(),928);
 });
+
+// Her yarım saniyede kısa ve uzun kareler var. Bir gecikme kümesiyle
+// sürekli yükü ayırmak için dilimlerin toplam süresini sabit tut.
+function crowdedPitch(feed, drops, clearSlice = -1) {
+  for (let i = 0; i < 3; i++) {
+    feed(12,17); feed(1,18); feed(4,32);
+    if (i === clearSlice) feed(6,17);
+    else feed(3,34);
+    if (i < drops) feed(1,48);
+    else feed(3,16);
+  }
+}
+
+test("Düşük çözünürlükte üç saniye süren yaygın yükte saha bir kademe daha hafifler", () => {
+  const { q, width, feed } = measuredPitch();
+  assert.equal(width(),608);
+  crowdedPitch(feed,1);
+  assert.equal(width(),608);
+  crowdedPitch(feed,2);
+  assert.equal(width(),519);
+  assert.equal(q.frames,0);
+  feed(75,20);
+  assert.equal(width(),608);
+  crowdedPitch(feed,2);
+  assert.equal(width(),608);
+});
+
+test("Tek takılma, kesinti, temiz dilim ve sabit 30 Hz son kademeyi açmaz", () => {
+  for (const reason of ["tek","önce temiz","sonra temiz","kesinti","sabit","ayar"]) {
+    const { q, width, feed } = measuredPitch();
+    width();
+    crowdedPitch(feed,1,reason==="önce temiz"?2:-1);
+    if (reason==="kesinti") q.step(18,false,true);
+    if (reason==="sabit") feed(45,33.4);
+    if (reason==="ayar") { q.step(18,true,false); q.startLow(); }
+    crowdedPitch(feed,reason==="tek"?1:2,reason==="sonra temiz"?2:-1);
+    assert.equal(width(),608,reason);
+  }
+});
+
+test("Kısa kenarda 240 piksel sınırı aynı boyuta ikinci kez düşürmez", () => {
+  const { q, width, feed } = measuredPitch(568,320);
+  assert.equal(width(),426);
+  crowdedPitch(feed,1);
+  crowdedPitch(feed,2);
+  assert.equal(q.level,2);
+  assert.equal(width(),426);
+});

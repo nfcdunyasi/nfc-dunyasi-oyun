@@ -4195,6 +4195,7 @@ class PitchDensity {
     this.goalFrames = this.goalDrops = 0;
     this.goalSlow = false;
     this.fromMid = this.waitForStable = this.midStep = this.canStep = false;
+    this.canReduceLow = false;
     this.holdDetail = false;
     this.firstDropEnd = this.lastDropStart = 0;
     this.sampleField(0, false);
@@ -4285,6 +4286,7 @@ class PitchDensity {
   resetSamples() {
     this.riseChecks = this.riseNearLimit = 0;
     this.riseStall = this.fieldStall = this.midRecovery = this.wasBusy = this.detailTrial = false;
+    this.lowPressure = false;
     this.slow = this.fast = 0;
     this.resetWindow();
   }
@@ -4375,7 +4377,7 @@ class PitchDensity {
       this.overBudget++;
       // Her yarım saniye için bir bit. Aralığın başladığı dilimi say
       // ki tek gecikme iki dilime yazılmasın.
-      if (this.level === 1 || this.midStep) {
+      if (this.level === 1 || this.level === 2) {
         this.missPeriods |= 1 << Math.floor((this.elapsed - ms + 1e-6) / 500);
       }
     }
@@ -4485,6 +4487,13 @@ class PitchDensity {
       this.nearLimit * 2 > this.frames && this.nearLimit * 10 <= this.frames * 9 &&
       this.drops >= 5 && this.drops * 10 >= this.frames &&
       this.lastDropStart - this.firstDropEnd >= 750;
+    // Ağır takılma eşiğine ulaşmadan da kale önünde yük sürebilir.
+    // İki tam ölçümün altı diliminde de aşım ve her ölçümde gerçek
+    // takılma ara. İkinci ölçümde tek takılma çözünürlüğü düşürmesin.
+    const lowPressure = this.level === 2 && !this.midStep && this.waitForStable && this.canReduceLow &&
+      underLoad && frequentMiss && spread && this.drops > 0;
+    const repeatedLow = this.lowPressure && lowPressure && this.drops >= 2;
+    this.lowPressure = lowPressure;
     this.riseChecks = headroom ? 0 : Math.max(0, this.riseChecks - 1);
     // 760 pikselde yük bir ölçüm boyunca ağırsa 928 için ikinci
     // iyi ölçümü bekle. Tek hızlı aralık boyutun gidip gelmesine yetmesin.
@@ -4499,8 +4508,9 @@ class PitchDensity {
     // Son ölçüm temiz olsa da önceki iki ölçümde birden fazla uzun kare
     // varsa ara boyutu dene. Yeni seriye eski gecikmeleri taşıma.
     this.riseNearLimit = !this.midStep && this.fast > 1 ? this.riseNearLimit + this.nearLimit : this.nearLimit;
-    if (this.level < 3 && (returnToMid || leaveMid || rollback || sustainedDrops || mean > (this.level < 2 ? 42 : 50) || this.slow >= 2)) {
+    if (this.level < 3 && (returnToMid || leaveMid || rollback || sustainedDrops || repeatedLow || mean > (this.level < 2 ? 42 : 50) || this.slow >= 2)) {
       this.fieldStall = false;
+      this.lowPressure = false;
       this.waitForStable = returnToMid || rollback || this.midStep;
       this.holdDetail = false;
       if (!this.midStep) this.level++;
@@ -4550,6 +4560,7 @@ class PitchDensity {
   fit(dpr, w, h, goal = false) {
     const floor = 240 / Math.min(w, h);
     this.canStep = floor < 0.8 && dpr > 0.8;
+    this.canReduceLow = Math.max(floor, 0.61) < Math.min(dpr, 0.72);
     if (!this.canStep) this.midStep = this.midRecovery = this.holdDetail = this.detailTrial = this.fieldStall = false;
     if (!this.level) return dpr;
     // Gol kamerası ölçümü canlı oyundaki denemeden bağımsızdır.
