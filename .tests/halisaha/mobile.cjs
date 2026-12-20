@@ -1020,6 +1020,39 @@ test("Ortak şut kılavuzu yön değişiminde kıvrımı yeniler ve tekrara kar�
   assert.equal(g.shotGuide(),null);
 });
 
+test("Düşük kademede kadrolar ağır saha çiziminden bir kare önce sunulur", () => {
+  try {
+    for (const mode of ["normal", "dönüş", "eski", "yüksek", "santra", "katılma"]) {
+      viewport.__hsNoDraw = true;
+      const g = runPitch(60);
+      const draws = [], samples = [], noop = () => {};
+      Object.assign(g, {
+        view: {phase: mode === "katılma" ? "play" : "ready"},
+        X: {}, q: {lv: mode === "yüksek" ? 5 : 6},
+        lastDraw: mode === "eski" ? 1400 : 1950, drawWidth: 844, drawHeight: 390,
+        pitchDensity: {checkIntro:noop, introSlow:noop, step:noop, sampleField:noop, goalSample:noop},
+        perf: {sample: (_, active) => samples.push(active)}, draw: () => draws.push(g.lastT),
+        onPhase:noop, ingest:noop, panel:noop, stepMe:noop, checkLink:noop,
+        showIntro(on) { this.introOn = on; }
+      });
+      Object.assign(g.el, {settings:{open:false}, ex:{style:{}}, skipGoal:{}, replaySkip:{}});
+      Object.assign(g.el.wrap, mode === "dönüş" ? {clientWidth:390,clientHeight:844} : {clientWidth:844,clientHeight:390});
+      g.emo.sync = noop;
+      const ctx = {view:{phase:"play",sub:"intro"},serverNow:()=>5000};
+      g.update(null,ctx);
+      if (mode === "santra") g.update(null,{...ctx,view:{phase:"play",sub:"ko"}});
+      viewport.__hsNoDraw = false;
+      g.frame(2016);
+      g.frame(2032);
+      assert.ok(!g.errLogged);
+      assert.deepEqual(draws,mode === "normal" ? [2032] : [2016,2032],mode);
+      assert.ok(samples.every(v => !v));
+    }
+  } finally {
+    viewport.__hsNoDraw = true;
+  }
+});
+
 test("Düşük çözünürlükte geçen akıcı süre üst kaliteye geçiş için birikmez", () => {
   const g = runPitch(30);
   for (const [lv, limited, expected] of [[6,true,0],[6,false,2.4],[5,true,2.4]]) {

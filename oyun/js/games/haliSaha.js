@@ -4219,6 +4219,11 @@ class FrameStats {
     if (ms <= 33.3 + 1e-6) this.onTime++;
     this.bins[Math.min(this.bins.length - 1, Math.round(ms * 10))]++;
   }
+  targetText() {
+    const missing = Math.ceil(this.count * 0.95) - this.onTime;
+    const status = missing > 0 ? '%95 için ' + missing + ' kare eksik' : '%95 hedefine ulaşıldı';
+    return this.onTime + '/' + this.count + ' kare · ' + status;
+  }
   summary() {
     if (!this.count) return null;
     let left = Math.ceil(this.count * 0.95), i = 0;
@@ -4915,8 +4920,11 @@ class Game {
         const { firstPeriod: first, lastPeriod: last } = this.perf;
         const period = p => matchTime(p.start) + '–' + matchTime(p.end) + ' ' + num(p.fps) + ' FPS';
         const trend = first && first !== last ? '\n' + period(first) + ' · ' + period(last) : '';
-        line.textContent = matchTime(r.seconds) + ' · ' + this.perf.count + ' kare · ' + num(r.fps) +
-          ' FPS · P95 ' + p95 + ' ms\n33,3 ms içinde %' + num(r.pct) + ' · Hedef %95' +
+        // Sınırın hemen altındaki oran iki basamakta bile %95'e yuvarlanabilir.
+        const pct = r.pct.toFixed(2);
+        const rate = r.pct < 95 && pct === '95.00' ? '%95’in altında' : '%' + pct.replace('.', ',');
+        line.textContent = matchTime(r.seconds) + ' · ' + num(r.fps) +
+          ' FPS · P95 ' + p95 + ' ms\n33,3 ms içinde ' + rate + '\n' + this.perf.targetText() +
           trend + '\nDokunma → çizim komutu ort. ' + latency;
       } else line.textContent = 'Ölçüm maçta top oyuna girince başlar.';
       perf.querySelector('button').disabled = !r;
@@ -5894,7 +5902,10 @@ class Game {
       this.el.gmsg.textContent = this.el.gfx.textContent = this.el.nextKO.textContent = '';
       this.endReplay();
     }
-    if (intro !== !!this.introOn) this.showIntro(intro, v);
+    if (intro !== !!this.introOn) {
+      this.showIntro(intro, v);
+      this.lineupPending = intro && prev?.phase === 'ready';
+    }
     this.panel();
   }
   syncDrill(v, prev) {
@@ -9638,7 +9649,12 @@ Object.assign(Game.prototype, {
         this.pitchDensity.countdown(this.view.startAt, this.srvNow());
       }
       const probe = automatic && this.pitchDensity.opening && (this.view?.phase === 'ready' || this.view?.sub === 'intro');
-      if (!window.__hsNoDraw && (probe || this.view?.phase === 'play' || !this.lastDraw || now - this.lastDraw >= 100 ||
+      // İlk 3B çizim sürücüde bekleyebilir. En düşük kademede güncel lobi
+      // görüntüsünün üstüne kadroları bir kare önce boya. Maç saati ilerler.
+      const lineupOnly = this.lineupPending && automatic && this.q?.lv === 6 && this.view?.sub === 'intro' &&
+        this.lastDraw && now - this.lastDraw < 180 && this.drawWidth === this.vw && this.drawHeight === this.vh;
+      this.lineupPending = false;
+      if (!lineupOnly && !window.__hsNoDraw && (probe || this.view?.phase === 'play' || !this.lastDraw || now - this.lastDraw >= 100 ||
           this.drawWidth !== this.vw || this.drawHeight !== this.vh)) {
         if (probe) this.lastProbe = now;
         const sameSize = this.drawWidth === this.vw && this.drawHeight === this.vh;

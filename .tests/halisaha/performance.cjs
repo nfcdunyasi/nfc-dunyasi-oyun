@@ -23,6 +23,17 @@ test("33,3 ms sınırı ve 95. yüzdelik en yakın sıraya göre hesaplanır", (
   assert.equal(stats.summary().p95, 33.4);
 });
 
+test("Akıcılık hedefi yuvarlanan yüzdeyle değil zamanında çizilen karelerle değerlendirilir", () => {
+  const stats = new FrameStats();
+  let now = 0;
+  stats.sample(now, true);
+  for (let i = 1; i <= 4000; i++) stats.sample(now += i <= 3799 ? 20 : 40, true);
+  assert.equal(stats.summary().pct.toFixed(1), "95.0");
+  assert.equal(stats.targetText(), "3799/4000 kare · %95 için 1 kare eksik");
+  for (let i = 0; i < 20; i++) stats.sample(now += 20, true);
+  assert.equal(stats.targetText(), "3819/4020 kare · %95 hedefine ulaşıldı");
+});
+
 test("Ayarlar, tekrarlar ve duraklatma öncesi ile sonrası tek aralık sayılmaz", () => {
   const stats = new FrameStats();
   stats.sample(0, true);
