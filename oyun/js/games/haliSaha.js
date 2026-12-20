@@ -3330,6 +3330,20 @@ class AthR {
       gl.bindTexture(gl.TEXTURE_2D, actor.tex);
       gl.uniform4fv(this.fast.u.uB, pose.S);
       this.drawMesh(actor.distant, false);
+      // Bazı sürücüler ara tampondaki çizimi bir sonraki lobi karesine
+      // kadar erteliyor. Tek piksellik GPU kopyasıyla bu geçişi bitirip
+      // komutları gönder. Sonucu işlemciye okumak menüyü bekletir.
+      const pixel = gl.createTexture();
+      if (pixel) {
+        try {
+          gl.bindTexture(gl.TEXTURE_2D, pixel);
+          gl.copyTexImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 0, 0, 1, 1, 0);
+        } finally {
+          gl.bindTexture(gl.TEXTURE_2D, actor.tex);
+          gl.deleteTexture(pixel);
+        }
+        gl.flush();
+      }
       this.closeLight = false;
     } finally {
       this.end();

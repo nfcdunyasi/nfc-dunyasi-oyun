@@ -893,6 +893,7 @@ test("Forma programı ilk kadro yüklenirken yalnız ara tampona ve bağlam baş
     bindFramebuffer(_, fb) { calls.push(fb); },
     enable() {}, disable() {}, clear() {},
     bindTexture(_, tex) { assert.equal(tex, actor.tex); },
+    createTexture() { return null; },
     uniform1i(_, n) { assert.equal(n, 0); },
     uniform4fv(_, bones) { assert.ok(bones.some(v => v !== 0) && bones.every(Number.isFinite)); }
   };
@@ -910,6 +911,42 @@ test("Forma programı ilk kadro yüklenirken yalnız ara tampona ve bağlam baş
     assert.deepEqual(actor, saved);
   }
   assert.deepEqual(calls, [1,120,"end",null,2,120,"end",null]);
+});
+
+test("İlk forma çizimi ekrana veya CPU'ya okunmadan gönderilir, geçici doku serbest kalır", () => {
+  for (const interrupt of [false, true]) {
+    const calls = [], temp = {}, actor = {tex:{}, distant:{n:120}};
+    let target, bound;
+    const gl = {
+      TEXTURE_2D: 3553, RGBA: 6408,
+      bindFramebuffer(_, fb) { target = fb; },
+      enable() {}, disable() {}, clear() {}, uniform1i() {}, uniform4fv() {},
+      createTexture: () => temp,
+      bindTexture(_, tex) { bound = tex; },
+      copyTexImage2D(...args) {
+        assert.equal(target, 7);
+        assert.equal(bound, temp);
+        assert.deepEqual(args, [3553,0,6408,0,0,1,1,0]);
+        calls.push("copy");
+        if (interrupt) throw Error("kesinti");
+      },
+      deleteTexture(tex) { assert.equal(tex, temp); calls.push("free"); },
+      flush() { calls.push("flush"); }
+    };
+    const r = new AthR({gl, mkProg: () => ({u:{}}), shdOff:true, surface:{fb:7}});
+    r.use = () => {};
+    r.drawMesh = () => { assert.equal(bound, actor.tex); calls.push("draw"); };
+    r.end = () => {};
+    r.begin({}, {}, {});
+    if (interrupt) assert.throws(() => r.primeField(actor, 8000), /kesinti/);
+    else {
+      r.primeField(actor, 8000);
+      r.primeField(actor, 7000);
+    }
+    assert.deepEqual(calls, interrupt ? ["draw","copy","free"] : ["draw","copy","free","flush"]);
+    assert.equal(target, null);
+    assert.equal(bound, actor.tex);
+  }
 });
 
 test("Maç ışığı zaten kullanıldıysa veya tampon yoksa ek çizim yapılmaz", () => {
