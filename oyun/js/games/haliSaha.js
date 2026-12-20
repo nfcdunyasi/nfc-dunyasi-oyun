@@ -4662,7 +4662,7 @@ class Game {
       if ((this.lefty ? area.width - x : x) > area.width * 0.55) return;
       this.perf.touch(e);
       this.takeControl();
-      this.joy = { id: e.pointerId, height: window.innerHeight, bx: x, by: y, left: area.left, top: area.top, x: 0, y: 0 };
+      this.joy = { id: e.pointerId, at: e.timeStamp, height: window.innerHeight, bx: x, by: y, left: area.left, top: area.top, x: 0, y: 0 };
       this.el.joy.style.display = 'block';
       this.el.joyh.classList.add('off');
       this.el.joy.style.transform = `translate(${x}px, ${y}px)`;
@@ -4671,8 +4671,8 @@ class Game {
       try { w.setPointerCapture(e.pointerId); } catch { /* yok say */ }
     };
     // Geç gelen karede yeni yönü dokunuştan önceki adımlara uygulama.
-    // 125 ms'lik hareket penceresinde 120 Hz için en çok 16 geçiş sakla.
-    const changes = this.joyChanges = new Float64Array(16 * 3);
+    // 125 ms'de 240 Hz dokunma örneklerine ve bırakmaya yer ayır.
+    const changes = this.joyChanges = new Float64Array(32 * 3);
     this.joyUsed = 0;
     const rememberJoy = (e, j) => {
       const t = e.timeStamp;
@@ -4688,10 +4688,7 @@ class Game {
       changes[i + 1] = j.x; changes[i + 2] = j.y;
       this.joyUsed = i + 3;
     };
-    this.onMove = (e) => {
-      uncaptured.get(e.pointerId)?.move?.(e);
-      const j = this.joy;
-      if (!j || j.id !== e.pointerId) return;
+    const moveJoy = (e, j) => {
       const R = 52 / this.sensitivity;
       const x = e.clientX - j.left, y = e.clientY - j.top;
       let dx = x - j.bx, dy = y - j.by;
@@ -4701,15 +4698,39 @@ class Game {
         const k = 1 - R * 1.35 / len;
         j.bx += dx * k; j.by += dy * k;
         dx = x - j.bx; dy = y - j.by;
-        this.el.joy.style.transform = `translate(${j.bx}px, ${j.by}px)`;
       }
       const l2 = Math.hypot(dx, dy);
       const m = clamp((l2 - 5) / (R - 5), 0, 1);
       rememberJoy(e, j);
+      j.at = e.timeStamp;
       j.x = l2 ? (dx / l2) * m : 0;
       j.y = l2 ? (dy / l2) * m : 0;
-      const kd = m * 40;
-      this.el.knob.style.transform = `translate(${l2 ? (dx / l2) * kd : 0}px, ${l2 ? (dy / l2) * kd : 0}px)`;
+    };
+    this.onMove = (e) => {
+      uncaptured.get(e.pointerId)?.move?.(e);
+      const j = this.joy;
+      if (!j || j.id !== e.pointerId) return;
+      const bx = j.bx, by = j.by;
+      // Tarayıcı tek olayda birden çok yön gönderebilir. Kayan merkez
+      // parmağın yolunu izlesin, kumandayı yalnız son konumda çiz.
+      if (e.isTrusted && e.pointerType === 'touch' && e.getCoalescedEvents) {
+        const samples = e.getCoalescedEvents();
+        // Zaman damgaları yuvarlanabilir. Yalnızca son nokta asıl
+        // olayla aynıysa onu aşağıda tek kez uygula.
+        let count = samples.length;
+        const last = samples[count - 1];
+        if (last && last.timeStamp === e.timeStamp && last.clientX === e.clientX && last.clientY === e.clientY) count--;
+        for (let i = 0; i < count; i++) {
+          const p = samples[i];
+          if (p.pointerId !== j.id || !p.isTrusted || p.pointerType !== 'touch' ||
+              !(p.timeStamp >= j.at && p.timeStamp <= e.timeStamp) ||
+              !Number.isFinite(p.clientX) || !Number.isFinite(p.clientY)) continue;
+          moveJoy(p, j);
+        }
+      }
+      moveJoy(e, j);
+      if (j.bx !== bx || j.by !== by) this.el.joy.style.transform = `translate(${j.bx}px, ${j.by}px)`;
+      this.el.knob.style.transform = `translate(${j.x * 40}px, ${j.y * 40}px)`;
     };
     this.onUp = (e) => {
       if (e.type !== 'lostpointercapture') uncaptured.get(e.pointerId)?.finish(e);

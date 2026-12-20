@@ -1664,3 +1664,62 @@ test("İptal, odak kaybı veya kısa kare eski kumanda yönünü taşımaz", t =
   g.onBlur();
   assert.deepEqual(frame(1266), Array(8).fill(0));
 });
+
+function stickSample(timeStamp, clientX, extra) {
+  return { timeStamp, clientX, clientY: 600, pointerType: "touch", pointerId: 4, isTrusted: true, ...extra };
+}
+
+test("Birleştirilen sürüklemede ara yönler ayrı dokunuşlarla aynı adımlara düşer", t => {
+  const { g, touch, frame } = timedStick(t);
+  const batch = [stickSample(1010, 155), stickSample(1040, 45), stickSample(1090, 155)];
+  touch("pointermove", 1090, 155, { getCoalescedEvents: () => batch });
+  assert.deepEqual(frame(1125), [1,1,-1,-1,-1,1,1,1]);
+  assert.equal(g.joy.x, 1);
+  assert.deepEqual(frame(1250), Array(8).fill(1));
+});
+
+test("Birleşik harekette kayan merkez son noktadan geri dönüşü de izler", t => {
+  const { g, touch, frame } = timedStick(t);
+  touch("pointermove", 1110, 130, {
+    getCoalescedEvents: () => [stickSample(1020, 235), stickSample(1110, 130)]
+  });
+  assert.ok(Math.abs(g.joy.bx - 164.8) < 1e-6);
+  assert.ok(g.joy.x < -0.6);
+  assert.deepEqual(frame(1125, 0.016), [g.joy.x]);
+});
+
+test("Başka parmak, eski veya bozuk örnek koşuyu değiştirmez", t => {
+  const { g, touch, frame } = timedStick(t);
+  touch("pointermove", 1035, 155);
+  touch("pointermove", 1115, 45, {
+    getCoalescedEvents: () => [
+      stickSample(930, 300), stickSample(1020, 300), stickSample(1050, 300, {pointerId: 9}),
+      stickSample(1060, 300, {isTrusted: false}), stickSample(1070, NaN), stickSample(1150, 300)
+    ]
+  });
+  assert.equal(g.joy.bx, 100);
+  assert.deepEqual(frame(1125), [0,0,1,1,1,1,1,-1]);
+  touch("pointermove", 1185, 155, { getCoalescedEvents: () => [] });
+  assert.deepEqual(frame(1250), [-1,-1,-1,1,1,1,1,1]);
+});
+
+test("Süreleri yuvarlanan hareketler merkezi sırayla kaydırır, son örnek iki kez eklenmez", t => {
+  const { g, touch, frame } = timedStick(t);
+  touch("pointermove", 1040, 130, {
+    getCoalescedEvents: () => [stickSample(1040, 235), stickSample(1040, 130)]
+  });
+  assert.ok(g.joy.x < -0.6);
+  assert.equal(g.joyUsed, 6);
+  const x = g.joy.x;
+  assert.deepEqual(frame(1125), [0,0,x,x,x,x,x,x]);
+});
+
+test("240 Hz yön değişimleri ve parmağın kalkması aynı kareye sığar", t => {
+  const { touch, frame } = timedStick(t);
+  const batch = Array.from({ length: 30 }, (_, i) =>
+    stickSample(1001 + i * 1000 / 240, i < 15 ? 155 : 45));
+  touch("pointermove", batch.at(-1).timeStamp, 45, { getCoalescedEvents: () => batch });
+  touch("pointerup", 1124, 45);
+  assert.deepEqual(frame(1125), [1,1,1,1,-1,-1,-1,0]);
+  assert.deepEqual(frame(1250), Array(8).fill(0));
+});
