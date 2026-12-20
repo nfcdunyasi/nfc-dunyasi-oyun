@@ -1253,13 +1253,17 @@ function drawEnvironment(X, mesh, vp, compact = false, camera, wideLive = false)
   if (camera && Math.abs(camera.cx) < HX - 0.6 && camera.cy > 7) mesh = mesh.field;
   // Geniş oyun kamerasında asfalt ve binaların ince dokusu piksel
   // altında kalır. Geometri, yansıma ve renk aynı programda korunur.
-  if (compact && wideLive && camera?.cy > 7) {
+  if (plainEnvironment(compact, camera, wideLive)) {
     detailOn(X, 0);
     return drawStatic(X, mesh, vp);
   }
   detailOn(X, 0.18, 0.5, 0.5);
   drawPitchDetail(X, compact, drawStatic, mesh, vp);
   detailOn(X, 0);
+}
+
+function plainEnvironment(compact, camera, wideLive) {
+  return compact && wideLive && camera?.cy > 7;
 }
 
 // Opak geçişten sonra derinlik testi açık, derinlik yazımı kapalı.
@@ -4597,6 +4601,7 @@ class Game {
       if (move) btn.addEventListener('pointermove', move);
       const finish = e => {
         if (active.get(btn)?.id !== e.pointerId) return;
+        if (e.type === 'pointerup' && !this.inputSizeValid()) return;
         // Hızlı kaydırmada bazı tarayıcılar ara hareketi iletmeden parmağı kaldırır.
         if (e.type === 'pointerup') move?.(e);
         active.delete(btn);
@@ -4747,7 +4752,11 @@ class Game {
       width = w;
       height = h;
       if (!bar) this.onBlur();
+      return bar;
     };
+    // Yeni boyut, resize bildirimi gelmeden okunabilir. Yalnız bırakma ve
+    // otomatik şut anında kontrol et, her karede yerleşim sorgulama.
+    this.inputSizeValid = () => (window.innerWidth === width && window.innerHeight === height) || this.onResize();
     window.addEventListener('resize', this.onResize);
     window.addEventListener('keydown', this.onKey);
     window.addEventListener('keyup', this.onKeyUp);
@@ -4872,7 +4881,7 @@ class Game {
     this.doTackle();
   }
   releaseLongShot() {
-    if (this.charge && performance.now() - this.charge.received > 1150 && this.iOwn()) this.primaryUp();
+    if (this.charge && performance.now() - this.charge.received > 1150 && this.iOwn() && this.inputSizeValid()) this.primaryUp();
   }
   primaryUp(e) {
     const c = this.charge;
@@ -6628,7 +6637,9 @@ varying vec3 vR,diffuse;
 #ifndef ENV_PER_PIXEL
 varying vec3 spec;
 #endif
+#ifndef ENV_PLAIN
 varying vec4 vUV;
+#endif
 #ifdef ENV_PER_PIXEL
 varying vec4 vGloss;
 #endif
@@ -6638,8 +6649,10 @@ void main(){
   gl_Position=uVP*w;
   vR=w.xyz-uCam;
   vec3 n=normalize(aN),a=abs(n);
+#ifndef ENV_PLAIN
   vUV.xy=(a.y>max(a.x,a.z)?w.xz:(a.x>a.z?w.zy:w.xy))*uDetK.yz;
   vUV.zw=vUV.xy*0.21+0.37;
+#endif
   float wet=uWet*smoothstep(0.82,0.97,n.y)*step(aC.a,0.25)*(1.0-smoothstep(0.35,1.2,w.y));
   vec3 base=aC.rgb*(1.0-0.42*wet);
   diffuse=base*(mix(uGnd,uSky,n.y*0.5+0.5)+uSunC*max(dot(n,uSun),0.0));
@@ -6669,7 +6682,9 @@ varying vec3 vR,diffuse;
 #ifndef ENV_PER_PIXEL
 varying vec3 spec;
 #endif
+#ifndef ENV_PLAIN
 varying vec4 vUV;
+#endif
 #ifdef ENV_PER_PIXEL
 varying vec4 vGloss;
 ${ARENA_REFLECTION}
@@ -6682,11 +6697,13 @@ void main(){
   vec3 shine=spec;
 #endif
   float detail=1.0;
+#ifndef ENV_PLAIN
   if(uDetK.w>0.5){
     vec2 q=texture2D(uDet,vUV.xy).rg;
     float q2=texture2D(uDet,vUV.zw).g;
     detail+=dot(vec3(q,q2)-0.5,vec3(0.75,0.25,0.55))*uDetK.x;
   }
+#endif
   float f=smoothstep(uFogR.x,uFogR.y,length(vR));
   gl_FragColor=vec4(mix(diffuse*detail+shine,uFog,f),1.0);
 }`;
@@ -7082,6 +7099,14 @@ Object.assign(Game.prototype, {
       this.envProg = X.mkProg(env + ARENA_VS, env + ARENA_FS, ['aP', 'aN', 'aC']);
     }
     catch (err) { console.warn('[hs] standart çevre ışığına dönüldü', err && err.message); }
+    // Küçük maç tamponunda uzak çevre için doku koordinatı ve örnekleyici
+    // gerekmez. Program desteklenmezse aynı ışığı standart yoldan çiz.
+    this.plainEnv = null;
+    if (this.envProg) {
+      const plain = '#define ENV_PER_PIXEL\n#define ENV_PLAIN\n';
+      try { this.plainEnv = X.mkProg(plain + ARENA_VS, plain + ARENA_FS, ['aP', 'aN', 'aC']); }
+      catch (err) { console.warn('[hs] uzak çevrede standart çizim', err && err.message); }
+    }
     this.arenaProg = null;
     try { this.arenaProg = X.mkProg(ARENA_VS, ARENA_FS, ['aP', 'aN', 'aC']); }
     catch (err) { console.warn('[hs] standart tribün ışığına dönüldü', err && err.message); }
@@ -8296,11 +8321,14 @@ Object.assign(Game.prototype, {
     // Önce opak yakın nesneler derinlik yazsın. Çevre, ağ ve yağmurdan önce tamamlanmalı.
     if (env) {
       if (lateGrass) this.drawGrass(turf, F, tod, fogA, fogB, c.side, snow, distant, mid);
-      useProg(X, env, F, tod);
-      gl.uniform2f(env.u.uFogR, fogA, fogB);
-      drawPitchLines(X, W.lines, mt.VP);
       const wideLive = lateGrass && !replay && v.sub === 'live' && !v.drill && !both;
-      drawEnvironment(X, W.env, mt.VP, (replay || lateGrass) && this.compactField(), F, wideLive);
+      const compact = (replay || lateGrass) && this.compactField();
+      const plain = this.athR.microField && plainEnvironment(compact, F, wideLive);
+      const program = plain && this.plainEnv ? this.plainEnv : env;
+      useProg(X, program, F, tod);
+      gl.uniform2f(program.u.uFogR, fogA, fogB);
+      drawPitchLines(X, W.lines, mt.VP);
+      drawEnvironment(X, W.env, mt.VP, compact, F, wideLive);
     }
     gl.depthMask(false);
     if (lateSky) drawDistantSky(X, F, tod);

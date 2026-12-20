@@ -39,7 +39,7 @@ function timedControls(t) {
   const kicks = [];
   const g = Object.assign(field(), {
     pKey: "shot", sKey: "pass", uKey: "thru", keys: new Set(),
-    perf: { touch() {} }, takeControl() {}, pickMate: () => 2,
+    perf: { touch() {}, pause() {} }, takeControl() {}, pickMate: () => 2,
     windUp: (...args) => kicks.push(args),
   });
   const page = { innerWidth: 390, innerHeight: 844, addEventListener() {} };
@@ -121,6 +121,41 @@ test("Kalkan parmağın eski ekran ölçüsü diğer parmağın pasını iptal e
   send("sbt", "pointerup", 1300, 1300, { pointerId: 7 });
   assert.equal(kicks.length, 1);
   assert.equal(kicks[0][0], "pass");
+});
+
+test("Boyut değişimi olaydan önce görünürse parmak kalkarken yanlış pas verme", t => {
+  const { g, send, kicks, page } = timedControls(t);
+  Object.assign(g, { snd: { syncMute() {} }, contactEvents: [] });
+  g.el.joy = { style: {} };
+  send("sbt", "pointerdown", 1000, 1000);
+  page.innerHeight = 664;
+  send("sbt", "pointerup", 1200, 1200);
+  assert.equal(kicks.length, 0);
+  assert.equal(g.passHold, null);
+  assert.ok(g.sizeDirty);
+  page.innerHeight = 844;
+  g.onResize();
+  send("sbt", "pointerdown", 1500, 1500);
+  page.innerHeight = 784;
+  send("sbt", "pointerup", 1610, 1610);
+  g.onResize();
+  assert.equal(kicks.length, 1);
+  assert.equal(kicks[0][0], "pass");
+});
+
+test("Dönüş bildirimi gecikirse dolan şut kendiliğinden çıkmaz", t => {
+  const { g, send, kicks, page, advance } = timedControls(t);
+  Object.assign(g, { snd: { syncMute() {} }, contactEvents: [] });
+  g.el.joy = { style: {} };
+  send("pb", "pointerdown", 1000, 1000);
+  page.innerWidth = 844;
+  page.innerHeight = 390;
+  advance(2151);
+  assert.equal(g.charge, null);
+  assert.equal(kicks.length, 0);
+  g.onResize();
+  send("pb", "pointerup", 2230, 2230);
+  assert.equal(kicks.length, 0);
 });
 
 test("Parmak düğmeye kilitlenemezse sahada bırakılan pas ve şut bir kez işlenir", t => {
