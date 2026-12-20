@@ -2569,12 +2569,14 @@ function frontZ(G, S) {
 }
 // o: { skin, hairS, hairC, kit: { hex, trim, short, shortT, sock, sockT }, keeper, glove, boot: [ana, şerit], q, casual }
 function athGeo(o, detail = 'near') {
-  const replay = detail === 'replay', distant = detail === 'distant', far = distant || detail === 'far';
+  const micro = detail === 'micro';
+  const replay = detail === 'replay', distant = micro || detail === 'distant', far = distant || detail === 'far';
   const mb = new SkinMB();
   const q = o.q || 1, ST = distant ? 8 : far ? 12 : replay ? 16 : q >= 1 ? 32 : 24, SL = far ? 8 : q >= 1 ? 16 : 12;
   // Küçük tekrar görüntüsünde tüm eklem halkalarını ve kramponu koru.
   // Yalnız kesit çevresindeki örnekleri seyrekleştir.
-  const limbSides = distant ? 6 : replay ? 8 : SL;
+  const sides = distant ? 6 : replay ? 8 : SL;
+  const limbSides = micro ? 4 : sides;
   // Uzakta yalnız silueti, eklem ağırlıklarını ve renk sınırlarını belirleyen halkalar.
   // Gövdenin UV dikişi, kramponun tabanı ve eldivenin ucu her ölçekte aynı yerde.
   const profile = (rings, indices) => far ? indices.map(i => rings[i]) : rings;
@@ -2679,7 +2681,7 @@ function athGeo(o, detail = 'near') {
   // boyun: biraz kalın, arkası enseye doğru dolgun
   const NECK = [[1.455, 0.063, -0.021], [1.49, 0.061, -0.02], [1.53, 0.0585, -0.017], [1.57, 0.057, -0.013], [1.605, 0.056, -0.009], [1.632, 0.052, -0.005]]
     .map(([y, r, cz]) => ({ y, cx: 0, cz, ax: r, af: r * 0.9, ab: r * 1.07, e: 1 }));
-  const nk = loftY(profile(NECK, [0, 2, 5]), limbSides, (i, k, p, r) => ({ c: K, uv: UVW, b: [BN.che, BN.head, sst(1.49, 1.6, r.y)] }));
+  const nk = loftY(profile(NECK, [0, 2, 5]), sides, (i, k, p, r) => ({ c: K, uv: UVW, b: [BN.che, BN.head, sst(1.49, 1.6, r.y)] }));
   mb.grid(nk.G, nk.cen, null, null, null, twoSided);
   // baş: profil tablosu sık halkalara yeniden örneklenir, yüz hatları yer değiştirmeyle yontulur (çene, elmacık, kaş, dudak)
   const HST = distant ? 8 : far ? 12 : replay ? 16 : q >= 1 ? 48 : 32;
@@ -3033,7 +3035,7 @@ class AthR {
   }
   make(model, cv) {
     // Forma dokusu ve iskelet ortak. Her ayrıntı düzeyini ilk ihtiyaçta bir kez yükle.
-    return { model, tex: cv ? makeTexture(this.X, cv) : null, near: null, replay: null, far: null, distant: null, small: false, tiny: false };
+    return { model, tex: cv ? makeTexture(this.X, cv) : null, near: null, replay: null, far: null, distant: null, micro: null, small: false, tiny: false, useMicro: false };
   }
   mesh(actor, a, clip = false, goalBackground = false) {
     const p = a.W[0], m = this.vp;
@@ -3059,7 +3061,10 @@ class AthR {
     // sadeleştir. Yakın plan ışığını ve tekrarın kendi geçiş eşiğini koru.
     actor.goalLite = goalBackground && low && !actor.small &&
       this.playerPixels < depth * (actor.goalLite ? 136 : 124);
-    const key = actor.tiny ? 'distant' : actor.small ? 'far' : (actor.useReplay || actor.goalLite) ? 'replay' : 'near';
+    // Küçük saha tamponunda 34 pikselin altındaki oyuncunun kol ve bacakları
+    // birkaç piksel genişliğinde. Krampon ve eldiven temas yüzeylerine dokunma.
+    actor.useMicro = this.microField && actor.tiny && this.playerPixels < depth * (actor.useMicro ? 39 : 34);
+    const key = actor.useMicro ? 'micro' : actor.tiny ? 'distant' : actor.small ? 'far' : (actor.useReplay || actor.goalLite) ? 'replay' : 'near';
     // Tekrar ağı henüz yoksa aynı iskeletin ayrıntılı modelini kullan.
     // Kesitlerin örnekleme farkına her eksende bir cm pay bırak.
     if (clip && key === 'replay' && !actor.replay && actor.near?.bounds &&
@@ -3081,7 +3086,7 @@ class AthR {
     if (!m) return;
     const gl = this.X.gl;
     if (gl.isContextLost()) return;
-    for (const mesh of [m.near, m.replay, m.far, m.distant]) {
+    for (const mesh of [m.near, m.replay, m.far, m.distant, m.micro]) {
       if (!mesh) continue;
       if (mesh.colorLayout) this.vao.deleteVertexArrayOES(mesh.colorLayout);
       if (mesh.shadowLayout) this.vao.deleteVertexArrayOES(mesh.shadowLayout);
@@ -7213,7 +7218,8 @@ Object.assign(Game.prototype, {
     // yakın plan için tüm takımı aynı anda yüklemek yerine geri sayıma yay.
     if (this.q?.lv !== 6 || !this.view?.startAt) return;
     if (!this.ref) { this.makeRef(); return; }
-    for (const key of ['far', 'near']) {
+    const warmSmall = this.el.cv?.width <= 540 && this.compactPitch() && this.X.surface !== null;
+    for (const key of warmSmall ? ['micro', 'far', 'near'] : ['far', 'near']) {
       const next = this.ents.find(p => p.lowQ && !p.mm[key]);
       if (next) { this.athR.prepare(next.mm, key); return; }
       if (!this.ref.mm[key]) { this.athR.prepare(this.ref.mm, key); return; }
@@ -8031,6 +8037,7 @@ Object.assign(Game.prototype, {
     // Boyut değiştiğinde tamponun uygunluğunu gölge komutlarından önce sına.
     // Aksi halde WebGL, ilk gölge çiziminin bitmesini burada bekleyebilir.
     const surface = this.beginSurface(Wp, Hp);
+    this.athR.microField = surface && this.athR.fieldView && Wp <= 540 && this.compactPitch(Wp);
     if (shadowBegin(X, sun, c.tx, 0, c.tz, 25, 25 * 2.2 + 10, 0.55)) this.casters(replay);
     shadowEnd(X, Wp, Hp);
     if (surface && !X.shdOff) gl.bindFramebuffer(gl.FRAMEBUFFER, X.surface.fb);

@@ -171,6 +171,64 @@ test("En küçük model normal ve kaleci formalarında aynı kramponu ve eldiven
   }
 });
 
+test("En küçük saha modelinde yalnız kol ve bacak kesitleri seyrekleşir", () => {
+  const contacts = new Set([...BN.ft, ...BN.hd]);
+  function inspect({ v }) {
+    const joints = new Set(), surfaces = [];
+    for (let i = 0; i < v.length; i += 15) {
+      const [a, b, w] = v.slice(i + 12, i + 15);
+      joints.add([v[i + 1], a, b, w].join(","));
+      if (contacts.has(a) || (contacts.has(b) && w === 0.6) || v[i + 1] > 1.48) {
+        surfaces.push(v.slice(i, i + 15));
+      }
+    }
+    return { joints, surfaces };
+  }
+  for (const keeper of [false, true]) for (const hair of ["short", "curly", "bun", "long", "bob", "buzz", "spiky"]) {
+    const opts = model(keeper, hair);
+    const distant = athGeo(opts, "distant"), micro = athGeo(opts, "micro");
+    assert.ok(micro.n < distant.n && micro.ix.length <= distant.ix.length * 0.86);
+    assert.ok(micro.v.every(Number.isFinite));
+    assert.deepEqual(inspect(micro), inspect(distant));
+  }
+});
+
+test("Dar saha tamponunda 34–39 piksel arası geçiş sabittir, kamera çıkınca eski model döner", () => {
+  const buffers = new Set(), r = Object.create(AthR.prototype);
+  r.X = { shdOff: true, gl: {
+    createBuffer() { const b = {}; buffers.add(b); return b; },
+    bindBuffer() {}, bufferData() {}, isContextLost() { return false; },
+    deleteBuffer(b) { assert.ok(buffers.delete(b)); }
+  }};
+  r.vp = new Float32Array(16);
+  r.vp[15] = 10;
+  const pose = { W: [new Float32Array(16)] }, actor = r.make(model(true), null);
+  const at = px => { r.playerPixels = px * 10; return r.mesh(actor, pose); };
+  r.fieldView = true;
+  const distant = at(25);
+  r.microField = true;
+  assert.equal(at(34), distant);
+  const micro = at(33);
+  assert.ok(micro.n < distant.n);
+  for (let i = 0; i < 8; i++) {
+    assert.equal(at(38), micro);
+    assert.equal(at(39), distant);
+    assert.equal(at(34), distant);
+    assert.equal(at(33), micro);
+  }
+  r.microField = false;
+  assert.equal(at(25), distant);
+  r.microField = true;
+  assert.equal(at(37), distant);
+  assert.equal(at(23), micro);
+  r.fieldView = r.microField = false;
+  pose.replayBackground = true;
+  assert.equal(at(23), distant);
+  assert.equal(buffers.size, 4);
+  r.free(actor);
+  assert.equal(buffers.size, 0);
+});
+
 test("Küçük model, eklem ve forma sınırlarını koruyarak çizim bütçesine sığar", () => {
   for (const keeper of [false, true]) {
     const tiny = athGeo(model(keeper), "distant");
@@ -261,7 +319,7 @@ test("En düşük saha ayarında kamera yaklaşırken ağlar sabit kalır, tekra
 test("Kadraj dışında kalan kalça görünür eldiven veya kramponu gizlemez", () => {
   const vp = M.make(), V = M.make(), P = M.make();
   let clipped = 0, partial = 0;
-  for (const keeper of [false,true]) for (const tier of ["near","replay","far","distant"]) {
+  for (const keeper of [false,true]) for (const tier of ["near","replay","far","distant","micro"]) {
     const mesh = athGeo(model(keeper,"bun"), tier);
     const v = new Float32Array(mesh.v), bounds = skinBounds(v);
     const a = new Ath(1);
@@ -349,7 +407,7 @@ function playerRenderer(support) {
 }
 
 test("Uzak saha çiziminde şort, bacak, krampon, dirsek ve el tek aralıkta kalır", () => {
-  for (const keeper of [true,false]) for (const tier of ["near","replay","far","distant"]) {
+  for (const keeper of [true,false]) for (const tier of ["near","replay","far","distant","micro"]) {
     const mesh = athGeo(model(keeper),tier);
     if (tier === "near" || tier === "replay") {
       assert.equal(mesh.cullCount,undefined);
@@ -362,7 +420,7 @@ test("Uzak saha çiziminde şort, bacak, krampon, dirsek ve el tek aralıkta kal
     assert.ok(n > 0 && n < mesh.ix.length && n % 3 === 0);
     const single = mesh.ix.slice(0,n), both = mesh.ix.slice(n);
     const body = single.filter(i => mesh.v[15*i+12] !== BN.head);
-    assert.equal(body.length > mesh.lowerCount, tier==="distant");
+    assert.equal(body.length > mesh.lowerCount, tier!=="far");
     const heights = body.map(i => mesh.v[i*15+1]);
     assert.ok(Math.max(...heights) <= 1.315 && Math.min(...heights) < 0.05);
     assert.ok(both.some(i => mesh.v[i*15+1] > 1.6));
@@ -370,7 +428,7 @@ test("Uzak saha çiziminde şort, bacak, krampon, dirsek ve el tek aralıkta kal
       assert.ok(single.some(i => mesh.v[15*i+12] === leg));
       assert.ok(!both.some(i => mesh.v[15*i+12] === leg));
     }
-    if (tier === "distant") for (const bone of [...BN.fa, ...BN.hd]) {
+    if (tier !== "far") for (const bone of [...BN.fa, ...BN.hd]) {
       assert.ok(single.some(i => mesh.v[15*i+12] === bone));
     }
     assert.equal(new Set(mesh.ix).size, mesh.n);
@@ -409,8 +467,8 @@ test("İki uzaklıkta da tek yönlü baş kapalıdır, boyun ve saç çift yönl
 });
 
 test("Kolun omuz ve bilek açıklıkları iki yönlü kalır, dirsek ve avuç dışa bakar", () => {
-  for (const keeper of [false,true]) {
-    const {v, ix, cullCount} = athGeo(model(keeper),"distant");
+  for (const tier of ["distant", "micro"]) for (const keeper of [false,true]) {
+    const {v, ix, cullCount} = athGeo(model(keeper),tier);
     for (let side=0;side<2;side++) {
       const bones = [BN.ua[side],BN.fa[side],BN.hd[side]];
       const seen = new Set();
