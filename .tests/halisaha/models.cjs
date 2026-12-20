@@ -357,11 +357,13 @@ test("Uzak saha çiziminde şort, bacak, krampon, dirsek ve el tek aralıkta kal
     }
     const n = mesh.cullCount;
     assert.ok(mesh.lowerCount>0 && mesh.lowerCount<=n);
-    assert.equal(mesh.lowerCount<n,tier==="distant");
+    assert.ok(mesh.lowerCount < n);
     assert.ok(mesh.ix.slice(0,mesh.lowerCount).every(i=>mesh.v[15*i+1]<=1.06));
     assert.ok(n > 0 && n < mesh.ix.length && n % 3 === 0);
     const single = mesh.ix.slice(0,n), both = mesh.ix.slice(n);
-    const heights = single.map(i => mesh.v[i*15+1]);
+    const body = single.filter(i => mesh.v[15*i+12] !== BN.head);
+    assert.equal(body.length > mesh.lowerCount, tier==="distant");
+    const heights = body.map(i => mesh.v[i*15+1]);
     assert.ok(Math.max(...heights) <= 1.315 && Math.min(...heights) < 0.05);
     assert.ok(both.some(i => mesh.v[i*15+1] > 1.6));
     for (const leg of [...BN.ft, ...BN.sh, ...BN.th]) {
@@ -372,6 +374,37 @@ test("Uzak saha çiziminde şort, bacak, krampon, dirsek ve el tek aralıkta kal
       assert.ok(single.some(i => mesh.v[15*i+12] === bone));
     }
     assert.equal(new Set(mesh.ix).size, mesh.n);
+  }
+});
+
+test("İki uzaklıkta da tek yönlü baş kapalıdır, boyun ve saç çift yönlü kalır", () => {
+  for (const tier of ["far", "distant"]) for (const keeper of [false,true]) {
+    const {v, ix, cullCount} = athGeo(model(keeper), tier);
+    const edges = new Map();
+    let faces = 0;
+    for (let i=0; i<ix.length; i+=3) {
+      const tri = ix.slice(i,i+3).map(j => v.slice(15*j,15*j+15));
+      if (tri.some(p => p[12] !== BN.head || p[13] !== BN.head)) {
+        if (tri.some(p => p[13] === BN.head)) assert.ok(i >= cullCount, "boyun");
+        continue;
+      }
+      if (i >= cullCount) continue;
+      faces++;
+      const [a,b,c] = tri;
+      const ux=b[0]-a[0], uy=b[1]-a[1], uz=b[2]-a[2];
+      const vx=c[0]-a[0], vy=c[1]-a[1], vz=c[2]-a[2];
+      const dot = (uy*vz-uz*vy)*a[3] + (uz*vx-ux*vz)*a[4] + (ux*vy-uy*vx)*a[5];
+      assert.ok(dot>0, tier+" baş içe bakıyor");
+      // Yüz dokusunun dikişinde aynı konum için iki köşe bulunabilir.
+      const keys = tri.map(p => p.slice(0,3).map(x => Math.round(x*1e6)).join(","));
+      for (let j=0; j<3; j++) {
+        const key = [keys[j],keys[(j+1)%3]].sort().join("/");
+        edges.set(key,(edges.get(key)||0)+1);
+      }
+    }
+    assert.equal(faces, tier==="far" ? 168 : 80);
+    assert.equal(edges.size, faces*3/2);
+    for (const count of edges.values()) assert.equal(count, 2);
   }
 });
 

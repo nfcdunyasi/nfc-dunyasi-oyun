@@ -2630,10 +2630,11 @@ function athGeo(o, detail = 'near') {
     });
     mb.grid(bt.G, bt.cen);
   }
-  const openBands = distant ? [] : null;
+  const openBands = far ? [] : null;
+  const twoSided = far ? () => openBands : null;
   if (far) {
     mb.lowerCount = mb.ix.length;
-    mb.grid(tl.G, tl.cen, null, null, null, () => openBands || mb.ix);
+    mb.grid(tl.G, tl.cen, null, null, null, twoSided);
   }
   // kollar: omuz başı (forma), kol ağzı şeridi, ten; kaleci uzun kollu
   const ARM = [[1.478, 0.01, -0.03, 'J'], [1.474, 0.036, -0.026, 'J'], [1.462, 0.054, -0.016, 'J'], [1.44, 0.063, -0.008, 'J'], [1.4, 0.065, -0.004, 'J'], [1.35, 0.063, -0.003, 'J'],
@@ -2654,7 +2655,7 @@ function athGeo(o, detail = 'near') {
     });
     // Omuz ve bilek açık uçlu. Bu halkaları ikinci çizime ayırırken
     // sınırdaki köşeleri ve normalleri kolun geri kalanıyla paylaş.
-    const band = distant ? i => (rings[i].y > 1.315 || i === rings.length - 2 ? openBands : mb.ix) : null;
+    const band = distant ? i => (rings[i].y > 1.315 || i === rings.length - 2 ? openBands : mb.ix) : twoSided;
     mb.grid(ar.G, ar.cen, null, null, null, band);
     // el (avuç içeri bakar, parmaklar hafif kıvrık) ya da kaleci eldiveni
     const gs = keeper ? 1.32 : 1;
@@ -2663,25 +2664,23 @@ function athGeo(o, detail = 'near') {
     const hc = keeper ? GL : K;
     const hr = HAND.map(([y, ax, af, ab, dx]) => ({ y: 0.912 - (0.912 - y) * gs, cx: s * (0.185 + dx * gs), cz: -0.012, ax: ax * gs, af: af * gs, ab: ab * gs, e: 0.9 }));
     const hn = loftY(profile(hr, [0, 1, 3, 5, 7]), far ? 6 : replay ? 8 : 12, (i, k, p, r) => ({ c: keeper && i <= 1 ? GLT : hc, uv: UVW, b: i === 0 ? [BN.fa[j], BN.hd[j], 0.6] : b1(BN.hd[j]) }));
-    mb.grid(hn.G, hn.cen);
+    mb.grid(hn.G, hn.cen, null, null, null, distant ? null : twoSided);
     if (!far) ellip(mb, [s * (0.185 - 0.007 * gs), 0.868 - 0.01 * (gs - 1), -0.012 + 0.03 * gs], [0.011 * gs, 0.027 * gs, 0.012 * gs], [0, -0.5, s * 0.3], hc, b1(BN.hd[j]), 8, replay ? 4 : 6);
   }
   if (far) {
     // Şort, bacak, krampon, kolun kapalı bölümü ve el aynı yönde
     // örüldü. Dış yüzleri tek çizim için saat yönünün tersine çevir.
-    mb.cullCount = distant ? mb.ix.length : mb.lowerCount;
-    for (let i = 0; i < mb.cullCount; i += 3) {
+    for (let i = 0; i < mb.ix.length; i += 3) {
       const b = mb.ix[i + 1];
       mb.ix[i + 1] = mb.ix[i + 2];
       mb.ix[i + 2] = b;
     }
-    if (openBands) mb.ix.push(...openBands);
   }
   // boyun: biraz kalın, arkası enseye doğru dolgun
   const NECK = [[1.455, 0.063, -0.021], [1.49, 0.061, -0.02], [1.53, 0.0585, -0.017], [1.57, 0.057, -0.013], [1.605, 0.056, -0.009], [1.632, 0.052, -0.005]]
     .map(([y, r, cz]) => ({ y, cx: 0, cz, ax: r, af: r * 0.9, ab: r * 1.07, e: 1 }));
   const nk = loftY(profile(NECK, [0, 2, 5]), limbSides, (i, k, p, r) => ({ c: K, uv: UVW, b: [BN.che, BN.head, sst(1.49, 1.6, r.y)] }));
-  mb.grid(nk.G, nk.cen);
+  mb.grid(nk.G, nk.cen, null, null, null, twoSided);
   // baş: profil tablosu sık halkalara yeniden örneklenir, yüz hatları yer değiştirmeyle yontulur (çene, elmacık, kaş, dudak)
   const HST = distant ? 8 : far ? 12 : replay ? 16 : q >= 1 ? 48 : 32;
   const HR = headRings(distant ? 7 : far ? 9 : q >= 1 ? 30 : 17);
@@ -2695,7 +2694,12 @@ function athGeo(o, detail = 'near') {
     const u = clamp(0.5 + qq.p[0] / 0.155, 0, 1), v = clamp((1.752 - qq.p[1]) / 0.2, 0, 1);
     return [(u * 64) / 256, (136 + v * 64) / 256];
   });
-  if (!far) {
+  if (far) {
+    // Baş çeneden tepeye örüldüğü için zaten dışa bakar. Kapalı yüzeyi
+    // ilk çizime kat, açık boyun ve saç ikinci çizimde kalsın.
+    mb.cullCount = mb.ix.length;
+    mb.ix.push(...openBands);
+  } else {
     // kulaklar
     for (let j = 0; j < 2; j++) { const s = j ? 1 : -1; ellip(mb, [s * 0.0785, 1.662, -0.008], [0.012, 0.03, 0.019], [s * -0.22, 0.18, 0], K2, b1(BN.head), replay ? 6 : 10, replay ? 4 : 7); }
     // burun: ayrı loft (köprü → uç → kanatlar), yüzün önüne gömülü; alt yüzü (burun delikleri) koyu
