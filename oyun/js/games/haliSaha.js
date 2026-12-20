@@ -4250,7 +4250,6 @@ class PitchDensity {
     this.fromMid = this.waitForStable = this.midStep = this.canStep = false;
     this.canReduceLow = false;
     this.holdDetail = false;
-    this.firstDropEnd = this.lastDropStart = 0;
     this.sampleField(0, false);
     this.resetSamples();
     this.opening = true;
@@ -4341,6 +4340,7 @@ class PitchDensity {
     this.midDeferred = false;
     this.riseStall = this.fieldStall = this.midRecovery = this.wasBusy = this.detailTrial = false;
     this.fieldPressure = this.midOverBudget = this.lowPressure = false;
+    this.midGoalSide = 0;
     this.slow = this.fast = 0;
     this.resetWindow();
   }
@@ -4348,7 +4348,7 @@ class PitchDensity {
     this.approachX = null;
     this.approachTime = 0;
     this.elapsed = this.frames = this.shortFrames = this.nearLimit = this.overBudget = this.drops = 0;
-    this.firstMissEnd = 0;
+    this.firstMissEnd = this.firstDropEnd = this.lastDropStart = 0;
     this.missPeriods = 0;
     this.sliceBalance = this.busySlices = 0;
     this.steady30 = true;
@@ -4476,7 +4476,11 @@ class PitchDensity {
     // Önceki ölçümde de takılma varsa ikinci denemede daha hafif yük yeter.
     const midOverload = midLoad && this.riseChecks === 1 && this.midRecovery &&
       halfway && this.firstMissEnd <= 250 && this.nearLimit * 4 > this.frames;
-    if (!early && !failedTrial && !midOverload && this.elapsed + 1e-6 < 1500) return;
+    // Aynı kale önünde önceki ölçümün üç dilimi de zorlandıysa, yeni
+    // ölçümde yaygın gecikmeye gerçek bir takılma eklendiğinde yarıda dön.
+    const goalStall = halfway && midLoad && this.midGoalSide * cameraX >= 10 &&
+      this.firstMissEnd <= 250 && this.nearLimit * 4 > this.frames && this.lastDropStart >= 100;
+    if (!early && !failedTrial && !midOverload && !goalStall && this.elapsed + 1e-6 < 1500) return;
     // Bütün ölçüm 30 Hz çevresindeyse yalnız zaman damgası yuvarlaması
     // nedeniyle çözünürlüğü düşürme. Süre istatistikleri ham değerleri kullanır.
     if (this.steady30) {
@@ -4571,7 +4575,8 @@ class PitchDensity {
     // Kale önünde ara boyut denemesi bittikten sonra da üç dilime yayılan
     // sık gecikmelere hemen yanıt ver. Tek küme ve sabit 30 Hz sayılmaz.
     const goalLoad = midBusy && frequentMiss && spread && Math.abs(cameraX) >= 10;
-    const leaveMid = goalLoad || (this.midStep && (sustained || growingMidLoad));
+    this.midGoalSide = this.midStep && over && busy && spread && Math.abs(cameraX) >= 10 ? Math.sign(cameraX) : 0;
+    const leaveMid = goalStall || goalLoad || (this.midStep && (sustained || growingMidLoad));
     // 0,72'de ağır yük ölçümün tamamına yayılıyorsa 1,5 sn daha bekleme.
     // İlk ve son takılmanın kendi sürelerini aralığa katma. Sabit düşük
     // FPS ile karıştırmamak için en az %10 hızlı kare de arıyoruz.
@@ -4635,7 +4640,10 @@ class PitchDensity {
       this.waitForStable = false;
       this.fast = 0;
     }
-    if (!this.midStep) this.midRecovery = this.midOverBudget = false;
+    if (!this.midStep) {
+      this.midRecovery = this.midOverBudget = false;
+      this.midGoalSide = 0;
+    }
     this.resetWindow();
   }
   // Yakın çekimlerde sürekli düşüş varsa yalnız o golün kalanında bir alt
@@ -4659,6 +4667,7 @@ class PitchDensity {
     this.canReduceLow = Math.max(floor, 0.61) < Math.min(dpr, 0.72);
     if (!this.canStep) {
       this.midStep = this.midRecovery = this.midOverBudget = this.midDeferred = false;
+      this.midGoalSide = 0;
       this.holdDetail = this.detailTrial = this.fieldStall = this.fieldPressure = false;
     }
     if (!this.level) return dpr;

@@ -2650,3 +2650,70 @@ test("Tampon değişimi, tek küme, ara ve sabit yenilemede denemeyi erken kesme
     assert.ok(q.frames>0,mode);
   }
 });
+
+// Yağmurlu iki hücumda ara boyutta bir tam ölçümün ardından gelen 750 ms.
+// 50 ms'lik takılma ilk hücumda ilk, ikincide ikinci yarım saniyedeydi.
+const goalHalves = [
+  [16.7,16.7,16.6,33.4,16.6,16.7,33.3,16.7,16.6,33.4,16.6,16.7,33.3,16.7,16.6,16.7,50,
+   16.7,33.3,16.7,33.3,16.7,33.4,16.6,16.7,33.3,16.6,16.8,33.3,16.6,16.7,16.6,16.8,16.6],
+  [16.7,33.3,33.4,16.6,16.7,16.6,33.4,16.7,33.3,16.7,16.7,33.3,16.6,16.7,16.7,33.3,33.3,
+   16.6,16.7,16.7,16.6,33.4,16.6,50.1,16.6,16.7,33.3,16.7,16.6,16.7,33.4,16.6,16.7]
+];
+
+function crowdedGoal(q, x, misses = [2,1,1]) {
+  const atGoal = (n,ms) => { for (let i=0; i<n; i++) q.step(ms,true,true,x); };
+  for (const late of misses) midInterval(atGoal,4,late);
+}
+
+for (const [j, times] of goalHalves.entries()) {
+  test(`Kale önünde yük artıp takılma eklenince 750 ms'de geri dönülür (hücum ${j+1})`, () => {
+    for (const side of [-1,1]) {
+      const {q, width, recover, feed} = measuredPitch();
+      recover();
+      if (j) q.step(17,false,true); // Yükseltme denemesi bitmişken de geçerli.
+      crowdedGoal(q,side*11);
+      assert.equal(q.frames,0);
+      for (const ms of times.slice(0,-1)) q.step(ms,true,true,side*13);
+      assert.equal(width(),675);
+      q.step(times.at(-1),true,true,side*13);
+      assert.equal(width(),608);
+      assert.equal(q.frames,0);
+      assert.equal(q.waitForStable,true);
+      feed(168,18);
+      assert.equal(width(),608);
+      feed(84,18);
+      assert.equal(width(),760);
+    }
+  });
+}
+
+test("Tek hücum, farklı kale, mola veya yuvarlama ara boyutu erken düşürmez", () => {
+  for (const mode of ["ilk", "tek dilim", "orta", "ters", "eksik", "mola", "sabit", "yuvarlama", "hafif"]) {
+    const {q, width, recover} = measuredPitch();
+    recover();
+    if (mode!=="ilk") crowdedGoal(q,mode==="orta" ? 9.9 : 12,mode==="tek dilim" ? [4,0,0] : undefined);
+    if (mode==="mola") q.step(17,false,true);
+    if (mode==="sabit") for (let i=0; i<45; i++) q.step(i%2 ? 33.3 : 33.4,true,true,12);
+    const x=mode==="ters" ? -12 : mode==="eksik" ? null : 12;
+    const times=goalHalves[0].slice();
+    if (mode==="yuvarlama") times.splice(16,1,33.4,16.6);
+    if (mode==="hafif") for (const i of [12,6]) times.splice(i,1,16.6,16.7);
+    for (const ms of times) q.step(ms,true,true,x);
+    assert.equal(width(),675,mode);
+  }
+});
+
+test("Önceki ölçümdeki takılma yeni ölçümün 33,4 ms aralıklarına eklenmez", () => {
+  const {q, width, recover} = measuredPitch();
+  recover();
+  q.step(17,false,true); // Yükseltme denemesinin kendi geri dönüş kuralını dışarıda bırak.
+  const atGoal = (n,ms) => { for (let i=0; i<n; i++) q.step(ms,true,true,12); };
+  midInterval(atGoal,4,2);
+  midInterval(atGoal,4,1,true);
+  midInterval(atGoal,4,1);
+  assert.equal(q.frames,0);
+  const times = goalHalves[0].slice();
+  times.splice(16,1,33.4,16.6);
+  for (const ms of times) atGoal(1,ms);
+  assert.equal(width(),675);
+});
