@@ -555,7 +555,7 @@ function rimPath(inset = 0, step = 0.5) {
 }
 const inMouth = (x, z, tol = 0.05) => Math.abs(Math.abs(x) - HX) < tol && Math.abs(z) < GW / 2 + PR * 0.5;
 
-function turfGrid(seed) {
+function turfGrid(seed, perRow = false) {
   const C0 = hexRGB('#227c48'), C1 = hexRGB('#1a683e'), W = hexRGB('#638648'), D = hexRGB('#0b352d');
   const wear = (x, z) => {
     // kale önleri ve orta nokta biraz aşınmış (açık), kenarlar koyu
@@ -622,7 +622,7 @@ function turfGrid(seed) {
         mb.vtx([x, 0, z], up, col(x, z, base));
         if (i && j) quad(k - SW - 2, k - 1, k, k - SW - 1);
       }
-      if (j && (j % 5 === 0 || j === 2 * HZ)) split();
+      if (j && (perRow || j % 5 === 0 || j === 2 * HZ)) split();
     }
   }
   goal(1);
@@ -630,8 +630,17 @@ function turfGrid(seed) {
 }
 
 function turfMesh(X, seed) {
-  const grid = turfGrid(seed);
-  return staticRanges(X, buildIndexed(X, grid), grid.parts, X.surfaceDraw ? 42 : Infinity);
+  const multi = !!X.surfaceDraw;
+  const grid = turfGrid(seed, multi), parts = grid.parts;
+  if (multi) {
+    // Kale kamerasında şeridin yalnız bir ucu görünebilir. Önce beş
+    // sırayı birlikte ele, sınırda kalanları birer metre olarak sına.
+    // İlk ve son parça kale tabanlarıdır, kendi sınırlarını korurlar.
+    for (let i = 1; i < parts.length - 1; i += 5) {
+      parts[i].block = blockBounds(parts, i, Math.min(i + 5, parts.length - 1));
+    }
+  }
+  return staticRanges(X, buildIndexed(X, grid), parts, multi ? 0 : Infinity);
 }
 
 function buildIndexed(X, { mb, ix }) {

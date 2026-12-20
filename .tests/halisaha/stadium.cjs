@@ -13,7 +13,7 @@ function part(a, b, text = src) {
 }
 
 // Gerçek tribün ve çit modellerini üret. Yalnız WebGL yükleme ve çizim çağrılarını taklit et.
-const { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, envModel, environmentMesh, standMeshes, standModel, fenceModel, goalFrameModel, lightMastModel, staticMesh, surfaceDrawExtension, drawStatic, drawEnvironment, groundFillsView, crowdVerts, crowdMesh, crowdVisible, bindCrowd, quadBlocks, quadMesh, visibleQuads, buildNet, drawNet, visibleGoalNet, FENCE_TINT, ContactShadows, goalNetModel, GOAL_NET_BOUNDS } =
+const { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, envModel, environmentMesh, standMeshes, standModel, fenceModel, goalFrameModel, lightMastModel, staticMesh, surfaceDrawExtension, boxInFrame, drawStatic, drawEnvironment, groundFillsView, crowdVerts, crowdMesh, crowdVisible, bindCrowd, quadBlocks, quadMesh, visibleQuads, buildNet, drawNet, visibleGoalNet, FENCE_TINT, ContactShadows, goalNetModel, GOAL_NET_BOUNDS } =
   Function("clamp", "upload", "drawMesh", "detailOn", [
     part("const M = {", "/* ============================ WebGL", engine),
     part("const hexRGB =", "\n", engine), part("const C = (h,", "\n", engine),
@@ -23,7 +23,7 @@ const { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, en
     part("function crowdVerts(", "// sabit tohumlu rastgele"), part("const KY_R =", "\n"),
     part("const { HX, HZ, GW, GH, GD,", "// tribün seyircileri:"),
     "const ONE = [], ONE_M = [];",
-    "return { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, envModel, environmentMesh, standMeshes, standModel, fenceModel, goalFrameModel, lightMastModel, staticMesh, surfaceDrawExtension, drawStatic, drawEnvironment, groundFillsView, crowdVerts, crowdMesh, crowdVisible, bindCrowd, quadBlocks, quadMesh, visibleQuads, buildNet, drawNet, visibleGoalNet, FENCE_TINT, ContactShadows, goalNetModel, GOAL_NET_BOUNDS };"
+    "return { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, envModel, environmentMesh, standMeshes, standModel, fenceModel, goalFrameModel, lightMastModel, staticMesh, surfaceDrawExtension, boxInFrame, drawStatic, drawEnvironment, groundFillsView, crowdVerts, crowdMesh, crowdVisible, bindCrowd, quadBlocks, quadMesh, visibleQuads, buildNet, drawNet, visibleGoalNet, FENCE_TINT, ContactShadows, goalNetModel, GOAL_NET_BOUNDS };"
   ].join("\n"))((v, a, b) => Math.min(b, Math.max(a, v)),
     (_, d, kind) => ({ b: d, n: d.length / ({lit: 10, tex: 8, un: 7})[kind], kind }),
     (calls, r) => calls.push([r.o, r.n]),
@@ -977,6 +977,24 @@ test("Yüksek kamerada bina tabanı, pano ve saçak kalır, yalnız iki arka duv
   }
 });
 
+test("Çoklu çizimde çim şeritlerini daraltmak kale tabanlarını ve saha geometrisini değiştirmez", () => {
+  const wide = turfGrid(71), rows = turfGrid(71, true);
+  assert.deepEqual(rows.mb.d, wide.mb.d);
+  assert.deepEqual(rows.ix, wide.ix);
+  assert.deepEqual(rows.parts[0], wide.parts[0]);
+  assert.deepEqual(rows.parts.at(-1), wide.parts.at(-1));
+  assert.equal(rows.parts.length, 2 + 10 * 25);
+  for (const row of rows.parts.slice(1,-1)) {
+    assert.equal(row.end - row.first, 4 * 6);
+    for (let i = row.first; i < row.end; i++) {
+      const k = rows.ix[i] * 10;
+      for (const axis of [0,2]) {
+        assert.ok(rows.mb.d[k+axis] >= row.lo[axis] && rows.mb.d[k+axis] <= row.hi[axis]);
+      }
+    }
+  }
+});
+
 test("Çim tek komutta çizilir ve yalnız kadraj dışı üçgenler elenir", () => {
   const calls = [];
   const gl = {
@@ -991,6 +1009,7 @@ test("Çim tek komutta çizilir ve yalnız kadraj dışı üçgenler elenir", ()
     }
   };
   const P = M.make(), V = M.make(), vp = M.make();
+  const rows = turfGrid(71,true).parts;
   for (const ext of [null, multi]) {
     const X = { gl, cur:{u:{}}, surfaceDraw:ext };
     const mesh = turfMesh(X, 71), ix = mesh.ib.data, d = mesh.b;
@@ -1015,6 +1034,12 @@ test("Çim tek komutta çizilir ve yalnız kadraj dışı üçgenler elenir", ()
           end = first+n;
         }
         if (x) assert.ok(kept < ix.length);
+        if (ext) {
+          for (const row of rows) {
+            const visible = boxInFrame(row,vp);
+            assert.equal(sent[row.first], +visible, "Kadraj dışındaki çim sırası komşusuyla gönderilmemeli");
+          }
+        }
         for (let i=0; i<ix.length; i+=3) if (!sent[i]) {
           // Her elenen üçgenin üç köşesi aynı ekran kenarının dışında olmalı.
           const outside = (axis,sign) => [i,i+1,i+2].every(j => {
