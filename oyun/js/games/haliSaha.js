@@ -4396,14 +4396,20 @@ class PitchDensity {
     // Doğrudan yükselişte tampon değişiminin tek seferlik maliyetini ayır.
     const directStall = this.level === 1 && !this.fromMid && this.canStep && this.drops >= 2;
     const early = (this.holdDetail || directStall) && this.riseChecks > 0 && stalling && this.elapsed + 1e-6 >= 500;
-    // Ara boyutun ilk ölçümünde hem takılma hem bütçe aşımı varsa ikinci
-    // ölçümün yarısında bir kez kontrol et. İlk 250 ms'de biten ve 500 ms
-    // sonrasında başlayan aşımlar ayrı olmalı. Sabit 30 FPS'yi ayır.
-    const midOverload = this.midStep && this.riseChecks === 1 && this.midRecovery &&
-      this.elapsed + 1e-6 >= 750 && this.elapsed - ms + 1e-6 < 750 &&
-      this.firstMissEnd <= 250 && this.missPeriods === 0b11 && frequentMiss &&
-      this.nearLimit * 4 > this.frames && this.shortFrames * 4 > this.frames;
-    if (!early && !midOverload && this.elapsed + 1e-6 < 1500) return;
+    // Ara boyutta ilk iki yarım saniyeye yayılan yükü ayır. Tek küme
+    // iki dilime taşsa bile aşımlar arasında en az 250 ms olmalı.
+    const midLoad = this.midStep && this.elapsed + 1e-6 >= 750 && this.missPeriods === 0b11 &&
+      frequentMiss && this.shortFrames * 4 > this.frames;
+    const halfway = this.elapsed - ms + 1e-6 < 750;
+    // İlk denemede tampon değişiminin ilk 100 ms'sindeki takılmayı sayma.
+    // Yarıda veya hemen ardından yeni bir takılma gelirse yükü kontrol et.
+    const failedTrial = midLoad && this.riseChecks === 2 && !this.waitForStable &&
+      this.nearLimit * 3 > this.frames && this.drops > 0 && this.lastDropStart >= 100 &&
+      (halfway ? this.firstMissEnd <= 250 : ms > 42 && this.firstMissEnd <= 500);
+    // Önceki ölçümde de takılma varsa ikinci denemede daha hafif yük yeter.
+    const midOverload = midLoad && this.riseChecks === 1 && this.midRecovery &&
+      halfway && this.firstMissEnd <= 250 && this.nearLimit * 4 > this.frames;
+    if (!early && !failedTrial && !midOverload && this.elapsed + 1e-6 < 1500) return;
     // Bütün ölçüm 30 Hz çevresindeyse yalnız zaman damgası yuvarlaması
     // nedeniyle çözünürlüğü düşürme. Süre istatistikleri ham değerleri kullanır.
     if (this.steady30) {
@@ -4460,7 +4466,7 @@ class PitchDensity {
     // birlikte gerçek bir takılma varsa son akıcı ara boyuta dön.
     const detailBusy = this.detailTrial && underLoad && frequentMiss && spread && this.drops > 0;
     this.detailTrial = false;
-    const rollback = this.riseChecks > 0 && (uneven || saturated || stillBusy || repeatedMid || worsening || detailBusy);
+    const rollback = this.riseChecks > 0 && (uneven || saturated || failedTrial || stillBusy || repeatedMid || worsening || detailBusy);
     // Santradan sonra 16,7 ve 33,4 ms aralıkları ortalamayı 25 ms altında
     // tutabilir. İki tam ölçümde de sık bütçe aşımıyla birlikte takılma
     // veya belirgin hız farkı ara boyutu denemek için yeterli. Sabit

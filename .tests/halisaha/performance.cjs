@@ -2286,3 +2286,69 @@ test("Kısa kenarda 240 piksel sınırı aynı boyuta ikinci kez düşürmez", (
   assert.equal(q.level,2);
   assert.equal(width(),426);
 });
+
+// Yağmurlu 5'e 5, 608 → 675 piksel denemesinin ilk 750 ms'si.
+// İlk atakta takılma erkenden, ikincide 750 ms geçildikten sonra geldi.
+const midProbeEarly = [
+  16.7,33.3,16.6,33.4,16.7,16.6,50,16.7,33.3,33.4,16.6,16.7,16.6,16.7,33.3,33.3,
+  16.7,16.7,33.3,16.7,16.6,33.3,33.4,33.4,16.6,16.7,33.3,16.7,16.6,33.4,16.6,33.3
+];
+const midProbeLate = [
+  16.6,16.7,33.3,16.7,16.7,16.6,16.7,33.3,16.7,16.7,16.6,16.7,33.3,16.7,33.3,16.7,
+  16.6,16.7,33.4,16.7,33.3,16.6,33.4,16.6,33.4,16.7,33.3,16.6,33.4,16.6,33.3,33.4,16.6,16.8
+];
+
+test("Ara boyutun ilk denemesinde yaygın yük ve takılma birlikteyse yarıda geri dön", () => {
+  const {q, recover, width, feed} = measuredPitch();
+  recover();
+  for (const ms of midProbeEarly.slice(0,-1)) feed(1,ms);
+  assert.equal(width(),675);
+  feed(1,midProbeEarly.at(-1));
+  assert.equal(width(),608);
+  assert.equal(q.frames,0);
+  assert.equal(q.waitForStable,true);
+  feed(168,18);
+  assert.equal(width(),608);
+  feed(84,18);
+  assert.equal(width(),760);
+});
+
+test("Ara boyutta 750 ms sonrasında ilk gerçek takılmaya kadar çözünürlük korunur", () => {
+  const {q, recover, width, feed} = measuredPitch();
+  recover();
+  for (const ms of midProbeLate) feed(1,ms);
+  assert.equal(width(),675);
+  feed(1,49.9);
+  assert.equal(width(),608);
+  assert.equal(q.frames,0);
+});
+
+test("Tampon değişimi, tek küme, ara ve sabit yenilemede denemeyi erken kesme", () => {
+  for (const mode of ["tampon","yuvarlama","küme","sınırda küme","ara","ekran","sabit","toparlandı"]) {
+    const {q, recover, width, feed} = measuredPitch();
+    recover();
+    const frames = midProbeEarly.slice();
+    if (mode==="tampon") [frames[1],frames[6]] = [frames[6],frames[1]];
+    if (mode==="yuvarlama") frames[6]=33.4;
+    if (mode==="küme") frames.sort((a,b)=>b-a);
+    if (mode==="sınırda küme") {
+      // Aşımlar 500 ms sınırının iki tarafında ama aralarında 250 ms yok.
+      frames.fill(16.7,0,16);
+      frames.fill(33.3,16,20);
+      frames.fill(33.4,20,25);
+      frames[25] = 50;
+      frames.fill(33.3,26);
+    }
+    if (mode==="sabit") frames.fill(33.4);
+    for (const [i,ms] of frames.entries()) {
+      if (mode==="ara" && i===16) q.step(16,false,true);
+      if (mode==="ekran" && i===16) {
+        q.fit(1.1,568,300);
+        q.step(16,false,true);
+      }
+      feed(1,mode==="toparlandı" && i>15 ? 16.7 : ms);
+    }
+    assert.equal(width(),mode==="ekran" ? 608 : 675,mode);
+    assert.ok(q.frames>0,mode);
+  }
+});
