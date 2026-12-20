@@ -1161,30 +1161,78 @@ function drawFenceNet(X, net, vp) {
   if (visibleQuads(net, vp)) drawNet(X, net, 0.55, FENCE_TINT);
 }
 
-// Mobilde gölge disklerini aynı sırayla, tek dinamik tampon yüklemesiyle çiz.
-// Köşe renkleri siyah kalır. Merkezdeki 0,42 alfa, nesnenin opaklığıyla çarpılır.
+// Her disk için merkezi ve 17 çevre noktasını bir kez gönder. Kapanış
+// noktasını ayrı tutarak eski diskin sin(2π) değerini de koru.
 class ContactShadows {
   constructor() {
-    const mb = new MB('un');
-    mb.disc(0, 0, 0, 1, 1, 16, [0, 0, 0, 0.42], [0, 0, 0, 0]);
-    this.disc = new Float32Array(mb.d);
+    this.rim = new Float32Array(17 * 2);
+    for (let i = 0; i <= 16; i++) {
+      const angle = i / 16 * TAU;
+      this.rim[2 * i] = Math.cos(angle);
+      this.rim[2 * i + 1] = Math.sin(angle);
+    }
+    this.bounds = { lo: [0, 0, 0], hi: [0, 0, 0] };
     this.data = new Float32Array(0);
   }
-  begin(capacity) {
-    const size = this.disc.length * capacity;
-    if (this.data.length < size) this.data = new Float32Array(size);
+  begin(capacity, vp) {
+    this.vp = vp;
     this.count = 0;
+    this.used = 0;
+    if (this.data.length >= capacity * 18 * 7) return;
+    this.data = new Float32Array(capacity * 18 * 7);
+    this.indices = new Uint16Array(capacity * 48);
+    for (let disk = 0, j = 0; disk < capacity; disk++) {
+      const center = disk * 18;
+      for (let i = 1; i <= 16; i++) {
+        this.indices[j++] = center;
+        this.indices[j++] = center + i;
+        this.indices[j++] = center + i + 1;
+      }
+    }
+    this.upload = true;
   }
   add(x, y, z, radius, opacity) {
-    const { disc, data } = this;
-    let j = this.count * 7;
-    for (let i = 0; i < disc.length; i += 7, j += 7) {
-      data[j] = x + radius * disc[i];
+    // Oyuncunun yerine diskin tamamını sına. Merkez ekran dışında
+    // olsa bile gölgenin kenarı sahada görünebilir.
+    const { lo, hi } = this.bounds;
+    lo[0] = x - radius; hi[0] = x + radius;
+    lo[1] = hi[1] = y;
+    lo[2] = z - radius; hi[2] = z + radius;
+    if (this.vp && !boxInFrame(this.bounds, this.vp)) return;
+
+    const { rim, data } = this;
+    let j = this.used;
+    data[j] = x; data[j + 1] = y; data[j + 2] = z;
+    data[j + 6] = Math.fround(0.42) * opacity;
+    j += 7;
+    for (let i = 0; i < rim.length; i += 2, j += 7) {
+      data[j] = x + radius * rim[i];
       data[j + 1] = y;
-      data[j + 2] = z + radius * disc[i + 2];
-      data[j + 6] = opacity * disc[i + 6];
+      data[j + 2] = z + radius * rim[i + 1];
     }
-    this.count += disc.length / 7;
+    this.used = j;
+    this.count += 48;
+  }
+  draw(X) {
+    if (!this.count) return;
+    const gl = X.gl, u = X.cur.u;
+    this.ib ||= gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ib);
+    if (this.upload) {
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, this.indices, gl.STATIC_DRAW);
+      this.upload = false;
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, X.dyn2);
+    gl.bufferData(gl.ARRAY_BUFFER, this.data.subarray(0, this.used), gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 28, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 28, 12);
+    gl.disableVertexAttribArray(2);
+    X.lastBuf = X.dyn2;
+    gl.uniformMatrix4fv(u.uM, false, ONE_M);
+    gl.uniform1f(u.uAdd, 0);
+    gl.uniform1f(u.uAlpha, 1);
+    gl.drawElements(gl.TRIANGLES, this.count, gl.UNSIGNED_SHORT, 0);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
   }
 }
 
@@ -8436,8 +8484,8 @@ Object.assign(Game.prototype, {
     const m = mt.a;
     const batchContacts = this.eco || this.q?.lv >= 4;
     if (batchContacts) {
-      const shadows = this.contacts ||= new ContactShadows();
-      shadows.begin(this.ents.length + 1);
+      const shadows = X.contacts ||= new ContactShadows();
+      shadows.begin(this.ents.length + 1, mt.VP);
       this.ents.forEach(e => {
         const a = this.drawPose(e, replay);
         if (a) shadows.add(a.x, 0.012, a.z, 0.5, 0.42);
@@ -8463,10 +8511,10 @@ Object.assign(Game.prototype, {
       const radius = 0.56 - 0.17 * close;
       const opacity = 0.24 + 0.54 * close;
       if (batchContacts) {
-        const shadows = this.contacts;
+        const shadows = X.contacts;
         shadows.add(B.x, 0.014, B.z, radius, opacity);
         gl.uniform3fv(X.un.u.uTint, ONE3);
-        drawDynamic(X, X.dyn2, shadows.data, shadows.count, false);
+        shadows.draw(X);
       } else {
         M.set(m, B.x, 0.014, B.z, 0, 0, 0, radius, 1, radius);
         drawMesh(X, this.res.shadow, m, ONE3, opacity);
@@ -9273,6 +9321,7 @@ Object.assign(Game.prototype, {
           this.X.gl.deleteBuffer(this.X.weatherMesh.b);
           this.X.gl.deleteBuffer(this.X.weatherMesh.ib);
         }
+        if (this.X.contacts?.ib) this.X.gl.deleteBuffer(this.X.contacts.ib);
         this.X.surface?.release();
         this.res?.dispose();
         this.X.gl.getExtension('WEBGL_lose_context')?.loseContext();

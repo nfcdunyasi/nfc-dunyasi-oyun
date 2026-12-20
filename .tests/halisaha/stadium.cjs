@@ -418,7 +418,7 @@ test("Temas gölgeleri tek tampondadır, topun yarıçapı ve alfa geçişi koru
   batch.add(8, 0.014, -4, 0.39, 0.78);
   assert.equal(batch.count, 13 * 16 * 3);
   for (let i = 0; i < batch.count; i++) {
-    const j = i * 7, slot = Math.floor(i / 48), ball = slot === 12;
+    const j = batch.indices[i] * 7, slot = Math.floor(i / 48), ball = slot === 12;
     const dx = data[j] - (ball ? 8 : slot - 5), dz = data[j+2] - (ball ? -4 : 3);
     near(data[j+1], ball ? 0.014 : 0.012);
     near(Math.hypot(dx, dz), i % 3 === 0 ? 0 : ball ? 0.39 : 0.5);
@@ -431,7 +431,7 @@ test("Temas gölgeleri tek tampondadır, topun yarıçapı ve alfa geçişi koru
   near(data[6], 0.42 * 0.24);
   near(data[7], 0.56);
   batch.begin(14);
-  assert.ok(batch.data.length >= 14 * 48 * 7);
+  assert.ok(batch.data.length >= 14 * 18 * 7);
   assert.equal(batch.count, 0);
 });
 
@@ -1371,4 +1371,69 @@ test("Azaltılmış hareket tercihinde yağmur ve ses sürer, parlama olmaz", ()
   assert.equal(g.ltK, 0);
   tick(1.5);
   assert.deepEqual(sounds, ["thunder"]);
+});
+
+test("Gölgenin merkezi dışarıda olsa da çim üzerindeki görünür kenarı kaybolmaz", () => {
+  const batch = new ContactShadows();
+  // x ve z düzlemlerinde [-1, 1] aralığı, y sabit.
+  const vp = new Float32Array([1,0,0,0, 0,0,0,0, 0,1,0,0, 0,0,0,1]);
+  batch.begin(8, vp);
+  for (const s of [-1, 1]) {
+    batch.add(s * 1.6, 0.012, 0, 0.5, 0.42);
+    batch.add(0, 0.014, s * 1.6, 0.56, 0.24);
+  }
+  assert.equal(batch.count, 0);
+  batch.draw({}); // Boş grupta WebGL çağrısı yapılmaz.
+  for (const s of [-1, 1]) {
+    batch.add(s * 1.49, 0.012, 0, 0.5, 0.42);
+    batch.add(0, 0.014, s * 1.55, 0.56, 0.24);
+  }
+  assert.equal(batch.count, 4 * 48);
+});
+
+test("Oyuncu ve top disklerinin ortak köşeleri eski üçgenleri aynı sırayla üretir", () => {
+  const batch = new ContactShadows(), mb = new MB("un");
+  mb.disc(0, 0, 0, 1, 1, 16, [0, 0, 0, 0.42], [0, 0, 0, 0]);
+  const disc = new Float32Array(mb.d);
+  batch.begin(13);
+  for (let k = 0; k < 13; k++) {
+    const x = k - 6, y = k < 12 ? 0.012 : 0.014, z = k % 3 - 1;
+    const r = k < 12 ? 0.5 : 0.39, alpha = k < 12 ? 0.42 : 0.78;
+    batch.add(x, y, z, r, alpha);
+    for (let i = 0; i < 48; i++) {
+      const j = batch.indices[k * 48 + i] * 7;
+      assert.deepEqual(batch.data.slice(j, j + 7), new Float32Array([
+        x + r * disc[7 * i], y, z + r * disc[7 * i + 2], 0, 0, 0, alpha * disc[7 * i + 6]
+      ]));
+    }
+  }
+  assert.equal(batch.data.length, 13 * 18 * 7);
+});
+
+test("Gölge indeksleri yalnız kapasite büyüdüğünde yüklenir, sonraki çizimde bağ kalmaz", () => {
+  const batch = new ContactShadows(), uploads = [], draws = [];
+  const indexBuffer = {}, dynamic = {};
+  let bound = null, created = 0;
+  const X = { cur: { u: {} }, dyn2: dynamic, gl: {
+    ELEMENT_ARRAY_BUFFER: "indices", ARRAY_BUFFER: "vertices", TRIANGLES: 4, UNSIGNED_SHORT: 5123,
+    createBuffer() { created++; return indexBuffer; },
+    bindBuffer(k, b) { if (k === "indices") bound = b; else assert.equal(b, dynamic); },
+    bufferData(k, data) { uploads.push([k, data.length]); },
+    enableVertexAttribArray() {}, disableVertexAttribArray() {}, vertexAttribPointer() {},
+    uniformMatrix4fv() {}, uniform1f() {},
+    drawElements(...args) { assert.equal(bound, indexBuffer); draws.push(args); }
+  }};
+  for (const cap of [3, 1, 4]) {
+    batch.begin(cap);
+    batch.add(0, 0.012, 0, 0.5, 0.42);
+    if (cap > 1) batch.add(2, 0.014, 1, 0.5, 0.6);
+    batch.draw(X);
+    assert.equal(bound, null);
+  }
+  assert.equal(created, 1);
+  assert.deepEqual(draws, [[4, 96, 5123, 0], [4, 48, 5123, 0], [4, 96, 5123, 0]]);
+  assert.deepEqual(uploads, [
+    ["indices", 3 * 48], ["vertices", 2 * 18 * 7], ["vertices", 18 * 7],
+    ["indices", 4 * 48], ["vertices", 2 * 18 * 7]
+  ]);
 });
