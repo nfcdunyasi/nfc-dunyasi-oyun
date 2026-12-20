@@ -1513,6 +1513,52 @@ function steadyPitch() {
   return stage;
 }
 
+// Yağmurda 5'e 5, kale önündeki 1.774–1.830. aralıklar. Takılmaların
+// üçü de 42 ms üstünde, bütçe aşımları üç yarım saniyeye yayılıyor.
+const crowdedBox = [
+  16.7,16.6,16.7,16.6,33.4,33.3,16.6,33.4,33.3,16.7,33.4,16.6,33.3,16.7,33.3,
+  33.4,16.6,33.4,16.6,33.4,33.2,16.8,16.6,50.1,16.6,33.3,33.4,16.6,33.3,16.7,
+  33.3,33.4,16.7,49.9,16.7,33.3,33.3,33.4,33.4,50,16.6,33.4,33.3,33.3,16.6,
+  33.4,33.3,33.3,16.8,16.6,33.3,16.7,16.6,16.7,16.7,33.3,16.7
+];
+
+test("Hafif süzmede üç dilime yayılan ağır takılma ilk tam ölçümde ara boyuta döner", () => {
+  const {q,width,feed} = steadyPitch();
+  assert.equal(q.holdDetail,true);
+  assert.equal(q.fieldStall,false);
+  for (const ms of crowdedBox) {
+    assert.equal(width(),760);
+    feed(1,ms);
+  }
+  assert.equal(width(),675);
+  assert.equal(q.waitForStable,true);
+  assert.equal(q.fieldStall,false);
+  assert.equal(q.missPeriods,0);
+  feed(168,18);
+  assert.equal(width(),675);
+  feed(84,18);
+  assert.equal(width(),760);
+});
+
+test("Bir dilimdeki yığılma, kesinti ve tam süzme tek ölçümde çözünürlüğü düşürmez", () => {
+  for (const mode of ["yığılma","mola","süzme","iki takılma","ekran"]) {
+    const {q,width,feed} = mode==="süzme" ? fullDetailPitch() : steadyPitch();
+    const times = [...crowdedBox];
+    if (mode==="yığılma") {
+      times.sort((a,b)=>b-a);
+      times.fill(33.3,12,15);
+    }
+    if (mode==="iki takılma") times[times.indexOf(50)]=33.4;
+    for (const [i,ms] of times.entries()) {
+      if (mode==="mola" && i===30) q.step(17,false,true);
+      if (mode==="ekran" && i===30) q.fit(1.1,640,280);
+      feed(1,ms);
+    }
+    assert.equal(width(),760,mode);
+    assert.equal(q.waitForStable,false,mode);
+  }
+});
+
 // Yağmurlu 5'e 5 maçın 1.357–1.414. aralıkları, aynı süreler gruplanmış.
 function busyField(feed) {
   feed(17,16.7); feed(10,16.6); feed(2,33.2); feed(15,33.3); feed(13,33.4); feed(1,50);

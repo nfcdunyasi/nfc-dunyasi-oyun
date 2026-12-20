@@ -4216,9 +4216,9 @@ class PitchDensity {
     else if (ms > 25) this.nearLimit++;
     if (ms > 33.3 + 1e-6) {
       this.overBudget++;
-      // Boyut ve süzme denemelerinde her yarım saniye için bir bit. Aralığın
-      // başladığı dilimi say ki tek gecikme iki dilime yazılmasın.
-      if ((this.midStep && this.riseChecks) || this.detailTrial) {
+      // Her yarım saniye için bir bit. Aralığın başladığı dilimi say
+      // ki tek gecikme iki dilime yazılmasın.
+      if (this.level === 1 || this.midStep) {
         this.missPeriods |= 1 << Math.floor((this.elapsed - ms + 1e-6) / 500);
       }
     }
@@ -4295,7 +4295,10 @@ class PitchDensity {
       (!this.riseChecks || (this.holdDetail && this.riseChecks === 1)) &&
       frequentMiss && underLoad && this.nearLimit * 10 <= this.frames * 9 &&
       (this.drops > 0 || this.shortFrames * 4 > this.frames);
-    const returnToMid = this.fieldStall && fieldStall && this.slow < 2 && mean <= 37.5;
+    // Süzme zaten hafifse ve boyut denemesi bittiyse, yoğun takılma
+    // ile birlikte üç dilimde de gecikme varsa ikinci ölçümü bekleme.
+    const sustainedField = this.holdDetail && !this.riseChecks && saturated && uneven && spread;
+    const returnToMid = (this.fieldStall || sustainedField) && fieldStall && this.slow < 2 && mean <= 37.5;
     // 0,72'de ağır yük ölçümün tamamına yayılıyorsa 1,5 sn daha bekleme.
     // İlk ve son takılmanın kendi sürelerini aralığa katma. Sabit düşük
     // FPS ile karıştırmamak için en az %10 hızlı kare de arıyoruz.
