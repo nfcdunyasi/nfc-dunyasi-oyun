@@ -1025,13 +1025,14 @@ function boxInFrame({ lo, hi }, m) {
 
 // Pano, kafes ağı ve seyirci dörtgenlerinin sırasını koruyarak sabit bloklar oluştur.
 // Seyirciler kameraya döner, zıplar. Bayraklar 2,05 m yana ve 0,41 m öne dalgalanır.
-function quadBlocks(data, stride, crowd = false, group = 16) {
+function quadBlocks(data, stride, crowd = false, group = 16, indices) {
   const step = group * 6;
-  const parts = [], count = data.length / stride;
+  const parts = [], count = indices ? indices.length : data.length / stride;
   for (let first = 0; first < count; first += step) {
     const end = Math.min(first + step, count);
     const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-    for (let i = first * stride; i < end * stride; i += stride) {
+    for (let j = first; j < end; j++) {
+      const i = (indices ? indices[j] : j) * stride;
       for (let k = 0; k < 3; k++) {
         lo[k] = Math.min(lo[k], data[i + k]);
         hi[k] = Math.max(hi[k], data[i + k]);
@@ -1124,7 +1125,7 @@ function visibleQuads(mesh, vp, limit = mesh.count ?? mesh.n) {
 // Fileler dünya konumunda ve ışıksız. Yalnız XYZ ve UV yükle.
 // Çitte kutular, saydam üçgenlerin özgün sırasına göre hesaplanır.
 function buildNet(X, { mb, ix }, group) {
-  const parts = group && quadBlocks(mb.d, 8, false, group);
+  const parts = group && quadBlocks(mb.d, 8, false, group, ix);
   if (!ix) ix = indexStatic(mb)?.ix;
   const gl = X.gl, src = mb.d;
   const n = src.length / 8;
@@ -1137,7 +1138,7 @@ function buildNet(X, { mb, ix }, group) {
   gl.bindBuffer(gl.ARRAY_BUFFER, mesh.b);
   gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
   if (ix) addIndices(X, mesh, ix);
-  if (parts) { mesh.parts = parts; mesh.range = { o: 0, n: 0 }; }
+  if (parts) { mesh.parts = parts; mesh.range = { o: 0, n: mesh.count }; }
   return mesh;
 }
 
@@ -1157,8 +1158,14 @@ function drawNet(X, mesh, alpha, tint) {
 }
 
 const FENCE_TINT = [0.85, 1, 0.9];
-function drawFenceNet(X, net, vp) {
-  if (visibleQuads(net, vp)) drawNet(X, net, 0.55, FENCE_TINT);
+function visibleGoalNet(net, vp, k, moving) {
+  if (!boxInFrame(GOAL_NET_BOUNDS[k], vp)) return false;
+  // Duran filede 12 arka sütun, tavan ve iki yan yüz ayrı sınanır.
+  // Darbe boyunca köşeler yer değiştirir. Tekrarda da tam ağı kullan.
+  if (!moving) return visibleQuads(net, vp);
+  net.range.o = 0;
+  net.range.n = net.count;
+  return true;
 }
 
 // Her disk için merkezi ve 17 çevre noktasını bir kez gönder. Kapanış
@@ -7352,7 +7359,7 @@ Object.assign(Game.prototype, {
     // Çoklu çizim yoksa görünen ilk ve son çubuk arasını tek çağrıda tut.
     W.goalF = [-1, 1].map(s => staticMesh(X,
       (mb, split) => goalFrameModel(mb, s, split), true, X.surfaceDraw ? 24 : Infinity));
-    W.goalN = [-1, 1].map(s => buildNet(X, goalNetModel(new MB('tex'), s)));
+    W.goalN = [-1, 1].map(s => buildNet(X, goalNetModel(new MB('tex'), s), 12));
     W.masts = staticMesh(X, (mb, split) => {
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
         lightMastModel(mb, sx * (HX + 3.6), sz * (HZ + 3.4), glow, split);
@@ -8603,28 +8610,8 @@ Object.assign(Game.prototype, {
       }
     }
     gl.disable(gl.POLYGON_OFFSET_FILL);
-    // fileler (dokulu, saydam)
-    useProg(X, this.netProg, F, tod);
-    gl.uniform2f(this.netProg.u.uFogR, fogA, fogB);
-    gl.enableVertexAttribArray(0); gl.enableVertexAttribArray(1);
-    gl.disableVertexAttribArray(2);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.uniform1i(this.netProg.u.uTex, 0);
-    const uHit = this.netProg.u.uHit;
-    gl.uniform4f(uHit, 0, 0, 0, 0);
-    gl.bindTexture(gl.TEXTURE_2D, this.tex.fence);
-    for (const f of W.fence) {
-      if (both || f.sd !== c.side) drawFenceNet(X, f.N, mt.VP);
-    }
-    gl.bindTexture(gl.TEXTURE_2D, this.tex.gnet);
-    const netTime = this.rpOn && this.rp ? this.rp.time : this.time;
-    for (let k = 0; k < 2; k++) {
-      if (!boxInFrame(GOAL_NET_BOUNDS[k], mt.VP)) continue;
-      const hit = this.netHits[k], age = hit ? netTime - hit.at : -1;
-      if (age >= 0 && age < 0.9) gl.uniform4f(uHit, hit.y, hit.z, age, hit.power);
-      else gl.uniform4f(uHit, 0, 0, 0, 0);
-      drawNet(X, W.goalN[k], 0.85, ONE3);
-    }
+    // Kadrajda file yoksa ayrı programa ve dokulara geçme.
+    this.drawNets(F, tod, fogA, fogB, both ? null : c.side);
     // katkılı: ışık konileri, projektör parıltıları, iz, parçacıklar
     drawBeams(X, this.beamProg, F, tod, fogA, fogB, distant ? W.wideCones : W.cones);
     // sen oku
@@ -8653,6 +8640,47 @@ Object.assign(Game.prototype, {
     gl.disable(gl.BLEND);
     if (surface) { X.surface.end(); return; }
     postFX(X, Wp, Hp, snow ? { bloom: 0.62, th: 0.8, white: 0.2, sat: 0.8, con: 0.17, vig: 0.85 } : rain ? { bloom: 0.66, th: 0.8, white: 0.18, sat: 0.84, con: 0.22, vig: 0.9 } : tod.stars ? { bloom: 0.62, th: 0.82, white: 0.16, sat: 0.94, con: 0.2, vig: 0.85 } : { bloom: 0.48, th: 0.84, white: 0.22, sat: 0.96, con: 0.17, vig: 0.75 });
+  },
+  drawNets(F, tod, fogA, fogB, hiddenSide) {
+    const { X, W, netProg } = this, gl = X.gl;
+    let fences = 0, goals = 0, moving = 0;
+    for (let i = 0; i < W.fence.length; i++) {
+      const f = W.fence[i];
+      if (f.sd !== hiddenSide && visibleQuads(f.N, F.VP)) fences |= 1 << i;
+    }
+    const time = this.rpOn && this.rp ? this.rp.time : this.time;
+    for (let k = 0; k < W.goalN.length; k++) {
+      const hit = this.netHits[k], age = hit ? time - hit.at : -1;
+      const active = age >= 0 && age < 0.9;
+      if (visibleGoalNet(W.goalN[k], F.VP, k, active)) {
+        goals |= 1 << k;
+        if (active) moving |= 1 << k;
+      }
+    }
+    if (!fences && !goals) return;
+    useProg(X, netProg, F, tod);
+    gl.uniform2f(netProg.u.uFogR, fogA, fogB);
+    gl.enableVertexAttribArray(0); gl.enableVertexAttribArray(1);
+    gl.disableVertexAttribArray(2);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(netProg.u.uTex, 0);
+    const uHit = netProg.u.uHit;
+    if (fences) {
+      gl.uniform4f(uHit, 0, 0, 0, 0);
+      gl.bindTexture(gl.TEXTURE_2D, this.tex.fence);
+      for (let i = 0; i < W.fence.length; i++) {
+        if (fences & (1 << i)) drawNet(X, W.fence[i].N, 0.55, FENCE_TINT);
+      }
+    }
+    if (!goals) return;
+    gl.bindTexture(gl.TEXTURE_2D, this.tex.gnet);
+    for (let k = 0; k < W.goalN.length; k++) {
+      if (!(goals & (1 << k))) continue;
+      const hit = this.netHits[k];
+      if (moving & (1 << k)) gl.uniform4f(uHit, hit.y, hit.z, time - hit.at, hit.power);
+      else gl.uniform4f(uHit, 0, 0, 0, 0);
+      drawNet(X, W.goalN[k], 0.85, ONE3);
+    }
   },
   // yağmur çizgileri + zemin halkaları (alfa harmanlı, derinlik yazmaz)
   drawRain(F, tod, c) {

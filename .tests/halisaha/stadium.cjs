@@ -13,7 +13,7 @@ function part(a, b, text = src) {
 }
 
 // Gerçek tribün ve çit modellerini üret. Yalnız WebGL yükleme ve çizim çağrılarını taklit et.
-const { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, envModel, environmentMesh, standModel, fenceModel, goalFrameModel, lightMastModel, staticMesh, surfaceDrawExtension, drawStatic, drawEnvironment, groundFillsView, crowdVerts, crowdMesh, crowdVisible, bindCrowd, quadBlocks, quadMesh, visibleQuads, buildNet, drawNet, drawFenceNet, ContactShadows, goalNetModel, GOAL_NET_BOUNDS } =
+const { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, envModel, environmentMesh, standModel, fenceModel, goalFrameModel, lightMastModel, staticMesh, surfaceDrawExtension, drawStatic, drawEnvironment, groundFillsView, crowdVerts, crowdMesh, crowdVisible, bindCrowd, quadBlocks, quadMesh, visibleQuads, buildNet, drawNet, visibleGoalNet, FENCE_TINT, ContactShadows, goalNetModel, GOAL_NET_BOUNDS } =
   Function("clamp", "upload", "drawMesh", "detailOn", [
     part("const M = {", "/* ============================ WebGL", engine),
     part("const hexRGB =", "\n", engine), part("const C = (h,", "\n", engine),
@@ -23,7 +23,7 @@ const { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, en
     part("function crowdVerts(", "// sabit tohumlu rastgele"), part("const KY_R =", "\n"),
     part("const { HX, HZ, GW, GH, GD,", "// tribün seyircileri:"),
     "const ONE = [], ONE_M = [];",
-    "return { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, envModel, environmentMesh, standModel, fenceModel, goalFrameModel, lightMastModel, staticMesh, surfaceDrawExtension, drawStatic, drawEnvironment, groundFillsView, crowdVerts, crowdMesh, crowdVisible, bindCrowd, quadBlocks, quadMesh, visibleQuads, buildNet, drawNet, drawFenceNet, ContactShadows, goalNetModel, GOAL_NET_BOUNDS };"
+    "return { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, envModel, environmentMesh, standModel, fenceModel, goalFrameModel, lightMastModel, staticMesh, surfaceDrawExtension, drawStatic, drawEnvironment, groundFillsView, crowdVerts, crowdMesh, crowdVisible, bindCrowd, quadBlocks, quadMesh, visibleQuads, buildNet, drawNet, visibleGoalNet, FENCE_TINT, ContactShadows, goalNetModel, GOAL_NET_BOUNDS };"
   ].join("\n"))((v, a, b) => Math.min(b, Math.max(a, v)),
     (_, d, kind) => ({ b: d, n: d.length / ({lit: 10, tex: 8, un: 7})[kind], kind }),
     (calls, r) => calls.push([r.o, r.n]),
@@ -1073,6 +1073,46 @@ test("Kale filesinde beş bileşen tüm konumları, gözleri ve darbe sırasın�
   }
 });
 
+function netPass(X, W) {
+  const render = Function("useProg","visibleQuads","visibleGoalNet","drawNet","FENCE_TINT","ONE3",
+    "return ({" + part("  drawNets(F,", "  // yağmur çizgileri") + "}).drawNets;")(
+    (_, program) => { X.cur = program; X.passes++; }, visibleQuads, visibleGoalNet, drawNet, FENCE_TINT, [1,1,1]);
+  X.passes = 0;
+  X.hits = [];
+  X.textures = [];
+  Object.assign(X.gl, {
+    uniform1i() {}, uniform1f() {}, uniform2f() {}, uniform3fv() {},
+    activeTexture() {}, disableVertexAttribArray() {},
+    bindTexture(_, tex) { X.textures.push(tex); },
+    uniform4f(_, ...v) { X.hits.push(v); }
+  });
+  const g = { X, W, netHits:[], netProg:{u:{uTint:1,uAlpha:2}}, tex:{fence:"çit",gnet:"file"}, render };
+  return g;
+}
+
+test("Kadraj dışında file programı açılmaz, tekrarda darbe saati ile doku sırası korunur", () => {
+  const X = stadiumContext(false);
+  const W = {fence:[],goalN:[-1,1].map(side=>buildNet(X,goalNetModel(new MB("tex"),side),12))};
+  const g = netPass(X,W);
+  const VP=M.make(), P=M.make(), V=M.make();
+  M.persp(P,0.52,1,0.4,420);
+  M.look(V,0,1,0,0,1,12);
+  M.mul(VP,P,V);
+  g.render({VP}, {},48,160,1);
+  assert.equal(X.passes,0);
+  assert.deepEqual(X.textures,[]);
+  M.look(V,12,1,0,21,1,0);
+  M.mul(VP,P,V);
+  Object.assign(g,{time:10,rpOn:true,rp:{time:3.5},netHits:[null,{at:3,y:1,z:-1,power:0.8}]});
+  g.render({VP}, {},48,160,1);
+  assert.deepEqual(X.textures,["file"]);
+  assert.deepEqual(X.hits,[[1,-1,0.5,0.8]]);
+  assert.deepEqual(X.calls,[[0,W.goalN[1].count]]);
+  g.rpOn=false;
+  g.render({VP}, {},48,160,1);
+  assert.deepEqual(X.hits[1],[0,0,0,0]);
+});
+
 test("Kafes filesinin iki kale arasındaki boşluğu, sırası, saydamlığı ve indeks başlangıcı korunur", () => {
   const build=Function("X","W","MB","staticMesh","buildNet","fenceModel",
     part("    W.fence = ", "    W.goalF = "));
@@ -1080,11 +1120,13 @@ test("Kafes filesinin iki kale arasındaki boşluğu, sırası, saydamlığı ve
   build(X,W,MB,staticMesh,buildNet,fenceModel);
   const P=M.make(), V=M.make(), vp=M.make();
   M.persp(P,0.56,0.5,0.4,420);
+  const game=netPass(X,{fence:[],goalN:[]});
   let tint,alpha,partial=false;
   X.cur={u:{uTint:1,uAlpha:2}};
   X.gl.uniform1f=(_,a)=>{alpha=a;};
   X.gl.uniform3fv=(_,v)=>{tint=[...v];};
   for (const {sd,N} of W.fence) {
+    game.W.fence=[{sd,N}];
     const raw=new MB("tex");
     fenceModel(new MB(),raw,sd,()=>{});
     assert.ok(N.ib && N.n<N.count);
@@ -1098,14 +1140,14 @@ test("Kafes filesinin iki kale arasındaki boşluğu, sırası, saydamlığı ve
       // Karşılıklı kaleler tek sınır kutusunda birleşirse bu açı yanlışlıkla file çizer.
       M.look(V,0,2,0,0,2,12);
       M.mul(vp,P,V);
-      drawFenceNet(X,N,vp);
+      game.render({VP:vp}, {},48,160,null);
       assert.deepEqual(X.calls,[]);
     }
     for (const x of [-18,-9,0,9,18]) {
       M.look(V,x,2,0,x,2,(sd||1)*12);
       M.mul(vp,P,V);
       X.calls.length=0;
-      drawFenceNet(X,N,vp);
+      game.render({VP:vp}, {},48,160,null);
       const expected=visibleQuads(N,vp);
       assert.deepEqual(X.calls,expected?[[N.range.o,N.range.n]]:[]);
       if (expected) {
@@ -1535,5 +1577,33 @@ test("Santradan oyuna geçerken aynı çevre programı çizgileri ve asfaltı ç
       render.call(game, X, W, mt, env, { sub }, width);
       assert.deepEqual(calls, [["fog", 48, 160], env, env, sub === "live"]);
     }
+  }
+});
+
+test("Duran file kadraj sınırında indeks sırasını korur, darbe ve tekrar tam ağı geri getirir", () => {
+  const P = M.make(), V = M.make(), vp = M.make();
+  M.persp(P,0.45,0.7,0.4,420);
+  for (const side of [-1, 1]) {
+    const X = stadiumContext(false), k = side < 0 ? 0 : 1;
+    const net = buildNet(X, goalNetModel(new MB("tex"), side), 12);
+    const data = net.b.data, ix = net.ib.data;
+    assert.equal(net.parts.length,15);
+    let seen = 0, clipped = 0;
+    for (let i = -15; i <= 15; i++) {
+      M.look(V, side * 14, 1.8, 0, side * 21, 1, i / 2);
+      M.mul(vp,P,V);
+      const visible = visibleGoalNet(net,vp,k,false);
+      if (visible && net.range.n < ix.length) clipped++;
+      for (let j = 0; j < ix.length; j++) {
+        const p = ix[j]*5;
+        const dot = a => vp[a]*data[p]+vp[a+4]*data[p+1]+vp[a+8]*data[p+2]+vp[a+12];
+        if (Math.max(Math.abs(dot(0)),Math.abs(dot(1))) <= dot(3)) {
+          assert.ok(visible && net.range.o <= j && j < net.range.o+net.range.n);
+          seen++;
+        }
+      }
+      if (visibleGoalNet(net,vp,k,true)) assert.deepEqual(net.range,{o:0,n:ix.length});
+    }
+    assert.ok(clipped && seen);
   }
 });
