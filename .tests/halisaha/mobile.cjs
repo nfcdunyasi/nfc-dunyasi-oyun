@@ -973,7 +973,7 @@ test("Dikey kadrajda oyuncu ve top, skor ile büyük dokunmatik tuşlar arasınd
   }
 });
 
-test("Yakın çekim modelleri yalnız geri sayımda birer birer hazırlanır", () => {
+test("Geri sayımda hakemin saha modeli yakın çekimlerden önce ayrı karede hazırlanır", () => {
   const g = field(), log = [];
   g.el.settings = {open:false};
   Object.assign(g,{
@@ -987,9 +987,9 @@ test("Yakın çekim modelleri yalnız geri sayımda birer birer hazırlanır", (
   g.view.startAt = 1234;
   for (let i=0; i<9; i++) {
     g.prepareRoster();
-    assert.equal(log.length,Math.min(i+1,7));
+    assert.equal(log.length,Math.min(i+1,8));
   }
-  assert.deepEqual(log,["ref","1far","2far","3far","1near","2near","3near"]);
+  assert.deepEqual(log,["ref","3distant","1far","2far","3far","1near","2near","3near"]);
 });
 
 test("WebGL olmayan veya bağlamını kaybeden sahada hakem oluşturulmaz", () => {

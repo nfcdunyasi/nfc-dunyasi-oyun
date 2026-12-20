@@ -989,3 +989,30 @@ test("Oyuncu tamponu matris satırına doğrudan gider ve tam ağırlıkta tek k
     assert.equal(r.prepare(actor, key), mesh);
   }
 });
+
+test("Gölge geçişi kameraya değil ışığa bakar ve harita kenarındaki uzvu korur", () => {
+  const mesh = { bounds: skinBounds(new Float32Array(athGeo(model(true), "near").v)) };
+  const light = M.make(), camera = M.make();
+  M.ortho(light, -25, 25, -25, 25, 0.5, 130);
+  M.ortho(camera, -2, 2, -2, 2, 0.5, 130);
+  const a = new Ath(1);
+  a.z = -50;
+  const r = Object.create(AthR.prototype), log = [];
+  r.X = { shd:{ VP:light }, gl:{ uniform4fv(u, pose) {
+    assert.equal(pose, a.S);
+    log.push("pose");
+  } } };
+  r.vp = camera;
+  r.D = { u:{} };
+  r.mesh = () => mesh;
+  r.drawMesh = (m, depth) => { assert.equal(m, mesh); assert.ok(depth); log.push("depth"); };
+  for (const side of [-1,1]) {
+    for (const x of [0, 20, 25.1, 29]) {
+      a.x = x * side;
+      a.fk();
+      log.length = 0;
+      r.cast({}, a);
+      assert.deepEqual(log, x === 29 ? [] : ["pose", "depth"], String(a.x));
+    }
+  }
+});

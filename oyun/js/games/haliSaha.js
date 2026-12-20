@@ -3207,7 +3207,7 @@ function skinBounds(vertices) {
 }
 
 // Kaba küreyi geçen, kalçası kadraj dışında kalan oyuncularda eldiven,
-// ayak veya kafa görünüyorsa modeli koru. Gölge geçişine uygulanmaz.
+// ayak veya kafa görünüyorsa modeli koru. Her geçiş kendi matrisini kullanır.
 function skinInFrame(a, vp, boxes, padding = 0) {
   const hip = a.W[0], m = a.S;
   for (let axis = 0; axis < 2; axis++) {
@@ -3468,6 +3468,9 @@ class AthR {
   castBegin() { const X = this.X, gl = X.gl; gl.useProgram(this.D.p); gl.uniformMatrix4fv(this.D.u.uLVP, false, X.shd.VP); X.lastBuf = null; }
   cast(actor, a) {
     const m = this.mesh(actor, a);
+    // Ekran dışındaki futbolcu da gölge bırakabilir. Yalnızca ışığın
+    // haritasının tümüyle dışında kalan iskeleti atla.
+    if (m.bounds && !skinInFrame(a, this.X.shd.VP, m.bounds)) return;
     const gl = this.X.gl;
     gl.uniform4fv(this.D.u.uB, a.S);
     this.drawMesh(m, true);
@@ -7722,6 +7725,9 @@ Object.assign(Game.prototype, {
     // yakın plan için tüm takımı aynı anda yüklemek yerine geri sayıma yay.
     if (this.q?.lv !== 6 || !this.view?.startAt) return;
     if (!this.ref) { this.makeRef(); return; }
+    // Tanıtım kamerası hakemi de uzaktan gösterir. Sahaya çıkarken
+    // ilk kez ağ üretmek yerine ona da bir boş kare ayır.
+    if (!this.ref.mm.distant) { this.athR.prepare(this.ref.mm, 'distant'); return; }
     const warmSmall = this.el.cv?.width <= 540 && this.compactPitch() && this.X.surface !== null;
     for (const key of warmSmall ? ['micro', 'far', 'near'] : ['far', 'near']) {
       const next = this.ents.find(p => p.lowQ && !p.mm[key]);
