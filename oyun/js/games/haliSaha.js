@@ -4347,6 +4347,7 @@ class PitchDensity {
   resetWindow() {
     this.approachX = null;
     this.approachTime = 0;
+    this.windowGoalSide = 0;
     this.elapsed = this.frames = this.shortFrames = this.nearLimit = this.overBudget = this.drops = 0;
     this.firstMissEnd = this.firstDropEnd = this.lastDropStart = 0;
     this.missPeriods = 0;
@@ -4423,6 +4424,13 @@ class PitchDensity {
     }
     this.elapsed += ms;
     this.frames++;
+    // Yalnız toparlanma sırasında aynı kalenin önünde geçen tam ölçümü say.
+    // Kamera kaybolursa ya da 10 m çizgisine dönerse bu ölçümde tekrar başlama.
+    if (this.waitForStable && this.level === 2 && !this.midStep) {
+      const side = Number.isFinite(cameraX) && Math.abs(cameraX) > 10 ? Math.sign(cameraX) : 0;
+      if (this.frames === 1) this.windowGoalSide = side;
+      else if (side !== this.windowGoalSide) this.windowGoalSide = 0;
+    }
     if (this.elapsed + 1e-6 >= 1000 && !this.approachTime) {
       this.approachTime = this.elapsed;
       this.approachX = cameraX;
@@ -4607,9 +4615,10 @@ class PitchDensity {
     this.riseNearLimit = !this.midStep && this.fast > 1 ? this.riseNearLimit + this.nearLimit : this.nearLimit;
     const nextMid = !this.midStep && this.level === 2 && this.canStep && this.waitForStable &&
       (this.nearLimit > 0 || this.riseNearLimit >= 2 || this.midDeferred);
-    // Hücumda tamponu büyütmeyi bir ölçüm ertele. Yeni ölçüm de iyiyse
-    // ara boyutu dene, yük arttıysa normal toparlanma süresini bekle.
-    this.midDeferred = nextMid && this.fast >= 3 && !this.midDeferred && this.approachingGoal(cameraX);
+    // Kaleye yaklaşırken ve kale önünde aynı erteleme hakkını kullan.
+    // Sonraki ölçüm de iyiyse kamera orada kalsa bile ara boyutu dene.
+    this.midDeferred = nextMid && this.fast >= 3 && !this.midDeferred &&
+      (this.windowGoalSide !== 0 || this.approachingGoal(cameraX));
     if (this.level < 3 && (returnToMid || leaveMid || rollback || sustainedDrops || repeatedLow || mean > (this.level < 2 ? 42 : 50) || this.slow >= 2)) {
       this.fieldStall = this.fieldPressure = false;
       this.lowPressure = false;

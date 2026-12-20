@@ -2717,3 +2717,62 @@ test("Önceki ölçümdeki takılma yeni ölçümün 33,4 ms aralıklarına ekle
   for (const ms of times) atGoal(1,ms);
   assert.equal(width(),675);
 });
+
+test("Aynı kale önünde bir tam ölçümden sonra 608 → 675 yalnız bir kez ertelenir", () => {
+  for (const side of [-1,1]) {
+    const {q,width} = measuredPitch();
+    width();
+    approachWindow(q,0,0);
+    approachWindow(q,0,0);
+    // İki yağmurlu hücumda kamera 16,57 → 16,87 ve 15,10 → 11,03 m.
+    approachWindow(q,side*16.57,side*16.87);
+    assert.equal(width(),608);
+    assert.equal(q.riseChecks,0);
+    approachWindow(q,side*15.10,side*11.03);
+    assert.equal(width(),675);
+    assert.equal(q.riseChecks,2);
+  }
+});
+
+test("Kale önünden bir kare bile ayrılınca veya kamera kaybolunca artış ertelenmez", () => {
+  for (const gap of [0,10,-13,null,NaN,Infinity]) {
+    const {q,width} = measuredPitch();
+    width();
+    approachWindow(q,0,0);
+    approachWindow(q,0,0);
+    for (let i=0;i<74;i++) q.step(i<72 ? 20 : 30,true,true,i===22 ? gap : 13);
+    assert.equal(width(),675,String(gap));
+  }
+});
+
+test("Kale önü ertelemesinde artan yük ve oyun arası bekleyen yükselişi iptal eder", () => {
+  for (const pause of [true,false]) {
+    const {q,width,feed} = measuredPitch();
+    width();
+    for(let i=0;i<3;i++) approachWindow(q,-13,-13);
+    assert.equal(width(),608);
+    if (pause) q.step(16,false,true);
+    else {
+      for(let i=0;i<30;i++) q.step(50,true,true,-13);
+    }
+    assert.equal(q.fast,0);
+    assert.equal(q.midDeferred,false);
+    assert.equal(width(),608);
+    feed(150,20);
+    assert.equal(width(),608);
+    approachWindow(q,0,0);
+    assert.equal(width(),675);
+  }
+});
+
+test("Kaleye yaklaşma ile kale önü arka arkaya iki erteleme yapmaz, temiz seri doğrudan yükselir", () => {
+  const {q,width} = measuredPitch();
+  width();
+  for(let i=0;i<3;i++) approachWindow(q,5,8);
+  assert.equal(width(),608);
+  approachWindow(q,12,14);
+  assert.equal(width(),675);
+  q.startLow();
+  for(let i=0;i<225;i++) q.step(20,true,true,14);
+  assert.equal(width(),760);
+});
