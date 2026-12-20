@@ -4585,6 +4585,8 @@ class Game {
       btn.addEventListener('pointerdown', e => {
         e.preventDefault();
         e.stopPropagation();
+        // Önce eski ekrandaki parmakları bırak. Yeni basış aynı tuşta olabilir.
+        this.syncInputSize();
         if (active.has(btn) || !this.canAct() || this.rpOn) return;
         // Son çizilen simge ile sunucudan gelen yeni sahiplik çelişirse başka eylem başlatma.
         if (!this.buttonMatches(btn)) return;
@@ -4601,7 +4603,7 @@ class Game {
       if (move) btn.addEventListener('pointermove', move);
       const finish = e => {
         if (active.get(btn)?.id !== e.pointerId) return;
-        if (e.type === 'pointerup' && !this.inputSizeValid()) return;
+        if (e.type === 'pointerup' && !this.syncInputSize()) return;
         // Hızlı kaydırmada bazı tarayıcılar ara hareketi iletmeden parmağı kaldırır.
         if (e.type === 'pointerup') move?.(e);
         active.delete(btn);
@@ -4634,6 +4636,7 @@ class Game {
     this.onDown = (e) => {
       if (e.target.closest('.panel.on, button, a, .em-pal, dialog')) return;
       if (this.rpOn) { this.skipReplay(); return; }
+      this.syncInputSize();
       if (this.stalled || this.lost || document.hidden || this.joy || !this.playing() || this.view.drill?.result || (this.view.sub !== 'live' && !this.setP())) return;
       const area = this.el.ctlL.getBoundingClientRect();
       const x = e.clientX - area.left, y = e.clientY - area.top;
@@ -4754,9 +4757,9 @@ class Game {
       if (!bar) this.onBlur();
       return bar;
     };
-    // Yeni boyut, resize bildirimi gelmeden okunabilir. Yalnız bırakma ve
-    // otomatik şut anında kontrol et, her karede yerleşim sorgulama.
-    this.inputSizeValid = () => (window.innerWidth === width && window.innerHeight === height) || this.onResize();
+    // Yeni boyut resize bildiriminden önce okunabilir. Eski basış sürüyorsa
+    // true döner. Yeni basışlar güncellenen ölçülerle her durumda başlayabilir.
+    this.syncInputSize = () => (window.innerWidth === width && window.innerHeight === height) || this.onResize();
     window.addEventListener('resize', this.onResize);
     window.addEventListener('keydown', this.onKey);
     window.addEventListener('keyup', this.onKeyUp);
@@ -4881,7 +4884,7 @@ class Game {
     this.doTackle();
   }
   releaseLongShot() {
-    if (this.charge && performance.now() - this.charge.received > 1150 && this.iOwn() && this.inputSizeValid()) this.primaryUp();
+    if (this.charge && performance.now() - this.charge.received > 1150 && this.iOwn() && this.syncInputSize()) this.primaryUp();
   }
   primaryUp(e) {
     const c = this.charge;
@@ -8202,7 +8205,8 @@ Object.assign(Game.prototype, {
     // Boyut değiştiğinde tamponun uygunluğunu gölge komutlarından önce sına.
     // Aksi halde WebGL, ilk gölge çiziminin bitmesini burada bekleyebilir.
     const surface = this.beginSurface(Wp, Hp);
-    this.athR.microField = surface && this.athR.fieldView && Wp <= 540 && (this.measureField || this.compactPitch(Wp));
+    const compactSurface = surface && this.athR.fieldView && (this.measureField || this.compactPitch(Wp));
+    this.athR.microField = compactSurface && Wp <= 540;
     if (shadowBegin(X, sun, c.tx, 0, c.tz, 25, 25 * 2.2 + 10, 0.55)) this.casters(replay);
     shadowEnd(X, Wp, Hp);
     if (surface && !X.shdOff) gl.bindFramebuffer(gl.FRAMEBUFFER, X.surface.fb);
@@ -8323,7 +8327,9 @@ Object.assign(Game.prototype, {
       if (lateGrass) this.drawGrass(turf, F, tod, fogA, fogB, c.side, snow, distant, mid);
       const wideLive = lateGrass && !replay && v.sub === 'live' && !v.drill && !both;
       const compact = (replay || lateGrass) && this.compactField();
-      const plain = this.athR.microField && plainEnvironment(compact, F, wideLive);
+      // 608 px'e kadar dokusuz çevreyi sade programla çiz. Oyuncu ağı
+      // eşiği ayrı kalsın, yakın çekimlerde doku ve ışık birlikte korunsun.
+      const plain = compactSurface && Wp <= 608 && plainEnvironment(compact, F, wideLive);
       const program = plain && this.plainEnv ? this.plainEnv : env;
       useProg(X, program, F, tod);
       gl.uniform2f(program.u.uFogR, fogA, fogB);

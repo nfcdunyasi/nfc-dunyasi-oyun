@@ -143,6 +143,45 @@ test("Boyut değişimi olaydan önce görünürse parmak kalkarken yanlış pas 
   assert.equal(kicks[0][0], "pass");
 });
 
+test("Dönüşten sonra aynı tuşta başlayan yeni pas gecikmiş resize ile silinmez", t => {
+  const { g, send, kicks, page } = timedControls(t);
+  Object.assign(g, { snd: { syncMute() {} }, contactEvents: [] });
+  g.el.joy = { style: {} };
+  send("sbt", "pointerdown", 1000, 1000);
+  page.innerWidth = 844;
+  page.innerHeight = 390;
+  send("sbt", "pointerdown", 1200, 1200, { pointerId: 7 });
+  g.onResize();
+  send("sbt", "pointerup", 1230, 1230);
+  assert.ok(g.passHold);
+  assert.equal(kicks.length, 0);
+  send("sbt", "pointerup", 1320, 1320, { pointerId: 7 });
+  assert.equal(kicks.length, 1);
+  assert.equal(kicks[0][0], "pass");
+});
+
+test("Dönüşten sonraki ilk koşu eski şut parmağından bağımsız başlar", t => {
+  const { g, send, kicks, page } = timedControls(t);
+  Object.assign(g, { snd: { syncMute() {} }, contactEvents: [], playing: () => true });
+  Object.assign(g.el, {
+    joy: { style: {} }, knob: { style: {} }, joyh: { classList: { add() {} } },
+    ctlL: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 844 }) }
+  });
+  send("pb", "pointerdown", 1000, 1000);
+  page.innerWidth = 844;
+  page.innerHeight = 390;
+  send("wrap", "pointerdown", 1200, 1200, {
+    pointerId: 7, clientX: 100, clientY: 290, target: { closest: () => null }
+  });
+  assert.equal(g.charge, null);
+  g.onResize();
+  send("pb", "pointerup", 1250, 1250);
+  assert.equal(g.joy?.id, 7);
+  assert.equal(kicks.length, 0);
+  send("wrap", "pointerup", 1400, 1400, { pointerId: 7 });
+  assert.equal(g.joy, null);
+});
+
 test("Dönüş bildirimi gecikirse dolan şut kendiliğinden çıkmaz", t => {
   const { g, send, kicks, page, advance } = timedControls(t);
   Object.assign(g, { snd: { syncMute() {} }, contactEvents: [] });
