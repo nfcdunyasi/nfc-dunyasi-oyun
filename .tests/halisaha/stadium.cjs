@@ -1322,3 +1322,53 @@ test("Pano yalnız saat değişince orta bölgeyi yeniler, skor ve altın gol ta
   assert.deepEqual(writes, [full, clock, full, full, clock, full]);
   assert.equal(mipmaps, writes.length);
 });
+
+function stormFixture(reduced = false) {
+  const sounds = [], style = { opacity: "0" };
+  const weather = Function("window", "Math", "setTimeout",
+    "return ({" + part("  // hava sesi:", "  // Her iki saha görünümünde") + "});")(
+    { matchMedia: () => ({ matches: reduced }) }, Object.assign(Object.create(Math), { random: () => 0.5 }),
+    () => assert.fail("Gök gürültüsü oyun durduğunda çalışacak bir zamanlayıcı bırakmamalı"));
+  const g = Object.assign(weather, {
+    view: { phase: "play", sub: "live", startAt: 12 }, el: { lt2: { style } },
+    weather: () => 1, skyOf: () => ({ night: 1 }), time: 0, ltT: 0,
+    snd: { amb() {}, fx: name => sounds.push(name) }
+  });
+  const tick = dt => { g.time += dt; g.stepRain(dt); };
+  tick(0.016);
+  tick(0.065);
+  return { g, tick, style, sounds };
+}
+
+test("Yağmurlu gecede ışık söner ve gök gürültüsü yalnız bir kez duyulur", () => {
+  const { tick, style, sounds } = stormFixture();
+  assert.ok(+style.opacity > 0 && +style.opacity <= 0.42);
+  tick(0.75);
+  assert.equal(+style.opacity, 0);
+  assert.deepEqual(sounds, []);
+  tick(0.7);
+  tick(0.9);
+  assert.deepEqual(sounds, ["thunder"]);
+});
+
+test("Hava, maç veya odak değişince bekleyen gök gürültüsü iptal olur", () => {
+  for (const interrupt of [g => g.weather = () => 2, g => g.view.phase = "final",
+    g => g.view.startAt++, g => g.clearLightning()]) {
+    const { g, tick, style, sounds } = stormFixture();
+    interrupt(g);
+    tick(0.1);
+    assert.equal(+style.opacity, 0);
+    assert.equal(g.ltK, 0);
+    tick(2);
+    assert.deepEqual(sounds, []);
+  }
+});
+
+test("Azaltılmış hareket tercihinde yağmur ve ses sürer, parlama olmaz", () => {
+  const { g, tick, style, sounds } = stormFixture(true);
+  assert.equal(g.ambK, "rain");
+  assert.equal(+style.opacity, 0);
+  assert.equal(g.ltK, 0);
+  tick(1.5);
+  assert.deepEqual(sounds, ["thunder"]);
+});

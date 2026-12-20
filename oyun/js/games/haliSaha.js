@@ -2062,6 +2062,7 @@ class HSnd extends Snd {
 const STYLE_HS = `
 /* Ekran dönerken düğme odağı sahayı kaydırmasın. Paneller kendi içinde kayar. */
 #ky.hs{background:#071022;overflow:clip}
+#ky.hs .lt2{position:absolute;inset:0 0 36%;pointer-events:none;opacity:0;background:radial-gradient(ellipse 76% 106% at 38% -12%,#e6f4ffab,#a4d3ff59 41%,transparent 88%)}
 #ky.hs .hud .r1{gap:6px}
 #ky.hs .em-b:not(.side) b{width:36px;height:36px;font-size:23px;border-width:2px}
 #ky.hs .sb{position:absolute;left:50%;top:calc(env(safe-area-inset-top,0px) + 8px);transform:translateX(-50%);display:flex;align-items:stretch;border-radius:14px;overflow:hidden;box-shadow:0 4px 14px rgba(0,0,0,.45);font-weight:800;pointer-events:none;border:2px solid rgba(255,255,255,.85)}
@@ -4371,6 +4372,7 @@ class Game {
     w.className = 'hs';
     w.innerHTML = `
       <canvas aria-label="Halı Saha 3D sahnesi"></canvas>
+      <div class="lt2" aria-hidden="true"></div>
       <div class="ball-focus" aria-hidden="true"></div>
       <div class="lbls"></div><div class="fx"></div><div class="vig"></div>
       <div class="hud"><div class="r1"><div class="sp"></div>
@@ -4397,7 +4399,6 @@ class Game {
       <div class="gfx"></div>
       <div class="gmsg"></div>
       <div class="intro"></div>
-      <div class="lt2"></div>
       <div class="rpb"><i></i><span>TEKRAR</span><b></b>
         <button type="button" aria-label="Tekrarı geç">Geç ▸▸</button></div>
       <button type="button" class="skip-goal" aria-label="Gol sevincini ve tekrarı geç" hidden>Geç ▸▸</button>
@@ -4723,6 +4724,7 @@ class Game {
     };
     this.onBlur = (since) => {
       // Odağın gerçekten kaybolması önceki tüm dokunma sürelerini geçersiz kılar.
+      if (this.storm) this.clearLightning();
       this.inputSince = Number.isFinite(since) ? Math.max(this.inputSince, since) : performance.now();
       this.perf.pause();
       this.resetMotionClock = true;
@@ -8523,20 +8525,46 @@ Object.assign(Game.prototype, {
     const v = this.view, live = !!v && (v.phase === 'play' || v.phase === 'final'), wx = live ? this.weather() : 0;
     const kind = wx === 1 ? 'rain' : wx === 2 ? 'wind' : null;
     if (kind !== (this.ambK || null)) { this.ambK = kind; try { this.snd.amb(kind, kind === 'wind' ? 0.42 : 0.5); } catch { /* yok say */ } }
-    const on = wx === 1;
-    this.rainSnd = on;
-    if (!on) { if (this.ltK) { this.ltK = 0; if (this.el.lt2) { this.ltO = 0; this.el.lt2.style.opacity = '0'; } } return; }
-    const tod = this.skyOf();
-    this.ltT = (this.ltT ?? 8 + Math.random() * 8) - dt;
-    if (this.ltT <= 0 && tod.night >= 1) {
-      this.ltT = 14 + Math.random() * 16; this.ltAt = this.time;
-      const k = 0.45 + Math.random() * 0.5; this.ltPow = k;
-      setTimeout(() => { if (!this.dead && this.rainSnd) this.snd.fx('thunder', k); }, 600 + Math.random() * 1400);
+    if (wx !== 1 || v.phase !== 'play' || v.drill || this.rpOn) {
+      if (this.storm) this.clearLightning();
+      this.ltT = null;
+      return;
     }
-    const t = this.time - (this.ltAt ?? -99);
-    this.ltK = t < 0.7 ? (this.ltPow || 1) * (Math.max(0, 1 - Math.abs(t - 0.05) / 0.07) + 0.7 * Math.max(0, 1 - Math.abs(t - 0.26) / 0.1) + (t > 0.3 ? 0.3 * Math.max(0, 1 - (t - 0.3) / 0.35) : 0)) : 0;
-    const el = this.el.lt2;
-    if (el) { const o = Math.min(0.55, this.ltK * 0.42); if (Math.abs(o - (this.ltO || 0)) > 0.01) { this.ltO = o; el.style.opacity = o.toFixed(3); } }
+    if (this.storm && this.storm.match !== v.startAt) this.clearLightning();
+    this.ltT = (this.ltT ?? 8 + Math.random() * 8) - dt;
+    if (this.ltT <= 0) {
+      this.ltT = 14 + Math.random() * 16;
+      if (this.skyOf().night >= 1) {
+        this.storm = {
+          match: v.startAt, at: this.time, power: 0.45 + Math.random() * 0.5,
+          delay: 0.6 + Math.random() * 1.4,
+          reduced: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+        };
+      }
+    }
+    // Işık ve ses maçın zamanını paylaşır. Sekme veya bağlantı kaybında
+    // onBlur bekleyen sesi iptal eder, geri dönüşte eski şimşek çalmaz.
+    const storm = this.storm;
+    if (!storm) return;
+    const t = this.time - storm.at;
+    if (t >= storm.delay) {
+      this.clearLightning();
+      this.snd.fx('thunder', storm.power);
+      return;
+    }
+    // Tek, yumuşak aydınlanma. Arayüz ve top işareti ışığın önünde kalır.
+    const k = storm.reduced ? 0 : Math.max(0, Math.min(t / 0.1, (0.6 - t) / 0.5));
+    this.ltK = storm.power * k * k * (3 - 2 * k);
+    const opacity = this.ltK * 0.42;
+    if (Math.abs(opacity - (this.ltO || 0)) > 0.01 || (!opacity && this.ltO)) {
+      this.ltO = opacity;
+      this.el.lt2.style.opacity = opacity.toFixed(3);
+    }
+  },
+  clearLightning() {
+    this.storm = null;
+    this.ltK = this.ltO = 0;
+    this.el.lt2.style.opacity = '0';
   },
   // Her iki saha görünümünde de ilk yarım saniyeyi vuruşla aynı fizikle örnekle.
   shotGuide() {
