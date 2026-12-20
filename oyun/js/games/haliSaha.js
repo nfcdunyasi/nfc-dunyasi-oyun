@@ -3937,7 +3937,7 @@ class PitchDensity {
   }
   resetSamples() {
     this.riseChecks = this.riseNearLimit = 0;
-    this.riseStall = this.fieldStall = this.midRecovery = this.wasBusy = false;
+    this.riseStall = this.fieldStall = this.midRecovery = this.wasBusy = this.detailTrial = false;
     this.slow = this.fast = 0;
     this.resetWindow();
   }
@@ -3957,9 +3957,11 @@ class PitchDensity {
     else if (ms > 25) this.nearLimit++;
     if (ms > 33.3 + 1e-6) {
       this.overBudget++;
-      // Ara boyut denemesinde her yarım saniye için bir bit. Aralığın
+      // Boyut ve süzme denemelerinde her yarım saniye için bir bit. Aralığın
       // başladığı dilimi say ki tek gecikme iki dilime yazılmasın.
-      if (this.midStep && this.riseChecks) this.missPeriods |= 1 << Math.floor((this.elapsed - ms + 1e-6) / 500);
+      if ((this.midStep && this.riseChecks) || this.detailTrial) {
+        this.missPeriods |= 1 << Math.floor((this.elapsed - ms + 1e-6) / 500);
+      }
     }
     if (ms > 42) {
       if (!this.drops) this.firstDropEnd = this.elapsed;
@@ -4019,7 +4021,11 @@ class PitchDensity {
     // kareler üç dilim boyunca karışıyorsa ikinci ölçümü bekleme.
     const spread = this.missPeriods === 0b111 && this.shortFrames * 4 > this.frames;
     const stillBusy = midBusy && (this.waitForStable || (frequentMiss && (this.drops >= 2 || spread)));
-    const rollback = this.riseChecks > 0 && (uneven || saturated || stillBusy || worsening);
+    // Süzmeyi geri açtığımız ilk ölçümde, üç dilime de yayılan yükle
+    // birlikte gerçek bir takılma varsa son akıcı ara boyuta dön.
+    const detailBusy = this.detailTrial && underLoad && frequentMiss && spread && this.drops > 0;
+    this.detailTrial = false;
+    const rollback = this.riseChecks > 0 && (uneven || saturated || stillBusy || worsening || detailBusy);
     // Santradan sonra 16,7 ve 33,4 ms aralıkları ortalamayı 25 ms altında
     // tutabilir. İki tam ölçümde de sık bütçe aşımıyla birlikte takılma
     // veya belirgin hız farkı ara boyutu denemek için yeterli. Sabit
@@ -4060,6 +4066,7 @@ class PitchDensity {
         // Yeni boyut akıcıysa önce saha dokularının süzmesini geri aç.
         // Bir sonraki boyuta aynı karede geçme.
         this.holdDetail = false;
+        this.detailTrial = true;
       } else {
         this.fromMid = this.midStep;
         this.holdDetail = this.fromMid && this.nearLimit > 0;
@@ -4092,7 +4099,7 @@ class PitchDensity {
   fit(dpr, w, h, goal = false) {
     const floor = 240 / Math.min(w, h);
     this.canStep = floor < 0.8 && dpr > 0.8;
-    if (!this.canStep) this.midStep = this.midRecovery = this.holdDetail = this.fieldStall = false;
+    if (!this.canStep) this.midStep = this.midRecovery = this.holdDetail = this.detailTrial = this.fieldStall = false;
     if (!this.level) return dpr;
     // Gol kamerası ölçümü canlı oyundaki denemeden bağımsızdır.
     const level = goal && this.goalSlow && this.level === 2 ? 3 : this.level;
@@ -6867,11 +6874,12 @@ Object.assign(Game.prototype, {
     return this.q?.lv === 6 && (this.pitchDensity?.level >= 2 ||
       (this.vw > 0 && width > 0 && width <= Math.round(this.vw * 0.72)));
   },
-  // Ara boyuttan çıkarken yalnız geniş saha kamerasındaki çim ve çevre
-  // dokularının filtresini koru. Tekrar ve yakın çekim kendi ayarında kalır.
+  // Ara boyuttan çıkarken ve yükün sürüp sürmediğini ölçerken önce
+  // çim ve çevre süzmesini hafiflet. Tekrar ve yakın çekimi koru.
   compactField() {
-    return this.compactPitch() || (this.q?.lv === 6 && this.pitchDensity?.holdDetail === true &&
-      !this.rpOn && this.view?.sub === 'live');
+    const density = this.pitchDensity;
+    return this.compactPitch() || (this.q?.lv === 6 && !this.rpOn && this.view?.sub === 'live' &&
+      (density?.holdDetail === true || density?.fieldStall === true));
   },
   initGL() {
     const X = this.X;

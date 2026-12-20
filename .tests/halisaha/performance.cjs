@@ -1104,6 +1104,51 @@ test("Ara boyuttan yükselirken önce çözünürlük, sonra saha ayrıntısı a
   assert.equal(width(),928);
 });
 
+// Süzme yeniden açıldıktan sonra 5'e 5 maçın 1.849–1.912. aralıkları.
+// Her yarım saniyede sırasıyla 3, 4 ve 3 gecikme, ortada bir takılma.
+const detailFrames = [
+  16.7,16.7,16.6,16.7,16.7,33.3,16.7,16.6,16.7,16.6,33.4,16.7,16.7,16.6,16.7,33.3,
+  16.7,16.6,16.7,33.3,16.7,33.4,16.6,16.6,33.4,16.7,16.6,16.6,33.5,33.3,16.6,16.7,
+  16.7,33.3,16.6,33.4,16.6,33.4,33.3,16.7,50,16.7,16.6,33.3,33.3,16.7,33.4,16.6,
+  33.3,16.8,33.3,16.6,33.3,16.7,33.3,16.7,33.3,33.4,16.6,16.7,33.3,33.3,16.7,33.4
+];
+
+test("Saha süzmesi açılınca tüm ölçüme yayılan takılmada son akıcı boyuta döner", () => {
+  const {q,width,feed} = riseFromMid();
+  feed(84,18);
+  assert.equal(q.holdDetail,false);
+  for (const ms of detailFrames.slice(0,-1)) feed(1,ms);
+  assert.equal(width(),760);
+  feed(1,detailFrames.at(-1));
+  assert.equal(width(),675);
+  assert.equal(q.frames,0);
+  assert.equal(q.waitForStable,true);
+  feed(168,18);
+  assert.equal(width(),675);
+  feed(84,18);
+  assert.equal(width(),760);
+});
+
+test("Ayrıntı denemesi kesintiden sonra veya tek gecikme kümesiyle çözünürlüğü düşürmez", () => {
+  for (const mode of ["küme","takılma yok","sınır","durdu","boyut","ikinci ölçüm","henüz açılmadı"]) {
+    const {q,width,feed} = riseFromMid();
+    if (mode!=="henüz açılmadı") feed(84,18);
+    if (mode==="durdu") q.step(70,false,true);
+    if (mode==="boyut") { q.fit(1.1,640,280); width(); }
+    if (mode==="ikinci ölçüm") feed(60,25);
+    const frames = detailFrames.slice();
+    if (mode==="küme") frames.sort((a,b)=>b-a);
+    if (mode==="takılma yok") frames.splice(frames.indexOf(50),1,33.4,16.6);
+    if (mode==="sınır") {
+      // Aynı toplam sürede üç dilimde de gecikme var ama en fazla %10.
+      for (const i of [21,24,35,46]) { frames[i]=33.3; frames[i-1]+=0.1; }
+    }
+    for (const ms of frames) feed(1,ms);
+    assert.equal(q.frames,0,mode);
+    assert.equal(width(),760,mode);
+  }
+});
+
 test("Yeni genişlikte yavaşlama belirginse ilk yarım saniyede son akıcı boyuta dönülür", () => {
   const {q,width,feed} = riseFromMid();
   // Kaydın 760 pikseldeki ilk 18 aralığı.
@@ -1188,6 +1233,39 @@ function steadyPitch() {
 function busyField(feed) {
   feed(17,16.7); feed(10,16.6); feed(2,33.2); feed(15,33.3); feed(13,33.4); feed(1,50);
 }
+
+test("İlk ağır saha ölçümünde yalnız canlı kameranın süzmesi geçici olarak azalır", () => {
+  const body = src.slice(src.indexOf("  compactPitch("), src.indexOf("  initGL() {"));
+  for (const mode of ["iyileşti","mola","ekran","sürdü"]) {
+    const {q,width,feed} = measuredPitch();
+    width();
+    feed(3*84,18);
+    feed(60,25);
+    assert.equal(width(),760);
+    const g = Function("return ({" + body + "})")();
+    Object.assign(g,{q:{lv:6}, pitchDensity:q, el:{cv:{width:760}}, vw:844, view:{sub:"live"}});
+    assert.equal(g.compactField(),false);
+    busyField(feed);
+    assert.equal(width(),760);
+    assert.equal(g.compactPitch(),false);
+    assert.equal(g.compactField(),true);
+    g.rpOn=true;
+    assert.equal(g.compactField(),false);
+    g.rpOn=false;
+    g.view.sub="goal";
+    assert.equal(g.compactField(),false);
+    g.view.sub="live";
+    g.q.lv=5;
+    assert.equal(g.compactField(),false);
+    g.q.lv=6;
+    if (mode==="iyileşti") feed(60,25);
+    if (mode==="mola") q.step(17,false,true);
+    if (mode==="ekran") q.fit(1.1,640,280);
+    if (mode==="sürdü") busyField(feed);
+    assert.equal(width(),mode==="sürdü" ? 675 : 760,mode);
+    assert.equal(g.compactField(),mode==="sürdü",mode);
+  }
+});
 
 test("Yükseliş bittikten sonra kale önünde süren takılmada önce ara boyutu dener", () => {
   const {q,width,feed} = steadyPitch();
