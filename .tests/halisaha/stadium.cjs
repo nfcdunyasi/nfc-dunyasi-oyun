@@ -2035,3 +2035,33 @@ test("Küçük saha tamponunda yağmur aynı tohumların ilk yarısını çizer"
     assert.deepEqual(calls.splice(0),[[splash,1500*6*2],[rain,0]]);
   }
 });
+
+test("Uzak çimin seyrek ağı kale tabanlarını, kavisleri ve iki şerit arasındaki sınırları korur", () => {
+  for (const rows of [true, false]) {
+    const full = turfGrid(71, rows), small = turfGrid(71, rows, true);
+    assert.ok(small.ix.length < full.ix.length * 0.5);
+    const points = m => {
+      const out = new Set();
+      for (const i of m.ix) {
+        const vertex = m.mb.d.slice(i*10, i*10+10);
+        assert.ok(vertex.length === 10 && vertex.every(Number.isFinite));
+        out.add(JSON.stringify(vertex));
+      }
+      return out;
+    };
+    const old = points(full), next = points(small);
+    for (const p of next) assert.ok(old.has(p));
+    for (const p of old) {
+      const [x,,z] = JSON.parse(p);
+      if (Math.abs(x) >= 17 && Math.abs(z) >= 9.5 || Math.abs(x) > 20) assert.ok(next.has(p));
+    }
+    const seams = new Map();
+    for (const p of next) {
+      const [x,,z] = JSON.parse(p);
+      if (x%4 === 0 && Math.abs(x)<20) seams.set(x+":"+z, (seams.get(x+":"+z)||0)+1);
+    }
+    assert.equal(seams.size, 9*18);
+    for (const n of seams.values()) assert.equal(n,2);
+    assert.equal(small.parts.at(-1).end,small.ix.length);
+  }
+});

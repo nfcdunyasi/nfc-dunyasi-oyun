@@ -555,7 +555,7 @@ function rimPath(inset = 0, step = 0.5) {
 }
 const inMouth = (x, z, tol = 0.05) => Math.abs(Math.abs(x) - HX) < tol && Math.abs(z) < GW / 2 + PR * 0.5;
 
-function turfGrid(seed, perRow = false) {
+function turfGrid(seed, perRow = false, coarse = false) {
   const C0 = hexRGB('#227c48'), C1 = hexRGB('#1a683e'), W = hexRGB('#638648'), D = hexRGB('#0b352d');
   const wear = (x, z) => {
     // kale önleri ve orta nokta biraz aşınmış (açık), kenarlar koyu
@@ -615,12 +615,18 @@ function turfGrid(seed, perRow = false) {
   goal(-1);
   for (let s = 0; s < (2 * HX) / SW; s++) {
     const x0 = -HX + s * SW, base = s % 2 ? C1 : C0;
+    // Uzak kamera için içte iki metrelik kareler kullan. Kavisli uçlarda
+    // tüm sütunları, her şeritte aynı satırları tutarak boşluk bırakma.
+    const step = coarse && Math.abs(x0 + SW / 2) < HX - CR ? 2 : 1;
+    const stride = SW / step + 1;
     for (let j = 0; j <= 2 * HZ; j++) {
-      for (let i = 0; i <= SW; i++) {
+      const edge = Math.min(j, 2 * HZ - j);
+      if (coarse && edge > CR && edge < HZ - 1 && (edge - CR) % 2) continue;
+      for (let i = 0; i <= SW; i += step) {
         const [x, z] = fitP(x0 + i, -HZ + j);
         const k = mb.d.length / 10;
         mb.vtx([x, 0, z], up, col(x, z, base));
-        if (i && j) quad(k - SW - 2, k - 1, k, k - SW - 1);
+        if (i && j) quad(k - stride - 1, k - 1, k, k - stride);
       }
       if (j && (perRow || j % 5 === 0 || j === 2 * HZ)) split();
     }
@@ -629,9 +635,9 @@ function turfGrid(seed, perRow = false) {
   return { mb, ix: new Uint16Array(ix), parts };
 }
 
-function turfMesh(X, seed) {
+function turfMesh(X, seed, coarse = false) {
   const multi = !!X.surfaceDraw;
-  const grid = turfGrid(seed, multi), parts = grid.parts;
+  const grid = turfGrid(seed, multi, coarse), parts = grid.parts;
   if (multi) {
     // Kale kamerasında şeridin yalnız bir ucu görünebilir. Önce beş
     // sırayı birlikte ele, sınırda kalanları birer metre olarak sına.
@@ -7990,6 +7996,7 @@ Object.assign(Game.prototype, {
     const glow = [];
     const W = { seed };
     W.turf = turfMesh(X, seed);
+    if (X.directPitch && this.wideTurf) W.coarseTurf = turfMesh(X, seed, true);
     // Görünmeyen aralıklar zeminde 42, tribün ve çevre panolarında 48
     // üçgene kadar tek çağrıda kalır. Daha geniş boşlukları atla.
     W.lines = staticMesh(X, linesModel, true, 42);
@@ -8119,7 +8126,7 @@ Object.assign(Game.prototype, {
     const X = this.X;
     // Her modelin köşe ve varsa indeks tamponunu birlikte bırak.
     const meshes = [
-      W.turf, W.lines, W.boardsL, W.boardsT, ...W.goalF, ...W.goalN, W.masts,
+      W.turf, W.coarseTurf, W.lines, W.boardsL, W.boardsT, ...W.goalF, ...W.goalN, W.masts,
       W.env, W.sign, W.cones, W.wideCones, W.ring, W.disk, W.ballHint, W.chev, W.arrow, W.card,
       ...W.fence.map(f => f.L), ...W.fence.map(f => f.N), ...(W.stand || []).map(st => st.m), ...(W.crowd || [])
     ];
@@ -9031,7 +9038,8 @@ Object.assign(Game.prototype, {
       gl.activeTexture(gl.TEXTURE0);
     }
     detailOn(X, 0.24, 3.2, 3.2);
-    drawPitchDetail(X, compact && tu.uDetK, drawStatic, this.W.turf, F.VP);
+    const mesh = (compact && this.W.coarseTurf) || this.W.turf;
+    drawPitchDetail(X, compact && tu.uDetK, drawStatic, mesh, F.VP);
   },
   draw() {
     const X = this.X;
