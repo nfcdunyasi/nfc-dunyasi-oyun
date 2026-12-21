@@ -2419,6 +2419,8 @@ const STYLE_HS = `
 #ky.hs .sb .t0.me,#ky.hs .sb .t1.me{box-shadow:inset 0 -2px 0 #ffd23f}
 #ky.hs canvas.radar{left:50%;top:auto;bottom:calc(env(safe-area-inset-bottom,0px) + 10px);transform:translateX(-50%);width:112px;height:70px;border-radius:6px;background:rgba(6,20,12,.42);border:1px solid rgba(255,255,255,.32)}
 #ky.hs .ab{background:linear-gradient(150deg,rgba(30,49,68,.78),rgba(5,16,32,.88));border:2px solid var(--accent);box-shadow:0 3px 12px #00132a55,inset 0 0 0 3px #ffffff14;text-shadow:0 1px 3px #000;align-content:center;gap:3px;touch-action:none}
+#ky.hs .ab span{position:relative}
+#ky.hs .ab .tap-retry{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);pointer-events:none;background:#ffe29b;color:#132235;text-shadow:none;font:900 10px/24px sans-serif;letter-spacing:0;border-radius:8px;width:48px;text-align:center}
 #ky.hs .ab span svg{position:static;display:block;width:24px;height:24px;transform:none;color:var(--accent)}
 #ky.hs .ab.p span svg{width:30px;height:30px}
 #ky.hs .ab span svg circle{stroke-width:2}
@@ -5322,6 +5324,24 @@ class Game {
       flashes.get(btn)?.cancel();
       flashes.delete(btn);
     };
+    // Simge yenilenince uyarı da onunla silinir. Eylem adı ve güç halkası açık kalır.
+    const showRetry = btn => {
+      const icon = btn.querySelector?.('span');
+      if (!icon?.animate || icon.querySelector('.tap-retry')) return;
+      stopFlash(btn);
+      const hint = document.createElement('i');
+      hint.className = 'tap-retry';
+      hint.setAttribute('aria-hidden', 'true');
+      hint.textContent = 'TEKRAR';
+      icon.append(hint);
+      const flash = hint.animate([{ opacity: 1 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }],
+        { duration: 650, id: 'hs-retry' });
+      flashes.set(btn, flash);
+      flash.onfinish = flash.oncancel = () => {
+        hint.remove();
+        if (flashes.get(btn) === flash) flashes.delete(btn);
+      };
+    };
     const bind = (btn, start, release, cancel, move) => {
       const light = btn.querySelector?.('.tap-light');
       btn.addEventListener('pointerdown', e => {
@@ -5333,7 +5353,10 @@ class Game {
         // Son çizilen simge ile sunucudan gelen yeni sahiplik çelişirse başka eylem başlatma.
         // Dokunuş kuyruktayken hem sahiplik hem simge değişmiş olabilir.
         if (e.isTrusted && e.pointerType === 'touch' && e.timeStamp > 0 &&
-            e.timeStamp < this.buttonSince.get(btn)) return;
+            e.timeStamp < this.buttonSince.get(btn)) {
+          if (this.buttonMatches(btn)) showRetry(btn);
+          return;
+        }
         if (!this.buttonMatches(btn)) return;
         this.takeControl();
         this.perf.touch(e);

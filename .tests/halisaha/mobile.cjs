@@ -2205,3 +2205,30 @@ test("Eski dokunuş yeni eyleme geçmez, güç çeşidi ve diğer tuşlar pası 
   send("sbt", "pointerup", 1200, 1180);
   assert.deepEqual(kicks, [["pass", 100 / 320, false, undefined, 2]]);
 });
+
+test("Geciken dokunuşta tek uyarı göster, yeni pasla veya süre sonunda kaldır", t => {
+  const { g, send, kicks, page, setNow } = timedControls(t);
+  let hint, flash, count = 0;
+  const icon = { animate() {}, querySelector: () => hint, append(node) { hint = node; count++; } };
+  g.el.sbt.querySelector = sel => sel === "span" ? icon : null;
+  page.createElement = () => ({
+    setAttribute() {}, remove() { hint = null; },
+    animate(_, opts) { return flash = { ...opts, cancel() { this.oncancel(); } }; }
+  });
+  setNow(1050);
+  g.noteButtonChange(g.el.sbt, "press", "pass");
+  send("sbt", "pointerdown", 1100, 1000);
+  send("sbt", "pointerdown", 1110, 1010);
+  assert.equal(count, 1);
+  assert.equal(hint.textContent, "TEKRAR");
+  assert.equal(flash.id, "hs-retry");
+  assert.equal(g.passHold, undefined);
+  flash.onfinish();
+  assert.equal(hint, null);
+  send("sbt", "pointerdown", 1120, 1020);
+  assert.equal(count, 2);
+  send("sbt", "pointerdown", 1150, 1140);
+  assert.equal(hint, null);
+  send("sbt", "pointerup", 1180, 1170);
+  assert.equal(kicks.length, 1);
+});
