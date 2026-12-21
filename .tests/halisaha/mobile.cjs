@@ -2316,3 +2316,49 @@ test("Geri sayım değişirse yağış tahmini bir kez yenilenir, son saniyede h
   assert.deepEqual(calls, [2, 1]);
   assert.equal(g.view.phase, "ready");
 });
+
+test("Geri sayımda doğrudan çizilen küçük saha, eksik uzak ve mikro modelleri ayrı karelerde hazırlar", () => {
+  for (const directPitch of [true, false]) {
+    const g = field(), log = [];
+    g.el.settings = {open:false};
+    g.el.cv = {width:464};
+    Object.assign(g, {
+      X:{directPitch, surface:null}, pitchDensity:{opening:false,level:3},
+      q:{lv:6}, view:{phase:"ready",startAt:8000},
+      ents:[{lowQ:true, mm:{id:1,far:{}}}, {lowQ:true, mm:{id:2,distant:{}}}],
+      ref:{mm:{id:3,distant:{}}},
+      athR:{prepare(actor,key){log.push(actor.id+key); actor[key]={};}}
+    });
+    for (let i=0; i<12; i++) {
+      const n = log.length;
+      g.prepareRoster();
+      assert.ok(log.length <= n + 1);
+    }
+    assert.deepEqual(log, ["1distant", ...(directPitch ? ["1micro","2micro","3micro"] : []),
+      "2far","3far","1near","2near","3near"]);
+  }
+});
+
+test("Sabit kalitede bekleyen ölçüm kadroyu engellemez, kalite düşüşü model süresine uyar", () => {
+  const g = field(), calls = [];
+  g.el.settings = {open:false};
+  Object.assign(g,{X:{},pitchDensity:{opening:true,level:2},time:1,nextMeshAt:2,
+    q:{lv:6},view:{phase:"ready",startAt:8000},
+    ents:[{lowQ:false,mm:{id:1}},{lowQ:false,mm:{id:2}}],
+    ref:{mm:{distant:{},far:{},near:{}}},
+    entMesh(e){calls.push(e.mm.id);e.lowQ=true;return e.mm;},
+    athR:{prepare(m,key){calls.push(key);m[key]={};}}});
+  viewport.__qKilit = 6;
+  try {
+    g.prepareRoster();
+    assert.deepEqual(calls,[]);
+    g.time=2;
+    g.prepareRoster();
+    assert.deepEqual(calls,[1,"distant"]);
+  } finally { delete viewport.__qKilit; }
+  g.prepareRoster();
+  assert.deepEqual(calls,[1,"distant"]);
+  g.pitchDensity.opening=false;
+  g.prepareRoster();
+  assert.deepEqual(calls,[1,"distant",2,"distant"]);
+});

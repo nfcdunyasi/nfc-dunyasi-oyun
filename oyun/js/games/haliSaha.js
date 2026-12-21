@@ -8520,12 +8520,14 @@ Object.assign(Game.prototype, {
   // Arka planın çizilmediği lobi karelerinde birer futbolcu hazırla.
   // Sıra bekleyen eski oyuncuları tutmamak için güncel kadroya bak.
   prepareRoster() {
-    if (!this.X || this.lost || this.pitchDensity.opening || this.el.settings.open || document.hidden) return;
+    if (!this.X || this.lost || (this.pitchDensity.opening && window.__qKilit == null) || this.el.settings.open || document.hidden) return;
     if (this.q?.lv === 6 && this.X.surface?.fb && this.athR.closeLight === undefined &&
         this.ents[0]?.mm?.distant && this.lastT - this.lastDraw < 34) {
       this.athR.primeField(this.ents[0].mm, this.view.startAt - this.srvNow());
     }
-    const e = this.ents.find(e => !e.mm);
+    // Ölçümden sonra kalite düşmüşse eski kadroyu da karelere yay.
+    const downgrade = this.q?.lv === 6 && this.view.startAt && !(this.time < this.nextMeshAt);
+    const e = this.ents.find(e => !e.mm) || (downgrade && this.ents.find(e => e.lowQ === false));
     if (e) {
       const actor = this.entMesh(e);
       this.athR.prepare(actor, e.lowQ && this.pitchDensity.level >= 2 ? 'distant' : 'far');
@@ -8549,8 +8551,12 @@ Object.assign(Game.prototype, {
     // Tanıtım kamerası hakemi de uzaktan gösterir. Sahaya çıkarken
     // ilk kez ağ üretmek yerine ona da bir boş kare ayır.
     if (!this.ref.mm.distant) { this.athR.prepare(this.ref.mm, 'distant'); return; }
-    const warmSmall = this.el.cv?.width <= 540 && this.compactPitch() && this.X.surface !== null;
-    for (const key of warmSmall ? ['micro', 'far', 'near'] : ['far', 'near']) {
+    // Doğrudan çizimde ara tampon yokken de küçük saha modeli kullanılır.
+    // Lobi sırasında çözünürlük düşmüşse eksik uzak
+    // modelleri tamamla. Her boş karede en fazla bir model hazırla.
+    const warmSmall = this.el.cv?.width <= 540 && this.compactPitch() &&
+      (this.X.directPitch || this.X.surface !== null);
+    for (const key of warmSmall ? ['distant', 'micro', 'far', 'near'] : ['distant', 'far', 'near']) {
       const next = this.ents.find(p => p.lowQ && !p.mm[key]);
       if (next) { this.athR.prepare(next.mm, key); return; }
       if (!this.ref.mm[key]) { this.athR.prepare(this.ref.mm, key); return; }
