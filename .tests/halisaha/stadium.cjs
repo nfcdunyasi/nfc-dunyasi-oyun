@@ -2262,3 +2262,26 @@ test("Top yükselince parıltı söner, görünmezken çizim gönderilmez", () =
   }
   assert.deepEqual(calls, [[1,[1,1,.85],.13,6],[1,[1,1,.85],.065,6]]);
 });
+
+test("Uzak kar dokusu yakın kamerada, tekrarda ve hava değiştiğinde sıfırlanır", () => {
+  const {g, frame} = grassCamera();
+  const u = g.fastTurf.u;
+  u.uSnow = "snow";
+  u.uWide = "wide";
+  const values = {};
+  g.X.gl.uniform1f = (key, value) => { values[key] = value; };
+  const check = (snow, wide) => {
+    frame(g.fastTurf, snow);
+    assert.deepEqual(values, {snow: Number(snow), wide});
+  };
+  g.athR.fieldView = true;
+  check(true, 1);
+  g.rpOn = true;
+  check(true, 0);
+  g.rpOn = false;
+  g.athR.fieldView = false;
+  check(true, 0);
+  g.athR.fieldView = true;
+  check(true, 1);
+  check(false, 0);
+});

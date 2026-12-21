@@ -7814,7 +7814,7 @@ void main(){vec2 p=vW.xz;vec3 v=-normalize(vR);
 #ifdef TURF_FAST
 // Uzakta bir pikselin altında kalan ince granülleri ortalama renkle temsil et.
 vec2 q=vec2(0.5);
-if(uWide<0.5)q=texture2D(uDet,p*uDetK.y).rg;
+if(uWide<0.5 || uSnow>0.0)q=texture2D(uDet,p*uDetK.y).rg;
 #else
 vec2 q=texture2D(uDet,p*uDetK.y).rg;
 #endif
@@ -7824,7 +7824,9 @@ float g1=texture2D(uGrass,p).r;
 float m1=macroColor.g;
 float g2=q.g;
 #ifdef TURF_FAST
-bool fullDetail=uSnow>0.0;
+// Uzak karlı zeminde kar dağılımı için mevcut iki dokunun yeşil
+// kanallarını kullan. Parıltı için granül örneğini koru.
+bool fullDetail=uSnow>0.0 && uWide<0.5;
 #else
 const bool fullDetail=true;
 #endif
@@ -9169,7 +9171,7 @@ Object.assign(Game.prototype, {
     if (tu.uTurf) gl.uniform4f(tu.uTurf, 0.08, tod.stars ? 0.085 : 0.055, side || 1, 0.55);
     if (tu.uSnow) gl.uniform1f(tu.uSnow, snow ? 1 : 0);
     if (tu.uGrass && this.tex.grass) {
-      const wide = distant && (turf === this.wideTurf || !!tu.uWide);
+      const wide = compactSnow || (distant && (turf === this.wideTurf || !!tu.uWide));
       if (tu.uWide) gl.uniform1f(tu.uWide, wide ? 1 : 0);
       gl.activeTexture(gl.TEXTURE3);
       gl.bindTexture(gl.TEXTURE_2D, this.tex.grass);
@@ -9178,7 +9180,7 @@ Object.assign(Game.prototype, {
       const compactCloseUp = turf === this.fastTurf && (this.rpOn
         ? this.athR.compactReplay
         : this.view?.sub === 'goal' && this.cam.ce > 0.02 && this.compactPitch());
-      const filter = wide || compactSnow || compactCloseUp ? 1 : mid ? Math.min(2, this.textureAniso) : this.textureAniso;
+      const filter = wide || compactCloseUp ? 1 : mid ? Math.min(2, this.textureAniso) : this.textureAniso;
       if (X.aniso && this.grassFilter !== filter) {
         gl.texParameterf(gl.TEXTURE_2D, X.aniso.TEXTURE_MAX_ANISOTROPY_EXT, filter);
         this.grassFilter = filter;
