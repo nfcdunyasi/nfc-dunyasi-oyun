@@ -2339,9 +2339,34 @@ test("Geri sayımda doğrudan çizilen küçük saha, eksik uzak ve mikro modell
     if (directPitch) {
       g.view = {phase:"play",sub:"goal",cel:{i:0}};
       g.rp = {frames:null};
+      g.cam = {ce:0.16};
+      g.ents.push({lowQ:true,mm:{id:4}}, {lowQ:true,mm:{id:5}});
+      const pending = [];
+      viewport.requestIdleCallback = fn => pending.push(fn);
+      const run = ms => pending.shift()({timeRemaining:()=>ms});
+      try {
+        g.prepareReplay();
+        g.prepareReplay();
+        assert.equal(pending.length, 1);
+        run(2);
+        assert.equal(log.at(-1), "3near");
+        g.prepareReplay();
+        run(10);
+        assert.deepEqual(log.slice(-2), ["3near","1near"]);
+        g.prepareReplay();
+        run(10);
+        assert.deepEqual(log.slice(-2), ["1near","4near"]);
+        g.prepareReplay();
+        g.rp = null;
+        run(10);
+        assert.equal(log.at(-1), "4near");
+      } finally { delete viewport.requestIdleCallback; }
+      // Boş zaman API’si olmayan tarayıcıda yalnız golcü hazırlanır.
+      g.rp = {frames:null};
+      g.view.cel.i = 3;
       g.prepareReplay();
       g.prepareReplay();
-      assert.deepEqual(log.slice(-2), ["3near","1near"]);
+      assert.deepEqual(log.slice(-2), ["4near","5near"]);
     }
   }
 });

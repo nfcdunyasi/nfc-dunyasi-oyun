@@ -8623,8 +8623,26 @@ Object.assign(Game.prototype, {
     // Kamera yaklaşmadan golcüyü hazırla. O karede tekrar ağını beklet.
     if (width <= 540 && this.view?.sub === 'goal' && this.view.cel) {
       const scorer = this.ents[this.view.cel.i];
-      if (scorer?.lowQ && scorer.mm && !scorer.mm.near) {
-        this.athR.prepare(scorer.mm, 'near');
+      const goalOnly = !rp.frames && this.cam.ce < 0.8 && window.requestIdleCallback;
+      if (goalOnly && rp.nearPending) return;
+      const next = scorer?.lowQ && scorer.mm && !scorer.mm.near ? scorer :
+        goalOnly && this.ents.find(e => !e.kp && e.lowQ && e.mm && !e.mm.near);
+      if (next && goalOnly) {
+        // Kamera yaklaşırken her çizimden sonra en fazla bir model.
+        // Boş süre yoksa çizici gereken modeli görünür olduğunda yükler.
+        const renderer = this.athR, actor = next.mm;
+        rp.nearPending = true;
+        window.requestIdleCallback(deadline => {
+          rp.nearPending = false;
+          if (deadline.timeRemaining() < 6 || this.dead || this.lost || document.hidden ||
+              this.rp !== rp || rp.frames || this.view?.sub !== 'goal' || this.athR !== renderer ||
+              next.mm !== actor || actor.near || this.el.cv.width > 540 || !this.compactPitch()) return;
+          renderer.prepare(actor, 'near');
+        });
+        return;
+      }
+      if (next) {
+        this.athR.prepare(next.mm, 'near');
         return;
       }
     }
