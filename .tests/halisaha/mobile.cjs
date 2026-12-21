@@ -328,6 +328,49 @@ function runField(x, z, ix, iz) {
   return g;
 }
 
+function rebound(age, delay = 0, by = 0) {
+  const g = runField(0, 0, 0, 0), sent = [];
+  delete g.iOwn;
+  g.me.noTouch = 0;
+  g.view.srv = 5000 + delay;
+  g.srvNow = () => 5000 + age;
+  g.sendQ = (k, p) => sent.push([k, p.g, p.t]);
+  g.pitchFx = name => sent.push([name]);
+  g.trk = { set() {}, at: () => [0.3, 0.17, 0, 4, 1, 0] };
+  g.onSeg({ id: 8, t0: 5000, k: "defl", by, own: -1, s: [0.3, 0.17, 0, 4, 1, 0, 0] });
+  return { g, sent };
+}
+
+test("Kendi üzerinden seken top kilitliyken sahiplik ve temas sesi üretilmez", () => {
+  for (const delay of [0, 120, 300]) {
+    const { g, sent } = rebound(delay, delay);
+    for (const elapsed of [0, 33, 160, 279]) {
+      g.view.srv = 5000 + delay + elapsed;
+      g.srvNow = () => g.view.srv;
+      g.stepMe(1 / 60);
+      assert.equal(g.iOwn(), false);
+      assert.deepEqual(sent, []);
+    }
+    g.view.srv++;
+    g.stepMe(1 / 60);
+    assert.deepEqual(sent, [["c", 8, 5280 + delay], ["touch"]]);
+    assert.equal(g.iOwn(), true);
+  }
+});
+
+test("Eski sekme yeniden kilitlenmez, rakipten seken top ve ilk vuruş beklemez", () => {
+  for (const [age, by] of [[840, 0], [10, 1]]) {
+    const { g, sent } = rebound(age, age, by);
+    g.stepMe(1 / 60);
+    assert.deepEqual(sent, [["c", 8, 5000 + age], ["touch"]]);
+  }
+  const { g, sent } = rebound(60);
+  g.wantFirst = () => 0.6;
+  g.doFirst = p => sent.push(["volley", p]);
+  g.stepMe(1 / 60);
+  assert.deepEqual(sent, [["volley", 0.6]]);
+});
+
 test("Kafeste boşa depar dayanıklılığı tüketmez, yön değişince ilk adım içeri gider", () => {
   for (const fps of [16, 30, 60]) for (const side of [-1, 1]) {
     for (const [x,z,ix,iz] of [[20.6,0,1,0],[19.65,5,1,0],[0,12.15,0,1]]) {

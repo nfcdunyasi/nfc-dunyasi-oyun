@@ -6300,6 +6300,11 @@ class Game {
       if (e && pl?.t1 === B.t0 && pl.seg === prev?.id) e.savePlan = pl;
     }
     this.seg = B;
+    // Sekme anı 300 ms geriye alınabilir. Sunucu yeniden kontrolü işlemi
+    // yaptığı andan itibaren 280 ms kilitler. İlk paketi esas al, eski
+    // bir sekmeyi yeniden bağlanınca baştan kilitleme.
+    this.reclaimAt = B.k === 'defl' && B.by === this.meI
+      ? Math.min(this.view.srv ?? B.t0, B.t0 + 300) + 280 : 0;
     if (B.s) this.trk.set(B, this.surface);
     if (B.s && B.by >= 0 && B.by !== this.meI && KICKS[B.k] > 0) {
       const e = this.ents[B.by];
@@ -6784,6 +6789,8 @@ class Game {
       return;
     }
     if (A && A.trk && A.seg.own < 0 && A.seg.id > 0) {
+      // İlk vuruş serbest. Kilit yalnızca topu ayağa alma isteği için.
+      if (now < this.reclaimAt) return;
       const b = A.trk.at(now, this.B6);
       const dx = b[0] - m.x, dz = b[2] - m.z;
       const fromMate = A.seg.by >= 0 && A.seg.by !== this.meI && this.ents[A.seg.by] && this.ents[A.seg.by].team === this.myTeam;
