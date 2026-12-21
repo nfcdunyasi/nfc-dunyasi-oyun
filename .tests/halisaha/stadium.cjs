@@ -2384,3 +2384,32 @@ test("Karlı uzak kamera santra ve serbest vuruştan oyuna aynı programla geçe
   frame(g.fastTurf, true);
   assert.deepEqual(programs, ["kar", "kar", "kar", "kar", "normal", "normal", "normal", "normal", "normal", "normal"]);
 });
+
+test("Uzak karda aynı 1100 tohum birer nokta olur, yakın kamera ve tekrar dört köşeyi geri alır", () => {
+  const {drawSnow} = Function(part("const KY_R =", "\n") + "\n" +
+    part("function weatherMesh(", "// WebGL bağlamı") + "return ({" +
+    part("  drawSnow(F,", "  // hava sesi:") + "})")();
+  const calls = [];
+  const gl = new Proxy({
+    vertexAttribPointer: (i,n,t,norm,stride) => calls.push(stride),
+    uniform1f: (u,v) => { if (u === "pixels") calls.push(v); },
+    drawElements: (_,n) => calls.push(["triangles",n]),
+    drawArrays: (_,i,n) => calls.push(["points",i,n])
+  }, {get:(o,k)=>o[k] ?? (()=>{})});
+  const g = {X:{gl},snowProg:{u:{}},snowPoints:{u:{uPixels:"pixels"}},q:{lv:6},
+    athR:{fieldView:true},compactPitch(){return this.q.lv === 6;}};
+  const frame = () => drawSnow.call(g,{V:[]},{},{},420);
+  frame();
+  g.athR.fieldView = false;
+  frame();
+  g.athR.fieldView = true;
+  g.rpOn = true;
+  frame();
+  g.rpOn = false;
+  g.snowPoints = null;
+  frame();
+  g.q.lv = 2;
+  frame();
+  assert.deepEqual(calls,[64,420,["points",0,1100],16,["triangles",6600],
+    16,["triangles",6600],16,["triangles",6600],16,["triangles",15600]]);
+});

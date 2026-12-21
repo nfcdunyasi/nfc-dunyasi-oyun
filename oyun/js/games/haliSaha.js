@@ -7559,15 +7559,30 @@ float lf=fract(uT*(1.6+aS.z)+aS.z*7.3);float r=0.03+0.13*lf;vec2 k=vec2(mod(aS.w
 vU=k;vA=0.55*(1.0-lf)*(1.0-lf);gl_Position=uVP*vec4(c.x+k.x*r,0.025,c.y+k.y*r,1.0);}`;
 const SPL_FS = `precision mediump float;varying vec2 vU;varying float vA;uniform vec3 uCol;void main(){float r=length(vU);float a=smoothstep(0.55,0.85,r)*(1.0-smoothstep(0.85,1.0,r))*vA;gl_FragColor=vec4(uCol,a);}`;
 // kar: kameraya dönük yumuşak tanecikler yavaşça süzülür, rüzgârda salınır (yağmurun kutusu ve tohumları)
-const SNOW_VS = `attribute vec4 aS;uniform mat4 uVP;uniform vec3 uCam;uniform vec3 uC;uniform float uT;uniform vec3 uRt;uniform vec3 uUp;varying float vA;varying vec2 vU;
+const SNOW_VS = `uniform float uPixels;
+attribute vec4 aS;uniform mat4 uVP;uniform vec3 uCam;uniform vec3 uC;uniform float uT;uniform vec3 uRt;uniform vec3 uUp;varying float vA;varying vec2 vU;
 void main(){vec3 B=vec3(44.0,13.0,32.0);vec3 v=vec3(0.45,-1.05-aS.y*0.55,0.2);
 vec3 o=uC-vec3(B.x*0.5,0.0,B.z*0.5);vec3 p=mod(aS.xyz*B+v*uT-o,B)+o;
 p.x+=0.32*sin(uT*1.3+aS.z*31.0);p.z+=0.26*cos(uT*1.1+aS.x*27.0);
 vec2 k=vec2(mod(aS.w,2.0),step(1.5,aS.w))*2.0-1.0;vU=k;
 float dist=length(p-uCam);float r=0.028+0.02*fract(aS.x*91.7)+0.0019*dist;
 vA=0.95*clamp((dist-0.8)/2.5,0.0,1.0)*clamp(1.0-dist/58.0,0.0,1.0)*smoothstep(0.0,0.4,p.y);
-gl_Position=uVP*vec4(p+(uRt*k.x+uUp*k.y)*r,1.0);}`;
-const SNOW_FS = `precision mediump float;varying float vA;varying vec2 vU;uniform vec3 uCol;void main(){float r=dot(vU,vU);if(r>1.0)discard;gl_FragColor=vec4(uCol,vA*(1.0-r)*(1.0-r));}`;
+#ifdef SNOW_POINTS
+gl_Position=uVP*vec4(p,1.0);
+float size=r*uPixels/max(0.4,gl_Position.w);
+gl_PointSize=max(1.0,size);
+vA*=min(1.0,size*size);
+#else
+gl_Position=uVP*vec4(p+(uRt*k.x+uUp*k.y)*r,1.0);
+#endif
+}`;
+const SNOW_FS = `precision mediump float;varying float vA;varying vec2 vU;uniform vec3 uCol;void main(){
+#ifdef SNOW_POINTS
+vec2 uv=gl_PointCoord*2.0-1.0;
+#else
+vec2 uv=vU;
+#endif
+float r=dot(uv,uv);if(r>1.0)discard;gl_FragColor=vec4(uCol,vA*(1.0-r)*(1.0-r));}`;
 // Sabit yüzeylerin doku ekseni ve yayınık ışığı köşelerde hesaplanır.
 // Islak zemin ve camdaki yansıma ise bakış açısıyla her pikselde değişir.
 const ARENA_REFLECTION = `uniform vec3 uSun,uSunC,uSky,uGnd;
@@ -7992,12 +8007,13 @@ function weatherMesh(gl) {
   return { b, ib };
 }
 
-function bindWeather(X) {
+function bindWeather(X, points = false) {
   const gl = X.gl, mesh = X.weatherMesh || (X.weatherMesh = weatherMesh(gl));
   gl.bindBuffer(gl.ARRAY_BUFFER, mesh.b);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ib);
   gl.enableVertexAttribArray(0);
-  gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 16, 0);
+  // Nokta başına aynı tanenin dört köşesinden yalnız ilkini oku.
+  gl.vertexAttribPointer(0, 4, gl.FLOAT, false, points ? 64 : 16, 0);
   for (let k = 1; k < 4; k++) gl.disableVertexAttribArray(k);
 }
 // WebGL bağlamı açıldıktan sonra çoklu örnekleme kapatılamıyor. Ağır
@@ -8184,6 +8200,12 @@ Object.assign(Game.prototype, {
       catch (err) { console.warn('[hs] standart kar zeminine dönüldü', err && err.message); }
     }
     this.snowProg = X.mkProg(SNOW_VS, SNOW_FS, ['aS']);
+    this.snowPoints = null;
+    if (X.directPitch && X.gl.getParameter(X.gl.ALIASED_POINT_SIZE_RANGE)[1] >= 64) {
+      const points = '#define SNOW_POINTS\n';
+      try { this.snowPoints = X.mkProg(points + SNOW_VS, points + SNOW_FS, ['aS']); }
+      catch { /* Üçgenlerle devam et. */ }
+    }
     this.crowdJ = new Float32Array(3); this.crowdA = new Float32Array(3);
     this.scoreCv = document.createElement('canvas');
     this.scoreCv.width = 512; this.scoreCv.height = 128;
@@ -9566,7 +9588,7 @@ Object.assign(Game.prototype, {
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     drawDynamic(X, X.dyn2, this.pA, na, false);
     if (rain) this.drawRain(F, tod, c, Wp * Hp);
-    else if (snow) this.drawSnow(F, tod, c);
+    else if (snow) this.drawSnow(F, tod, c, Hp * mt.P[5]);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
     if (surface) { X.surface.end(cv.width, cv.height); return; }
@@ -9646,18 +9668,25 @@ Object.assign(Game.prototype, {
     X.lastBuf = null; X.cur = null;
   },
   // kar taneleri (alfa harmanlı, derinlik yazmaz): kamera hedefi çevresindeki kutuda süzülür
-  drawSnow(F, tod, c) {
+  drawSnow(F, tod, c, pixels) {
     const X = this.X, gl = X.gl, lv = Math.max(this.eco ? 4 : 0, this.q?.lv || 0);
-    bindWeather(X);
-    const V = F.V, P = this.snowProg, u = P.u;
+    const points = !!this.snowPoints && this.athR.fieldView && this.compactPitch() && !this.rpOn;
+    bindWeather(X, points);
+    const V = F.V, P = points ? this.snowPoints : this.snowProg, u = P.u;
     const col = tod.night >= 1 ? [0.86, 0.9, 0.98] : [0.95, 0.96, 0.99];
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
     gl.useProgram(P.p); X.cur = P; X.lastBuf = null;
     gl.uniformMatrix4fv(u.uVP, false, F.VP);
     gl.uniform3f(u.uCam, F.cx, F.cy, F.cz);
     gl.uniform3f(u.uC, c.lx, 0, c.lz); gl.uniform1f(u.uT, this.time % 600); gl.uniform3fv(u.uCol, col);
-    gl.uniform3f(u.uRt, V[0], V[4], V[8]); gl.uniform3f(u.uUp, V[1], V[5], V[9]);
-    gl.drawElements(gl.TRIANGLES, (lv >= 3 ? 1100 : 2600) * 6, gl.UNSIGNED_SHORT, 0);
+    const count = lv >= 3 ? 1100 : 2600;
+    if (points) {
+      gl.uniform1f(u.uPixels, pixels);
+      gl.drawArrays(gl.POINTS, 0, count);
+    } else {
+      gl.uniform3f(u.uRt, V[0], V[4], V[8]); gl.uniform3f(u.uUp, V[1], V[5], V[9]);
+      gl.drawElements(gl.TRIANGLES, count * 6, gl.UNSIGNED_SHORT, 0);
+    }
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
     X.lastBuf = null; X.cur = null;
   },
