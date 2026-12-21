@@ -3490,3 +3490,52 @@ test("İkinci ölçümde yük, kamera veya takılma koşulu eksikse 760 korunur"
     assert.equal(width(),760,mode);
   }
 });
+
+// Yağmurda 5'e 5. İki ölçümde de hedef kaçtı, ancak tek başına
+// 33,4 ms aralıkları 760 pikselden geri dönmek için yeterli değil.
+function goalAfterRise(side, mode = "") {
+  const stage = riseFromMid();
+  const {q,width} = stage;
+  let x = 8 * side;
+  const play = (n, ms) => { for (let i=0; i<n; i++) q.step(ms,true,true,x); };
+  fieldIntervals(play,[0,0,4],0,[6,7,7]);
+  x = mode==="orta" ? 8 * side : 15 * side;
+  fieldIntervals(play,mode==="temiz" ? [1,0,1] : [3,0,3],0,[6,7,7]);
+  assert.equal(width(),760);
+  if (mode==="mola") q.step(16,false,true);
+  if (mode==="bekle") fieldIntervals(play,[2,0,3],0,[6,7,7]);
+  if (mode==="ters") x *= -1;
+  if (mode==="eksik") x = null;
+  // 65 aralık, 12 aşım. İkinci ve üçüncü dilimin sonunda 50 ms.
+  const finish = (long,late,stall) => {
+    const steps = [];
+    midInterval((n,ms) => steps.push([n,ms]),long,late,stall);
+    for (const args of steps.reverse()) play(...args);
+  };
+  const misses = mode==="hafif" ? 3 : 4;
+  finish(7,mode==="küme" ? 0 : misses,false);
+  finish(8,misses,true);
+  if (mode==="çıkış") x = 5 * side;
+  if (mode==="bitişik") midInterval(play,8,misses,true);
+  else finish(8,misses,mode!=="tek");
+  assert.equal(q.frames,0);
+  return stage;
+}
+
+test("760 denemesinin ardından aynı kale önünde ayrı takılmalar sürünce 675'e döner", () => {
+  for (const side of [-1,1]) {
+    const {q,width,feed} = goalAfterRise(side);
+    assert.equal(width(),675);
+    assert.equal(q.waitForStable,true);
+    feed(168,18);
+    assert.equal(width(),675);
+    feed(84,18);
+    assert.equal(width(),760);
+  }
+});
+
+test("Kale önü yükü geçici, hafif veya kesintili ise 760'ı korur", () => {
+  for (const mode of ["orta","temiz","mola","bekle","ters","eksik","hafif","küme","çıkış","bitişik","tek"]) {
+    assert.equal(goalAfterRise(1,mode).width(),760,mode);
+  }
+});

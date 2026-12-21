@@ -4421,7 +4421,7 @@ class PitchDensity {
     this.riseMissRate = 0;
     this.riseStall = this.fieldStall = this.midRecovery = this.wasBusy = this.detailTrial = false;
     this.fieldPressure = this.midOverBudget = this.lowPressure = false;
-    this.midGoalSide = this.lowGoalSide = 0;
+    this.midGoalSide = this.lowGoalSide = this.fieldGoalSide = 0;
     this.slow = this.fast = 0;
     this.resetWindow();
   }
@@ -4686,7 +4686,6 @@ class PitchDensity {
       (!testingRise || this.lastDropStart >= 100);
     this.riseMissRate = testingRise && spread && (this.nearLimit - this.drops) * 5 > this.frames
       ? this.riseMisses / this.frames : 0;
-    this.wasBusy = busy;
     // Süzmeyi geri açtığımız ilk ölçümde, üç dilime de yayılan yükle
     // birlikte gerçek bir takılma varsa son akıcı ara boyuta dön.
     const detailBusy = this.detailTrial && underLoad && frequentMiss && spread && this.drops > 0;
@@ -4721,12 +4720,20 @@ class PitchDensity {
     const fieldPressure = this.holdDetail && !this.riseChecks && underLoad && spread && this.drops > 0;
     const repeatedField = this.fieldPressure && fieldPressure && this.drops >= 2;
     this.fieldPressure = fieldPressure;
+    const goalSide = Number.isFinite(this.approachX) && Math.abs(this.approachX) >= 10 &&
+      Number.isFinite(cameraX) && Math.sign(this.approachX) * cameraX >= 10 ? Math.sign(cameraX) : 0;
+    // 675 → 760 denemesinin iki ölçümü de yoğunsa kaleyi bir ölçüm hatırla.
+    // Aynı kalede yaygın aşım ve aralarında en az 400 ms olan takılmalar
+    // birlikte görülmeli. Bitişik iki gecikme tek başına yeterli değil.
+    const stalledFinish = goalSide && this.fieldGoalSide === goalSide && fieldPressure &&
+      this.drops >= 2 && this.lastDropStart - this.firstDropEnd >= 400 &&
+      this.nearLimit * 3 > this.frames && this.overBudget * 20 >= this.frames * 3;
+    this.fieldGoalSide = this.riseChecks === 1 && this.holdDetail && this.wasBusy && underLoad ? goalSide : 0;
+    this.wasBusy = busy;
     // Kale önüne girerken ilk dilim daha hafif olabilir. Son iki dilimde
     // uzun kareler baskınsa, aynı kalede ve en az %20 aşımda bekleme.
-    const crowdedFinish = this.busySlices === 2 && saturated && this.overBudget * 5 >= this.frames &&
-      Number.isFinite(this.approachX) && Math.abs(this.approachX) >= 10 &&
-      Number.isFinite(cameraX) && Math.sign(this.approachX) * cameraX >= 10;
-    const persistentLoad = this.holdDetail && (sustained ||
+    const crowdedFinish = goalSide && this.busySlices === 2 && saturated && this.overBudget * 5 >= this.frames;
+    const persistentLoad = this.holdDetail && (sustained || stalledFinish ||
       ((this.busySlices === 3 || crowdedFinish) && this.drops > 0 && spread));
     const returnToMid = (this.fieldStall || persistentLoad || repeatedField) && fieldStall && this.slow < 2 && mean <= 37.5;
     // Ara boyutta ilk ölçümde uzun kareler dörtte birin hemen altında
@@ -4784,6 +4791,7 @@ class PitchDensity {
       (atGoal || this.approachingGoal(cameraX));
     if (this.level < 3 && (returnToMid || leaveMid || rollback || sustainedDrops || repeatedLow || mean > (this.level < 2 ? 42 : 50) || this.slow >= 2)) {
       this.fieldStall = this.fieldPressure = false;
+      this.fieldGoalSide = 0;
       this.lowPressure = false;
       this.lowGoalSide = 0;
       this.waitForStable = returnToMid || rollback || this.midStep;
@@ -4842,6 +4850,7 @@ class PitchDensity {
       this.midStep = this.midRecovery = this.midOverBudget = this.midDeferred = false;
       this.midGoalSide = 0;
       this.holdDetail = this.detailTrial = this.fieldStall = this.fieldPressure = false;
+      this.fieldGoalSide = 0;
     }
     if (!this.level) return dpr;
     // Gol kamerası ölçümü canlı oyundaki denemeden bağımsızdır.
