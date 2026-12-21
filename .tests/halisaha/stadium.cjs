@@ -2180,3 +2180,38 @@ test("Uzak çimde köşe dokusu yalnız desteklenen doğrudan çizimde açılır
     assert.deepEqual(compile.call({}, X, "vs", "fs"), [prefix + "vs", prefix + "fs"]);
   }
 });
+
+test("Oyuncu, pas ve şut halkası 82 köşeyle aynı 80 üçgeni ve renkleri korur", () => {
+  const tau = Math.PI * 2;
+  const strip = new MB("un"), original = new MB("un");
+  Function("TAU", "mb", part("function markerStrip(", "function drawMarker(") +
+    "markerStrip(mb);")(tau, strip);
+  assert.equal(strip.d.length, 82 * 7);
+  const point = (i, r) => [Math.cos(i / 40 * tau) * r, 0, Math.sin(i / 40 * tau) * r];
+  const vertex = i => strip.d.slice(i * 7, i * 7 + 7);
+  const expanded = [];
+  for (let i = 0; i < 40; i++) {
+    original.quad(point(i, .72), point(i+1, .72), point(i+1, .9), point(i, .9), [1,1,1,.9]);
+    // Şeritte üçgenler D-A-C ve C-A-B. Yüz yönünü bozmadan A-B-C ve A-C-D sırasına getir.
+    const d = vertex(2*i), a = vertex(2*i+1), c = vertex(2*i+2), b = vertex(2*i+3);
+    expanded.push(...a, ...b, ...c, ...a, ...c, ...d);
+  }
+  assert.deepEqual(expanded, original.d);
+});
+
+test("Ardışık şut işaretleri aynı tamponla ayrı konum, renk ve saydamlık kullanır", () => {
+  const draw = Function(part("function drawMarker(", "function surfaceDrawExtension(") + "return drawMarker;")();
+  const binds = [], calls = [];
+  const gl = {
+    TRIANGLE_STRIP: 5, bindBuffer(_, b) { binds.push(b); },
+    enableVertexAttribArray() {}, disableVertexAttribArray() {}, vertexAttribPointer() {},
+    uniformMatrix4fv(_, transpose, m) { this.matrix = m; },
+    uniform3fv(_, color) { this.color = color; }, uniform1f(_, alpha) { this.alpha = alpha; },
+    drawArrays(mode, first, count) { calls.push([mode, first, count, this.matrix, this.color, this.alpha]); }
+  };
+  const X = { gl, cur: {u: {}} }, ring = { b: {}, n: 82 };
+  draw(X, ring, 1, [1,1,1], .85);
+  draw(X, ring, 2, [1,.3,.25], .95);
+  assert.deepEqual(binds, [ring.b]);
+  assert.deepEqual(calls, [[5,0,82,1,[1,1,1],.85],[5,0,82,2,[1,.3,.25],.95]]);
+});

@@ -1343,6 +1343,30 @@ class ContactShadows {
   }
 }
 
+// Oyuncu, pas ve şut halkalarında aynı 40 dilimi tek şeritle çiz.
+// Dış kenardan başlayınca her dörtgenin köşegeni ve yüz yönü korunur.
+function markerStrip(mb) {
+  for (let i = 0; i <= 40; i++) {
+    const a = (i / 40) * TAU, x = Math.cos(a), z = Math.sin(a);
+    for (const r of [0.9, 0.72]) mb.d.push(x * r, 0, z * r, 1, 1, 1, 0.9);
+  }
+}
+
+function drawMarker(X, ring, matrix, color, alpha) {
+  const gl = X.gl, u = X.cur.u;
+  if (X.lastBuf !== ring.b) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, ring.b);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 28, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 28, 12);
+    gl.disableVertexAttribArray(2);
+    X.lastBuf = ring.b;
+  }
+  gl.uniformMatrix4fv(u.uM, false, matrix);
+  gl.uniform3fv(u.uTint, color);
+  gl.uniform1f(u.uAlpha, alpha);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, ring.n);
+}
+
 function surfaceDrawExtension(gl) {
   const ext = gl.getExtension?.('WEBGL_multi_draw');
   return ext?.multiDrawArraysWEBGL && ext.multiDrawElementsWEBGL ? ext : null;
@@ -8151,7 +8175,7 @@ Object.assign(Game.prototype, {
     W.cones = mk(mb => floodBeams(mb, glow, false), 'un');
     W.wideCones = mk(mb => floodBeams(mb, glow, true), 'un');
     // işaretler
-    W.ring = mk((mb) => { const N = 40; for (let i = 0; i < N; i++) { const a0 = (i / N) * TAU, a1 = ((i + 1) / N) * TAU; const P = (a, r) => [Math.cos(a) * r, 0, Math.sin(a) * r]; mb.quad(P(a0, 0.72), P(a1, 0.72), P(a1, 0.9), P(a0, 0.9), [1, 1, 1, 0.9]); } }, 'un');
+    W.ring = mk(markerStrip, 'un');
     W.disk = mk((mb) => mb.disc(0, 0, 0, 1, 1, 28, [1, 1, 1, 0.5], [1, 1, 1, 0]), 'un');
     W.ballHint = mk(mb => {
       // Açık ve koyu formalar için iki ince, iç içe kenar.
@@ -9389,13 +9413,13 @@ Object.assign(Game.prototype, {
       const col = hexRGB(TEAM[e.team].css);
       const sc = me ? 0.78 + 0.05 * Math.sin(this.time * 5) : 0.62;
       M.set(m, e.rx, 0.02, e.rz, this.time * 0.8, 0, 0, sc);
-      drawMesh(X, W.ring, m, me ? [1, 0.86, 0.25] : col, me ? 0.95 : 0.7);
+      drawMarker(X, W.ring, m, me ? [1, 0.86, 0.25] : col, me ? 0.95 : 0.7);
     });
     // pas hedefi
     if (!this.rpOn && this.passTgt >= 0 && this.ents[this.passTgt]) {
       const e = this.ents[this.passTgt], sc = 0.7 + 0.08 * Math.sin(this.time * 9);
       M.set(m, e.rx, 0.025, e.rz, -this.time, 0, 0, sc);
-      drawMesh(X, W.ring, m, [0.25, 1, 0.5], 0.95);
+      drawMarker(X, W.ring, m, [0.25, 1, 0.5], 0.95);
     }
     const guide = this.shotGuide();
     if (guide) {
@@ -9403,7 +9427,7 @@ Object.assign(Game.prototype, {
       if (dots) {
         for (const [dx, dz] of dots) {
           M.set(m, this.me.x + dx, 0.035, this.me.z + dz, 0, 0, 0, 0.28);
-          drawMesh(X, W.ring, m, color, 0.85);
+          drawMarker(X, W.ring, m, color, 0.85);
         }
       } else {
         const [bx, bz] = this.feetOf(this.me), size = 1.2 + power * 3.2;
