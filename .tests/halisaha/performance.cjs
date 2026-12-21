@@ -3255,6 +3255,59 @@ test("Kısa yük, kamera değişimi, kopma ve 30 Hz sahayı son kademeye indirme
   }
 });
 
+// Yağmurlu 5'e 5 maçta 760'a çıkınca 72 karenin 18'i, ardından
+// 63 karenin 28'i uzadı. Tek takılma boyut değişimindeydi.
+function mixedRiseStart(feed, misses = [1,2,2], long = 6) {
+  // İlk dilimdeki gecikmeler tampon değişiminden sonra gelsin.
+  const groups = [];
+  midInterval((n,ms) => groups.push([n,ms]),long,misses[0]);
+  for (const [n,ms] of groups.reverse()) feed(n,ms);
+  midInterval(feed,long,misses[1]);
+  midInterval(feed,long,misses[2]);
+}
+
+test("760 denemesinde altı dilime yayılan yük ağırlaşırsa takılma beklemeden 675'e döner", () => {
+  const {q,width,feed} = riseFromMid();
+  mixedRiseStart(feed);
+  assert.equal(q.frames,0);
+  assert.equal(width(),760);
+  midInterval(feed,9,4);
+  midInterval(feed,9,2);
+  assert.equal(width(),760);
+  midInterval(feed,10,4);
+  assert.equal(q.frames,0);
+  assert.equal(width(),675);
+  assert.equal(q.waitForStable,true);
+  feed(168,18);
+  assert.equal(width(),675);
+  feed(84,18);
+  assert.equal(width(),760);
+});
+
+test("İkinci ölçümde aşımlar %10'a inse de iki ölçümün ortalaması yüksekse 675'e döner", () => {
+  const {q,width,feed} = riseFromMid();
+  mixedRiseStart(feed,[5,4,4],9);
+  assert.equal(width(),760);
+  fieldIntervals(feed,[2,2,2],0,[10,10,10]);
+  assert.equal(q.frames,0);
+  assert.equal(width(),675);
+});
+
+test("760 denemesinde geçici yük, tek tampon değişimi ve sabit 30 Hz ayrıntıyı düşürmez", () => {
+  for (const mode of ["ilk 100 ms","az aşım","az uzun","ilk küme","son küme","hafif","düzeldi","mola","ekran","30 Hz"]) {
+    const {q,width,feed} = riseFromMid();
+    if (mode==="ilk 100 ms") fieldIntervals(feed,[1,2,2],1,[6,6,6]);
+    else mixedRiseStart(feed,mode==="az aşım" ? [1,1,1] : mode==="ilk küme" ? [2,0,3] : [1,2,2],mode==="az uzun" ? 4 : 6);
+    if (mode==="mola") q.step(16,false,true);
+    if (mode==="ekran") { q.fit(1.1,640,280); width(); }
+    if (mode==="30 Hz") { feed(23,33.3); feed(22,33.4); }
+    else fieldIntervals(feed,mode==="son küme" ? [5,5,0] : mode==="düzeldi" ? [1,2,3] : [4,2,4],
+      0,mode==="hafif" ? [7,7,8] : [9,9,10]);
+    assert.equal(q.frames,0,mode);
+    assert.equal(width(),760,mode);
+  }
+});
+
 // Yağmurlu 5'e 5 maçta 675 → 760 sonrası 1.053–1.118. aralıklar.
 // İlk takılma tampon değişiminde, ikincisi 1.367 ms'de.
 const approachTrial = [

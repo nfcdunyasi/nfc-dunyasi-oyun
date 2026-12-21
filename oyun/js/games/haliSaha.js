@@ -4399,6 +4399,7 @@ class PitchDensity {
   resetSamples() {
     this.riseChecks = this.riseNearLimit = 0;
     this.midDeferred = false;
+    this.riseMissRate = 0;
     this.riseStall = this.fieldStall = this.midRecovery = this.wasBusy = this.detailTrial = false;
     this.fieldPressure = this.midOverBudget = this.lowPressure = false;
     this.midGoalSide = this.lowGoalSide = 0;
@@ -4629,7 +4630,8 @@ class PitchDensity {
     // olabilir. Sadece 33,4 ms yuvarlamalarıyla geri dönme.
     const worsening = this.riseChecks === 1 && this.wasBusy && underLoad &&
       (this.midStep || this.level === 1) && (this.drops > 0 || this.riseStall);
-    this.riseStall = this.level === 1 && this.riseChecks === 2 && underLoad && this.drops > 0;
+    this.riseStall = this.level === 1 && this.riseChecks === 2 && underLoad && this.drops > 0 &&
+      (!testingRise || this.lastDropStart >= 100);
     // Ara boyutun ilk ölçümünde hem takılma hem bütçe aşımı varsa
     // ağır açılıştaki gibi büyütmeden önce üç takılmasız ölçüm bekle.
     if (this.midStep && this.riseChecks === 2 && !this.waitForStable && over && this.drops > 0) {
@@ -4651,6 +4653,15 @@ class PitchDensity {
     // uyarı için yeterli. Tek bir yığılmada veya sabit hızda geri dönme.
     const repeatedMid = this.midStep && this.riseChecks === 1 && this.wasBusy &&
       this.nearLimit * 4 >= this.frames && frequentMiss && spread;
+    // 675 → 760 geçişinde ilk 100 ms dışındaki aşımlar üç dilime
+    // yayılıyorsa ve karelerin beşte birinden fazlası 25–42 ms ise izle.
+    // Sonraki ölçümde uzun kareler üçte biri, iki ölçümün ortalama
+    // aşım oranı %10'u geçerse üçüncü ölçümü bekleme.
+    const mixedRise = this.riseChecks === 1 && this.holdDetail && this.canStep &&
+      this.riseMissRate > 0.05 && spread && over && this.nearLimit * 3 > this.frames &&
+      (this.riseMissRate + this.overBudget / this.frames) / 2 > 0.1;
+    this.riseMissRate = testingRise && spread && (this.nearLimit - this.drops) * 5 > this.frames
+      ? this.riseMisses / this.frames : 0;
     this.wasBusy = busy;
     // Süzmeyi geri açtığımız ilk ölçümde, üç dilime de yayılan yükle
     // birlikte gerçek bir takılma varsa son akıcı ara boyuta dön.
@@ -4662,7 +4673,7 @@ class PitchDensity {
       this.riseMisses * 10 > this.frames && this.lastDropStart >= 100 && this.approachingGoal(cameraX, 1500);
     this.detailTrial = false;
     const rollback = this.riseChecks > 0 &&
-      (uneven || saturated || failedTrial || stillBusy || repeatedMid || worsening || detailBusy || approachBusy);
+      (uneven || saturated || failedTrial || stillBusy || repeatedMid || mixedRise || worsening || detailBusy || approachBusy);
     // Santradan sonra 16,7 ve 33,4 ms aralıkları ortalamayı 25 ms altında
     // tutabilir. İki tam ölçümde de sık bütçe aşımıyla birlikte takılma
     // veya belirgin hız farkı ara boyutu denemek için yeterli. Sabit
