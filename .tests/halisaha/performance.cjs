@@ -3442,3 +3442,51 @@ test("Son kopya ekranı doldurur, bire bir çözünürlüğe dönünce normal s�
   m.end(675,312);
   assert.deepEqual(calls,[[0,0,760,351],1,0]);
 });
+
+// 5'e 5 yağmur maçında 675 → 760 denemesi. İkinci ölçümde 75 aralığın
+// 15'i iki yenileme sürdü, biri 50 ms idi. Kamera 1,57 m'den 3,87 m'ye gitti.
+function stalledAttack({q,feed},start,end,mode) {
+  midInterval(feed,7,4);
+  midInterval(feed,7,3,mode!=="ilk akıcı");
+  midInterval(feed,8,4);
+  if (mode==="mola") q.step(16,false,true);
+  const drive = x => (n,ms) => {
+    for (let i=0; i<n; i++) q.step(ms,true,true,x);
+  };
+  midInterval(drive(start),5,2);
+  const second = [];
+  midInterval((n,ms) => second.push([n,ms]),6,3,mode!=="son akıcı");
+  for (const [n,ms] of second.reverse()) drive(start)(n,ms);
+  midInterval(drive(end),mode==="az uzun"?4:5,mode==="küme"?0:2);
+}
+
+test("760'ta iki ölçümde de takılma sürüyorsa kaleye varmadan 675'e döner", () => {
+  for (const side of [-1,1]) {
+    for (const end of [3.87,12]) {
+      const stage = riseFromMid();
+      const {q,width,feed} = stage;
+      stalledAttack(stage,side*1.57,side*end);
+      assert.equal(q.frames,0);
+      assert.equal(width(),675);
+      assert.equal(q.waitForStable,true);
+      feed(168,18);
+      assert.equal(width(),675);
+      feed(84,18);
+      assert.equal(width(),760);
+    }
+  }
+});
+
+test("İkinci ölçümde yük, kamera veya takılma koşulu eksikse 760 korunur", () => {
+  for (const mode of ["ilk akıcı","son akıcı","yavaş","geri","yön","kamerasız","az uzun","küme","mola","30 Hz"]) {
+    const stage = riseFromMid();
+    const {width,feed} = stage;
+    if (mode==="30 Hz") {
+      feed(23,33.3);feed(22,33.4);feed(23,33.3);feed(22,33.4);
+    } else {
+      const end = {"yavaş":2.1,"geri":1,"yön":-12,"kamerasız":null};
+      stalledAttack(stage,1.57,mode in end ? end[mode] : 3.87,mode);
+    }
+    assert.equal(width(),760,mode);
+  }
+});

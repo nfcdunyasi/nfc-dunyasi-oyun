@@ -4649,8 +4649,6 @@ class PitchDensity {
     // olabilir. Sadece 33,4 ms yuvarlamalarıyla geri dönme.
     const worsening = this.riseChecks === 1 && this.wasBusy && underLoad &&
       (this.midStep || this.level === 1) && (this.drops > 0 || this.riseStall);
-    this.riseStall = this.level === 1 && this.riseChecks === 2 && underLoad && this.drops > 0 &&
-      (!testingRise || this.lastDropStart >= 100);
     // Ara boyutun ilk ölçümünde hem takılma hem bütçe aşımı varsa
     // ağır açılıştaki gibi büyütmeden önce üç takılmasız ölçüm bekle.
     if (this.midStep && this.riseChecks === 2 && !this.waitForStable && over && this.drops > 0) {
@@ -4676,9 +4674,16 @@ class PitchDensity {
     // yayılıyorsa ve karelerin beşte birinden fazlası 25–42 ms ise izle.
     // Sonraki ölçümde uzun kareler üçte biri, iki ölçümün ortalama
     // aşım oranı %10'u geçerse üçüncü ölçümü bekleme.
+    // İki ölçümde de takılma varsa kale önünde uzun karelerin üçte
+    // biri bulmasını bekleme. Takılmalar hariç beşte bir uzun kare
+    // ve kameranın aynı yarıda kalması gerekir.
+    const goalStalls = this.riseStall && this.drops > 0 && (this.nearLimit - this.drops) * 5 >= this.frames &&
+      (this.approachingGoal(cameraX, 1500) || (Number.isFinite(cameraX) && Math.sign(this.approachX) * cameraX >= 10));
     const mixedRise = this.riseChecks === 1 && this.holdDetail && this.canStep &&
-      this.riseMissRate > 0.05 && spread && over && this.nearLimit * 3 > this.frames &&
+      this.riseMissRate > 0.05 && spread && over && (this.nearLimit * 3 > this.frames || goalStalls) &&
       (this.riseMissRate + this.overBudget / this.frames) / 2 > 0.1;
+    this.riseStall = this.level === 1 && this.riseChecks === 2 && underLoad && this.drops > 0 &&
+      (!testingRise || this.lastDropStart >= 100);
     this.riseMissRate = testingRise && spread && (this.nearLimit - this.drops) * 5 > this.frames
       ? this.riseMisses / this.frames : 0;
     this.wasBusy = busy;
