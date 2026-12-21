@@ -3647,3 +3647,64 @@ test("760'ta tampon gecikmesi, tek yoğun dilim veya kamera kopması erken dön�
     assert.equal(width(),760,mode);
   }
 });
+
+// 675 pikselde iki farklı 5'e 5 yağmur maçı. Orta sahada 116,7,
+// 416,6 ve 516,7 ms'de takılma. Kale önünde ise 34 aralığın 11'i uzun.
+const scatteredMidTimes = [
+  16.6,33.3,33.4,16.6,16.8,49.9,16.7,16.6,33.4,16.6,16.7,
+  16.7,16.6,16.7,16.7,16.7,16.6,16.7,33.3,50.1,16.5,33.5,
+  49.9,16.7,16.7,16.6,16.7,33.3,16.7,16.6,33.3,16.7,16.7
+];
+const recoveryGoalTimes = [
+  16.6,16.6,16.8,16.6,33.4,16.6,16.7,16.6,16.8,33.2,16.7,16.6,
+  33.5,16.6,16.6,33.4,33.4,16.5,33.4,16.7,16.6,16.7,16.7,16.6,
+  33.4,16.6,16.7,33.3,16.7,33.3,33.4,16.6,16.7,33.4
+];
+
+test("675 denemesinde iki dilime yayılan üç takılma 608'e erken döndürür", () => {
+  for (const mode of ["yaygın","tampon","küme","iki","mola","dönüş"]) {
+    const {q,width,recover} = measuredPitch();
+    recover();
+    const times = scatteredMidTimes.slice();
+    if (mode==="tampon") [times[0],times[5]]=[times[5],times[0]];
+    if (mode==="küme") [times[12],times[22]]=[times[22],times[12]];
+    if (mode==="iki") times.splice(19,1,33.4,16.7);
+    if (mode==="dönüş") q.waitForStable=true;
+    for (const [i,ms] of times.entries()) {
+      q.step(ms,mode!=="mola" || i!==15,true,4-i/7);
+      if (i<times.length-1) assert.equal(width(),675,mode);
+    }
+    assert.equal(width(),mode==="yaygın" ? 608 : 675,mode);
+    if (mode==="yaygın") assert.equal(q.waitForStable,true);
+  }
+});
+
+test("675 denemesi takıldıysa sonraki kale önü yükü iki dilimde de sürmeli", () => {
+  for (const mode of ["sağ","sol","temiz","orta","yön","eksik","mola","seyrek","30 Hz"]) {
+    const {q,width,recover,feed} = measuredPitch();
+    recover();
+    fieldIntervals(feed,[3,0,3],mode==="temiz" ? 0 : 1,[4,4,4]);
+    feed(1,50);
+    feed(81,18);
+    assert.equal(q.riseChecks,0);
+    assert.equal(width(),675);
+    const times = recoveryGoalTimes.slice();
+    if (mode==="seyrek") [times[9],times[31]]=[times[31],times[9]];
+    if (mode==="30 Hz") times.splice(0,times.length,...Array.from({length:23},(_,i)=>i%2?33.3:33.4));
+    for (const [i,ms] of times.entries()) {
+      let x = mode==="sol" ? -13 : 13;
+      if (i===12) x = mode==="orta" ? 9 : mode==="yön" ? -13 : mode==="eksik" ? null : x;
+      q.step(ms,mode!=="mola" || i!==15,true,x);
+      if (i<times.length-1) assert.equal(width(),675,mode);
+    }
+    const dropped = mode==="sağ" || mode==="sol";
+    assert.equal(width(),dropped ? 608 : 675,mode);
+    if (dropped) {
+      assert.equal(q.waitForStable,true);
+      feed(168,18);
+      assert.equal(width(),608);
+      feed(84,18);
+      assert.equal(width(),760);
+    }
+  }
+});

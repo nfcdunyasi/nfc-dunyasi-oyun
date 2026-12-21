@@ -4431,7 +4431,7 @@ class PitchDensity {
     this.windowGoalSide = 0;
     this.goalRunMs = this.infieldFrames = 0;
     this.elapsed = this.frames = this.shortFrames = this.nearLimit = this.overBudget = this.drops = 0;
-    this.firstMissEnd = this.firstDropEnd = this.lastDropStart = 0;
+    this.firstMissEnd = this.firstDropStart = this.firstDropEnd = this.lastDropStart = 0;
     this.missPeriods = this.riseMisses = 0;
     this.firstSliceFrames = this.firstSliceLong = 0;
     this.sliceBalance = this.busySlices = 0;
@@ -4511,7 +4511,7 @@ class PitchDensity {
     // Son girişi izle. Eksik kamera veya karşı kaleye sıçrama bu ölçümü geçersiz kılar.
     const testingRise = this.holdDetail && this.riseChecks === 2;
     const testingField = this.holdDetail && this.riseChecks === 1 && this.fieldGoalSide !== 0;
-    const testingMid = this.midStep && this.riseChecks > 0 && !this.waitForStable;
+    const testingMid = this.midStep && (this.riseChecks > 0 || this.midRecovery) && !this.waitForStable;
     const testingLow = this.waitForStable && this.level === 2 && !this.midStep;
     if ((testingMid || testingField || testingLow) && this.windowGoalSide !== null) {
       const distance = Math.abs(cameraX);
@@ -4560,8 +4560,11 @@ class PitchDensity {
       }
     }
     if (ms > 42) {
-      if (!this.drops) this.firstDropEnd = this.elapsed;
       this.lastDropStart = this.elapsed - ms;
+      if (!this.drops) {
+        this.firstDropStart = this.lastDropStart;
+        this.firstDropEnd = this.elapsed;
+      }
       this.drops++;
     }
     if (this.frames < 10) return;
@@ -4583,7 +4586,11 @@ class PitchDensity {
     // 760'tan inerken toparlanmaya fırsat ver. Ancak ortalama 25 ms'yi
     // aşıyor ve karelerin çoğu uzunsa süre dolmadan 608'e dön.
     // Tampon değişiminin ilk 100 ms'sindeki takılmayı sayma.
-    const trialLoad = this.waitForStable ? saturated : this.nearLimit * 3 > this.frames;
+    // 608 → 675 geçişinde ilk 100 ms'den sonra iki dilime yayılmış
+    // üç takılma varsa dörtte bir uzun kare yeter. Tek kümeyi dışla.
+    const scatteredDrops = testingMid && this.riseChecks === 2 && halfway && this.drops >= 3 &&
+      this.firstDropStart >= 100 && this.firstDropEnd <= 250 && this.lastDropStart >= 500;
+    const trialLoad = this.waitForStable ? saturated : this.nearLimit * (scatteredDrops ? 4 : 3) > this.frames;
     const stalledTrial = this.drops > 0 && this.lastDropStart >= 100 &&
       (halfway ? this.firstMissEnd <= 250 : ms > 42 && this.firstMissEnd <= 500);
     // 608 → 675 denemesinde kale önünde uzun kareler iki dilime de
@@ -4600,6 +4607,9 @@ class PitchDensity {
     const crowdedTrial = testingMid && crowdedGoal && (this.riseChecks === 2 || sameGoal) &&
       this.overBudget * 20 >= this.frames * (sameGoal ? 3 : 4);
     const failedTrial = midLoad && trialLoad && ((this.riseChecks === 2 && stalledTrial) || crowdedTrial);
+    // İlk ölçümde takılan ara boyut henüz toparlanmadıysa deneme
+    // sonrasında da aynı kalede iki yoğun dilim ve %20 aşım ara.
+    const recoveryGoal = testingMid && !this.riseChecks && crowdedGoal && this.overBudget * 5 >= this.frames;
     // 675 → 760 denemesinde önceki üç dilim de yüklüyse aynı kalede
     // iki yoğun dilim daha yeter. İlk 100 ms riseMissRate'e dahil değil.
     const mixedLoad = this.riseChecks === 1 && this.holdDetail && this.canStep &&
@@ -4632,7 +4642,8 @@ class PitchDensity {
       this.lowGoalSide === this.windowGoalSide && this.goalRunMs === this.elapsed &&
       halfway && trialPressure && this.drops > 0 && this.firstMissEnd <= 250 &&
       this.nearLimit * 4 > this.frames && this.overBudget * 20 >= this.frames * 3;
-    if (!early && !earlyField && !failedTrial && !repeatedTrial && !midStall && !fieldGoalStall && !lowGoalStall && this.elapsed + 1e-6 < 1500) return;
+    if (this.elapsed + 1e-6 < 1500 && !early && !earlyField && !failedTrial && !repeatedTrial &&
+        !recoveryGoal && !midStall && !fieldGoalStall && !lowGoalStall) return;
     // Bütün ölçüm 30 Hz çevresindeyse yalnız zaman damgası yuvarlaması
     // nedeniyle çözünürlüğü düşürme. Süre istatistikleri ham değerleri kullanır.
     if (this.steady30) {
@@ -4762,7 +4773,7 @@ class PitchDensity {
     // sık gecikmelere hemen yanıt ver. Tek küme ve sabit 30 Hz sayılmaz.
     const goalLoad = midBusy && frequentMiss && spread && Math.abs(cameraX) >= 10;
     this.midGoalSide = this.midStep && over && busy && spread && Math.abs(cameraX) >= 10 ? Math.sign(cameraX) : 0;
-    const leaveMid = midStall || goalLoad || (this.midStep && (sustained || growingMidLoad));
+    const leaveMid = midStall || recoveryGoal || goalLoad || (this.midStep && (sustained || growingMidLoad));
     // 0,72'de ağır yük ölçümün tamamına yayılıyorsa 1,5 sn daha bekleme.
     // İlk ve son takılmanın kendi sürelerini aralığa katma. Sabit düşük
     // FPS ile karıştırmamak için en az %10 hızlı kare de arıyoruz.
