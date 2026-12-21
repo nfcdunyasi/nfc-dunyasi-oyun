@@ -2126,3 +2126,45 @@ test("Kısa dokunuşun ışığı sürerken pası bırak, iptalde ışığı tem
   send("sbt", "pointerdown", 1300, 1300, { pointerType: "mouse" });
   assert.equal(flashes.length, 2);
 });
+
+test("Saha karesini beklemeden son top sahibini göster, eski simgeyle eylem başlatma", () => {
+  const g = field(), frames = new Map();
+  let id = 0;
+  const methods = Function("requestAnimationFrame", "cancelAnimationFrame", "document",
+    part("const HS_ICONS =", "const modeName =") +
+    "return ({" + part("  queueButtons() {", "  hud(dt) {") + "})")(
+    fn => { frames.set(id, fn); return id++; }, i => frames.delete(i), tab);
+  Object.assign(g, methods);
+  g.el.btns = { style: {} };
+  for (const key of ["pb", "sbt", "tbt", "ubt", "joy"]) {
+    g.el[key] = { classList: { toggle() {}, remove() {} }, lastChild: {},
+      querySelector: () => ({}), setAttribute() {} };
+  }
+  const flush = () => {
+    const callbacks = [...frames.values()];
+    frames.clear();
+    callbacks.forEach(fn => fn());
+  };
+  g.actionButtons(true);
+  assert.equal(g.sKey, "pass");
+  g.seg = { id: 2, own: 1 };
+  g.queueButtons();
+  g.seg = { id: 3, own: 2 };
+  g.queueButtons();
+  assert.equal(frames.size, 1);
+  assert.equal(g.sKey, "pass");
+  assert.equal(g.buttonMatches(g.el.sbt), false);
+  flush();
+  assert.equal(g.el.sbt.lastChild.textContent, "İSTE");
+  assert.equal(g.buttonMatches(g.el.sbt), true);
+  g.seg = { id: 4, own: 1 };
+  g.queueButtons();
+  g.actionButtons(true);
+  assert.equal(frames.size, 0);
+  assert.equal(g.el.sbt.lastChild.textContent, "BASKI");
+  g.seg = { id: 5, own: 0 };
+  g.queueButtons();
+  g.dead = true;
+  flush();
+  assert.equal(g.sKey, "press");
+});

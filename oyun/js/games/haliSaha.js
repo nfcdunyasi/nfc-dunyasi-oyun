@@ -6248,6 +6248,7 @@ class Game {
       this.lineupPending = intro && prev?.phase === 'ready';
     }
     this.panel();
+    if (v.phase === 'play' && v.sub === 'live' && v.B && v.B.id !== prev?.B?.id && this.meI >= 0) this.queueButtons();
   }
   syncDrill(v, prev) {
     const d = v.drill, el = this.el, bar = el.drill;
@@ -9635,27 +9636,21 @@ Object.assign(Game.prototype, {
   },
 
   /* ---------- HUD ---------- */
-  hud(dt) {
-    const v = this.view;
-    if (!v) return;
-    const el = this.el, play = v.phase === 'play';
-    el.sb.style.visibility = play || v.phase === 'final' ? 'visible' : 'hidden';
-    const sc = v.sc || [0, 0];
-    if (el.s0.textContent !== String(sc[0])) el.s0.textContent = String(sc[0]);
-    if (el.s1.textContent !== String(sc[1])) el.s1.textContent = String(sc[1]);
-    el.t0.classList.toggle('me', this.myTeam === 0 && this.meI >= 0);
-    el.t1.classList.toggle('me', this.myTeam === 1 && this.meI >= 0);
-    if (play) {
-      const run = v.sub === 'live' || v.sub === 'ko' || v.sub === 'fk';
-      const s = this.boardSeconds ?? matchSeconds(v, this.srvNow()), txt = (v.gg ? '⚡ ' : '') + matchTime(s);
-      if (el.clk.textContent !== txt) el.clk.textContent = txt;
-      const mode = !v.gg && v.opt.target ? modeName(v.opt.target) : '';
-      if (mode && el.clk.dataset.mode !== mode) el.clk.dataset.mode = mode;
-      else if (!mode && el.clk.dataset.mode) delete el.clk.dataset.mode;
-      el.clk.classList.toggle('gg', !!v.gg);
-      el.clk.classList.toggle('urgent', !v.gg && s > 0 && s <= 10);
-      if (run && s <= 5 && s > 0 && s !== this.lastBeep && !v.gg) { this.lastBeep = s; this.snd.fx('beep'); }
+  // Ağ paketi iki saha çizimi arasına düşebilir. Görünen simge değişmeden
+  // yeni eylemi açma. Bir kareye gelen paketlerden yalnız sonuncusunu göster.
+  queueButtons() {
+    if (this.buttonFrame != null || this.dead || document.hidden) return;
+    this.buttonFrame = requestAnimationFrame(() => {
+      this.buttonFrame = null;
+      if (!this.dead && !this.rpOn && this.canAct()) this.actionButtons(true);
+    });
+  },
+  actionButtons(play) {
+    if (this.buttonFrame != null) {
+      cancelAnimationFrame(this.buttonFrame);
+      this.buttonFrame = null;
     }
+    const el = this.el;
     // düğmeler
     const can = this.canAct(), own = can && this.iOwn();
     const mateOwn = this.seg && this.seg.own >= 0 && this.ents[this.seg.own] && this.ents[this.seg.own].team === this.myTeam && this.seg.own !== this.meI;
@@ -9709,6 +9704,30 @@ Object.assign(Game.prototype, {
       el.ubt.setAttribute('aria-label', el.ubt.lastChild.textContent);
       el.ubt.querySelector('span').innerHTML = hsIcon(uKey === 'mark' ? 'mark' : 'thru');
     }
+    return own;
+  },
+  hud(dt) {
+    const v = this.view;
+    if (!v) return;
+    const el = this.el, play = v.phase === 'play';
+    el.sb.style.visibility = play || v.phase === 'final' ? 'visible' : 'hidden';
+    const sc = v.sc || [0, 0];
+    if (el.s0.textContent !== String(sc[0])) el.s0.textContent = String(sc[0]);
+    if (el.s1.textContent !== String(sc[1])) el.s1.textContent = String(sc[1]);
+    el.t0.classList.toggle('me', this.myTeam === 0 && this.meI >= 0);
+    el.t1.classList.toggle('me', this.myTeam === 1 && this.meI >= 0);
+    if (play) {
+      const run = v.sub === 'live' || v.sub === 'ko' || v.sub === 'fk';
+      const s = this.boardSeconds ?? matchSeconds(v, this.srvNow()), txt = (v.gg ? '⚡ ' : '') + matchTime(s);
+      if (el.clk.textContent !== txt) el.clk.textContent = txt;
+      const mode = !v.gg && v.opt.target ? modeName(v.opt.target) : '';
+      if (mode && el.clk.dataset.mode !== mode) el.clk.dataset.mode = mode;
+      else if (!mode && el.clk.dataset.mode) delete el.clk.dataset.mode;
+      el.clk.classList.toggle('gg', !!v.gg);
+      el.clk.classList.toggle('urgent', !v.gg && s > 0 && s <= 10);
+      if (run && s <= 5 && s > 0 && s !== this.lastBeep && !v.gg) { this.lastBeep = s; this.snd.fx('beep'); }
+    }
+    const own = this.actionButtons(play), sKey = this.sKey;
     if (this.charge) {
       const p = clamp((performance.now() - this.charge.t0) / 900, 0, 1);
       el.pw.setAttribute('stroke-dasharray', `${(p * this.CIRC).toFixed(1)} ${this.CIRC}`);
@@ -10172,6 +10191,7 @@ Object.assign(Game.prototype, {
     this.el.cv.removeEventListener('webglcontextrestored', this.onRestore);
     try { this.emo && this.emo.dispose(); } catch { /* yok say */ }
     cancelAnimationFrame(this.raf);
+    if (this.buttonFrame != null) cancelAnimationFrame(this.buttonFrame);
     this.snd.stopAll();
     window.removeEventListener('keydown', this.onKey);
     window.removeEventListener('keyup', this.onKeyUp);
