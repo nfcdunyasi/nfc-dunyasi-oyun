@@ -2165,3 +2165,18 @@ test("Kadraj dışı parıltılar elenir, kenara değen ışık ve şut izi kal�
   g.W.glow=[[0,0,5]];
   assert.deepEqual(fillParts.call(g,V),[0,0]);
 });
+
+test("Uzak çimde köşe dokusu yalnız desteklenen doğrudan çizimde açılır", () => {
+  const compile = Function("X", "TURF_WIDE_VS", "TURF_WIDE_FS",
+    part("      const tint = X.directPitch", "      const mid = '#define TURF_MID") +
+    "return this.wideTurf;");
+  for (const [directPitch, units, enabled] of [[false, 8, false], [true, 0, false], [true, 1, true]]) {
+    const gl = { MAX_VERTEX_TEXTURE_IMAGE_UNITS: 42, getParameter(key) {
+      assert.equal(key, 42);
+      return units;
+    }};
+    const X = { directPitch, gl, mkProg: (vs, fs) => [vs, fs] };
+    const prefix = enabled ? "#define FIELD_TINT\n" : "";
+    assert.deepEqual(compile.call({}, X, "vs", "fs"), [prefix + "vs", prefix + "fs"]);
+  }
+});

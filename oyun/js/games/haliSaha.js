@@ -7683,6 +7683,10 @@ uniform mat4 uVP,uM;
 uniform vec3 uCam,uSun,uSunC,uSky,uGnd,uFog;
 uniform vec2 uFogR;
 uniform vec4 uTurf;
+#ifdef FIELD_TINT
+uniform sampler2D uDet;
+uniform vec4 uDetK;
+#endif
 uniform float uWet;
 varying vec4 vBase,vLight;
 varying vec4 vUV;
@@ -7694,6 +7698,13 @@ void main(){
   vUV=vec4(w.xz,w.xz*0.07+0.71);
   float fog=smoothstep(uFogR.x,uFogR.y,length(ray));
   vBase.rgb=aC.rgb*(1.0-0.32*uWet)*(uSky+uSunC*max(uSun.y,0.0));
+#ifdef FIELD_TINT
+  // Uzak sahada geniş renk değişimini ağ üzerinde süz. Lifler ve
+  // biçim şeritlerinin sınırları piksel başına çizilmeye devam eder.
+  vec2 tone=texture2DLod(uDet,vUV.zw,3.0).rg;
+  vBase.rgb*=mix(vec3(1.04,1.02,0.91),vec3(0.96,0.99,1.06),tone.r);
+  vBase.rgb*=1.0+(tone.g-0.5)*0.11*uDetK.w;
+#endif
   vBase.a=uTurf.x*v.z*uTurf.z*clamp(1.0-v.y*1.2,0.0,1.0);
   vLight=turfLight(w.xyz,v,aC.a,uWet,1.0);
   // Sabit yansımayı ve sisi köşede birleştir. Lif parlaklığı pikselde kalır.
@@ -7714,13 +7725,18 @@ varying vec4 vBase,vLight;
 varying vec4 vUV;
 void main(){
   vec2 p=vUV.xy;
-  vec2 macroColor=texture2D(uDet,vUV.zw).rg;
   float g=texture2D(uGrass,p).r;
-  float dt=1.0+(macroColor.g-0.5)*0.11*uDetK.w+(g-0.5)*0.62*uTurf.w;
+  float dt=1.0+(g-0.5)*0.62*uTurf.w;
+  vec3 base=vBase.rgb;
+#ifndef FIELD_TINT
+  vec2 tone=texture2D(uDet,vUV.zw).rg;
+  dt+=(tone.g-0.5)*0.11*uDetK.w;
+  base*=mix(vec3(1.04,1.02,0.91),vec3(0.96,0.99,1.06),tone.r);
+#endif
   float sb=step(0.5,fract((p.x+20.0)*0.125))*2.0-1.0;
   float cut=smoothstep(-0.045,0.045,abs(fract(p.y*0.125+0.25)-0.5)-0.25);
   dt*=(1.0-vBase.a*sb*step(abs(p.x),20.0))*mix(0.947,1.053,cut);
-  vec3 c=vBase.rgb*dt*mix(vec3(1.04,1.02,0.91),vec3(0.96,0.99,1.06),macroColor.r);
+  vec3 c=base*dt;
   c+=uSunC*(vLight.a*g*g)+vLight.rgb;
   gl_FragColor=vec4(c,1.0);
 }`;
@@ -8034,7 +8050,9 @@ Object.assign(Game.prototype, {
     catch (err) { console.warn('[hs] standart tribün ışığına dönüldü', err && err.message); }
     this.wideTurf = this.fastTurf = this.midTurf = null;
     if (this.turfProg) {
-      try { this.wideTurf = X.mkProg(TURF_WIDE_VS, TURF_WIDE_FS, ['aP', 'aN', 'aC']); }
+      const tint = X.directPitch && X.gl.getParameter(X.gl.MAX_VERTEX_TEXTURE_IMAGE_UNITS) > 0
+        ? '#define FIELD_TINT\n' : '';
+      try { this.wideTurf = X.mkProg(tint + TURF_WIDE_VS, tint + TURF_WIDE_FS, ['aP', 'aN', 'aC']); }
       catch (err) { console.warn('[hs] uzak zeminde standart çizim', err && err.message); }
       const mid = '#define TURF_MID\n';
       try { this.midTurf = X.mkProg(mid + TURF_VS, mid + TURF_FS, ['aP', 'aN', 'aC']); }
