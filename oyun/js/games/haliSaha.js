@@ -8746,8 +8746,20 @@ Object.assign(Game.prototype, {
     let a = 0, b = 0;
     const A = this.pA, Bf = this.pB;
     const W = this.W;
-    // projektör parıltıları
-    if (W) for (const g of W.glow) { if (b < Bf.length - 130) b = emitSoft(Bf, b, g[0], g[1], g[2], 1.25, 1, 0.96, 0.85, 0.55, rx, ry, rz, ux, uy, uz); }
+    // emitSoft kameraya dönük bir altıgen çizer. Merkez kadrajdan
+    // çıksa bile ışığın kenarı görünürken parıltıyı koru.
+    if (W) {
+      const { VP: m, P } = this.mats;
+      const size = 1.25, radius = size * 1.45 + 0.001;
+      const padX = radius * Math.abs(P[0]), padY = radius * Math.abs(P[5]);
+      for (const g of W.glow) {
+        const x = g[0], y = g[1], z = g[2];
+        const w = m[3]*x + m[7]*y + m[11]*z + m[15];
+        if (w <= 0 || Math.abs(m[0]*x + m[4]*y + m[8]*z + m[12]) > w + padX ||
+            Math.abs(m[1]*x + m[5]*y + m[9]*z + m[13]) > w + padY) continue;
+        if (b < Bf.length - 130) b = emitSoft(Bf, b, x, y, z, size, 1, 0.96, 0.85, 0.55, rx, ry, rz, ux, uy, uz);
+      }
+    }
     // Canlı topun izi ve gol sevinci, kaydın önceki pozisyonuna ait değil.
     if (this.rpOn) return [0, b / 7];
     // topun izi (sert şut)

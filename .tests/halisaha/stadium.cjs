@@ -2148,3 +2148,20 @@ test("Yağmur 5,2 saniyede tek yükseklikte toplanmaz", () => {
   }
   assert.equal(bands.size,13);
 });
+
+test("Kadraj dışı parıltılar elenir, kenara değen ışık ve şut izi kalır", () => {
+  const emit = (buf, offset, x) => { buf[offset] = x; return offset + 126; };
+  const {fillParts} = Function("emitSoft","BR","return ({" +
+    part("  fillParts(V)", "  /* ---------- kamera") + "})")(emit, 0.25);
+  const V = [1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
+  const P = [2,0,0,0,0,3,0,0,0,0,-1,-1,0,0,-1,0];
+  const g = {mats:{P,VP:P},pA:new Float32Array(1024),pB:new Float32Array(2048),
+    W:{glow:[[9,0,-10],[0,7,-10],[0,0,5],[6.7,0,-10],[0,5,-10]]},
+    parts:[],ball:{fast:1,trail:[[0,0,-10],[1,0,-10]]}};
+  assert.deepEqual(fillParts.call(g,V),[0,54]);
+  assert.equal(g.pB[252],1);
+  g.rpOn=true;
+  assert.deepEqual(fillParts.call(g,V),[0,36]);
+  g.W.glow=[[0,0,5]];
+  assert.deepEqual(fillParts.call(g,V),[0,0]);
+});
