@@ -2101,3 +2101,25 @@ test("Gizli gol etiketleri yerleştirilmez, santrada tekrar görünür", () => {
   assert.equal(layouts,1);
   assert.equal(g.lblOn,true);
 });
+
+test("Kısa dokunuşun ışığı sürerken pası bırak, iptalde ışığı temizle", t => {
+  const { g, send, kicks } = timedControls(t);
+  const flashes = [];
+  g.el.sbt.animate = (_, opts) => {
+    const item = { ...opts, cancel() { this.stopped = true; } };
+    flashes.push(item);
+    return item;
+  };
+  send("sbt", "pointerdown", 1000, 1000);
+  send("sbt", "pointerup", 1006, 1006);
+  assert.equal(kicks.length, 1);
+  assert.equal(g.passHold, null);
+  assert.ok(flashes[0].duration > 50 && !flashes[0].stopped);
+  send("sbt", "pointerdown", 1100, 1100);
+  assert.ok(flashes[0].stopped);
+  send("sbt", "pointercancel", 1104, 1104);
+  assert.ok(flashes[1].stopped);
+  assert.equal(kicks.length, 1);
+  send("sbt", "pointerdown", 1300, 1300, { pointerType: "mouse" });
+  assert.equal(flashes.length, 2);
+});

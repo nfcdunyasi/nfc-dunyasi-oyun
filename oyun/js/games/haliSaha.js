@@ -5313,6 +5313,13 @@ class Game {
     // Yakalama desteklenmezse parmak düğmeden sahaya kayabilir.
     // Aynı parmağın kalan hareketlerini oyun alanından takip et.
     const uncaptured = new Map();
+    // Hızlı dokunuş iki çizim arasında bitebilir. Yalnızca ışığı sürdür,
+    // basılı durumunu veya vuruş zamanını uzatma.
+    const flashes = new Map();
+    const stopFlash = btn => {
+      flashes.get(btn)?.cancel();
+      flashes.delete(btn);
+    };
     const bind = (btn, start, release, cancel, move) => {
       btn.addEventListener('pointerdown', e => {
         e.preventDefault();
@@ -5326,6 +5333,14 @@ class Game {
         this.perf.touch(e);
         active.set(btn, { id: e.pointerId, height: window.innerHeight });
         btn.classList.add('on');
+        stopFlash(btn);
+        if (e.pointerType === 'touch' && btn.animate) {
+          const flash = btn.animate([
+            { boxShadow: 'inset 0 0 14px var(--accent)' },
+            { boxShadow: 'inset 0 0 14px var(--accent)', offset: 0.45 },
+          ], { id: 'hs-tap', duration: 130 });
+          flashes.set(btn, flash);
+        }
         try {
           btn.setPointerCapture(e.pointerId);
           if (btn.hasPointerCapture?.(e.pointerId) === false) uncaptured.set(e.pointerId, fallback);
@@ -5342,7 +5357,7 @@ class Game {
         uncaptured.delete(e.pointerId);
         btn.classList.remove('on');
         if (e.type === 'pointerup') release?.(e);
-        else cancel?.();
+        else { stopFlash(btn); cancel?.(); }
       };
       const fallback = { move, finish };
       for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) btn.addEventListener(type, finish);
@@ -5513,6 +5528,7 @@ class Game {
       this.joy = null;
       this.joyUsed = 0;
       this.el.joy.style.display = 'none';
+      for (const btn of flashes.keys()) stopFlash(btn);
       for (const btn of active.keys()) btn.classList.remove('on');
       active.clear();
       uncaptured.clear();
