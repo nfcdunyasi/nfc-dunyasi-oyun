@@ -3596,3 +3596,54 @@ test("İki dilime yayılmayan yük, yön değişimi veya sabit hız erken düş�
     assert.equal(width(),675,mode);
   }
 });
+
+// 5'e 5 yağmurda 760 piksel denemesinin ikinci ölçümü, 1886–1919.
+// İlk 500 ms içinde yedi, kalan bölümde beş uzun aralık var.
+const wideGoalTimes = [
+  16.7,16.7,16.6,16.7,16.6,33.4,16.6,16.7,16.6,33.4,16.7,16.7,
+  33.3,16.6,16.6,33.4,16.7,16.6,16.7,33.3,16.7,16.6,33.4,33.3,
+  33.3,16.7,16.7,33.3,16.7,33.4,16.6,33.3,16.7,33.3
+];
+
+function wideGoalTrial(side, mode = "") {
+  const stage = riseFromMid();
+  const {q,width} = stage;
+  const play = (n,ms) => {
+    for (let i=0; i<n; i++) q.step(ms,true,true,side*13);
+  };
+  if (mode==="tampon") fieldIntervals(play,[1,3,3],1);
+  else mixedRiseStart(play,[2,2,3],mode==="hafif" ? 6 : 7);
+  assert.equal(width(),760);
+  assert.equal(q.riseChecks,1);
+  return stage;
+}
+
+test("760'ta aynı kale önünde yük beş dilime yayılınca 750 ms'de 675'e döner", () => {
+  for (const side of [-1,1]) {
+    const {q,width,feed} = wideGoalTrial(side);
+    for (const ms of wideGoalTimes.slice(0,-1)) q.step(ms,true,true,side*14);
+    assert.equal(width(),760);
+    q.step(wideGoalTimes.at(-1),true,true,side*14);
+    assert.equal(width(),675);
+    assert.equal(q.waitForStable,true);
+    feed(168,18);
+    assert.equal(width(),675);
+    feed(84,18);
+    assert.equal(width(),760);
+  }
+});
+
+test("760'ta tampon gecikmesi, tek yoğun dilim veya kamera kopması erken dönüşü tetiklemez", () => {
+  for (const mode of ["tampon","hafif","küme","eksik","orta","ters","mola","30 Hz","ekran"]) {
+    const {q,width} = wideGoalTrial(1,mode);
+    const times = wideGoalTimes.slice();
+    if (mode==="küme") [times[12],times[28]]=[times[28],times[12]];
+    if (mode==="30 Hz") times.splice(0,times.length,...Array.from({length:23},(_,i)=>i%2?33.3:33.4));
+    if (mode==="ekran") { q.fit(1.1,640,280); width(); }
+    for (const [i,ms] of times.entries()) {
+      const x = i===9 && mode==="eksik" ? null : i===14 && mode==="orta" ? 8 : mode==="ters" ? -14 : 14;
+      q.step(ms,mode!=="mola" || i!==15,true,x);
+    }
+    assert.equal(width(),760,mode);
+  }
+});
