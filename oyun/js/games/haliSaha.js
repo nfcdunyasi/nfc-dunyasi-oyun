@@ -7448,8 +7448,10 @@ if(vSh<0.0){
 vec4 t=texture2D(uTex,vT);if(t.a<0.45)discard;
 gl_FragColor=vec4(mix(t.rgb*uLit*vSh,uFog,f*f*(3.0-2.0*f)),1.0);}`;
 // yağmur: tamamı ekran kartında; tohumlu damlalar kamera hedefi çevresindeki kutuda düşer ve sarar (her damla: kameraya dönük ince dörtgen, başı parlak kuyruğu sönük)
+// Hızı başlangıç yüksekliğinden bağımsız seç. Aynı tohumla 13 m boyunca
+// dağılan damlalar 13 / 2,5 = 5,2 saniye sonra tek düzleme toplanır.
 const RAIN_VS = `attribute vec4 aS;uniform mat4 uVP;uniform vec3 uCam;uniform vec3 uC;uniform float uT;varying float vA;
-void main(){vec3 B=vec3(44.0,13.0,32.0);vec3 v=vec3(1.4,-10.5-aS.y*2.5,0.5);
+void main(){vec3 B=vec3(44.0,13.0,32.0);vec3 v=vec3(1.4,-10.5-aS.x*2.5,0.5);
 vec3 o=uC-vec3(B.x*0.5,0.0,B.z*0.5);vec3 p=mod(aS.xyz*B+v*uT-o,B)+o;
 float top=step(1.5,aS.w);float sd=mod(aS.w,2.0)*2.0-1.0;vec3 d=normalize(v);
 vec3 q=p-d*0.55*top;vec3 w=q-uCam;float dist=length(w);

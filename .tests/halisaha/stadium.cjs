@@ -2133,3 +2133,18 @@ test("Saydam file gözlerinin rengi küçültmede siyaha karışmaz", () => {
   assert.match(fs, /mix\(uTint,uFog,f\)/);
   assert.deepEqual(FENCE_TINT, [12/255*0.85,31/255,21/255*0.9]);
 });
+
+test("Yağmur 5,2 saniyede tek yükseklikte toplanmaz", () => {
+  const shader = part("const RAIN_VS =", "const RAIN_FS =");
+  const axis = shader.match(/-10\.5-aS\.([xyz])\*2\.5/)[1];
+  const bind = Function(part("const KY_R =", "\n") + "\n" +
+    part("function weatherMesh(", "// WebGL bağlamı") + "return weatherMesh;")();
+  let v;
+  bind({createBuffer(){}, bindBuffer(){}, bufferData(_,data){if (data instanceof Float32Array) v=data;}});
+  const bands = new Set();
+  for (let i=0; i<350*16; i+=16) {
+    const h = v[i+1]*13 - (10.5 + v[i+"xyz".indexOf(axis)]*2.5)*5.2;
+    bands.add(Math.floor(h - 13*Math.floor(h/13)));
+  }
+  assert.equal(bands.size,13);
+});
