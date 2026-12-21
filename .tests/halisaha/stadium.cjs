@@ -677,9 +677,32 @@ function grassCamera() {
     part("function drawPitchDetail(", "function drawEnvironment(") + "return ({" + part("  drawGrass(turf, F", "  draw() {") + "}).drawGrass"
   )(() => {}, () => {}, () => {});
   g.athR = { compactReplay: true };
-  const frame = (program = fast) => draw.call(g, program, {}, {}, 0, 0, 1, false, false, false);
+  const frame = (program = fast, snow = false) => draw.call(g, program, {}, {}, 0, 0, 1, snow, false, false);
   return { g, frame, applied };
 }
+
+test("Kar örtüsünde hafif filtre yalnız uzak canlı kamerada açılır ve hava değişince kapanır", () => {
+  const {g, frame, applied} = grassCamera();
+  const snow = () => frame(g.fastTurf, true);
+  g.athR.fieldView = true;
+  frame();
+  snow(); snow();
+  assert.equal(g.compactGrass, true);
+  g.athR.fieldView = false;
+  snow();
+  assert.equal(g.compactGrass, false);
+  g.athR.fieldView = true;
+  g.view.sub = "ko";
+  snow();
+  g.view.sub = "live";
+  g.q.lv = 4;
+  snow();
+  g.q.lv = 6;
+  snow();
+  frame();
+  assert.equal(g.compactGrass, false);
+  assert.deepEqual(applied, [8,1,8,1,8]);
+});
 
 test("Düşük çözünürlüklü tekrardan dönünce çim filtresi yakın çekim ayarına döner", () => {
   const {g, frame, applied} = grassCamera();

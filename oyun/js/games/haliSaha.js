@@ -9161,7 +9161,10 @@ Object.assign(Game.prototype, {
     const tu = turf.u;
     // Sadece en uzak, düşük çözünürlüklü sahada tek mip düzeyi seç.
     // İki doku da kendi düzeyinde doğrusal süzülür.
-    const compact = turf === this.wideTurf && this.compactField();
+    // Karlı sahada kar örtüsünü hesaplayan programı ve tüm taneleri koru.
+    const compactSnow = snow && turf === this.fastTurf && this.athR?.fieldView &&
+      this.view?.sub === 'live' && !this.rpOn && this.compactField();
+    const compact = compactSnow || (turf === this.wideTurf && this.compactField());
     if (tu.uFogR) gl.uniform2f(tu.uFogR, fogA, fogB);
     if (tu.uTurf) gl.uniform4f(tu.uTurf, 0.08, tod.stars ? 0.085 : 0.055, side || 1, 0.55);
     if (tu.uSnow) gl.uniform1f(tu.uSnow, snow ? 1 : 0);
@@ -9175,7 +9178,7 @@ Object.assign(Game.prototype, {
       const compactCloseUp = turf === this.fastTurf && (this.rpOn
         ? this.athR.compactReplay
         : this.view?.sub === 'goal' && this.cam.ce > 0.02 && this.compactPitch());
-      const filter = wide || compactCloseUp ? 1 : mid ? Math.min(2, this.textureAniso) : this.textureAniso;
+      const filter = wide || compactSnow || compactCloseUp ? 1 : mid ? Math.min(2, this.textureAniso) : this.textureAniso;
       if (X.aniso && this.grassFilter !== filter) {
         gl.texParameterf(gl.TEXTURE_2D, X.aniso.TEXTURE_MAX_ANISOTROPY_EXT, filter);
         this.grassFilter = filter;
