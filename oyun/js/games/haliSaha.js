@@ -6321,6 +6321,10 @@ class Game {
       this.lineupPending = intro && prev?.phase === 'ready';
     }
     this.panel();
+    // Seçilen yağışı maçın ilk çiziminden önce, lobi açıkken hazırla.
+    if (v.phase === 'ready' && this.X && !this.lost && v.opt?.wx !== prev?.opt?.wx) {
+      this.prepareWeather(this.weather());
+    }
     if (v.phase === 'play' && v.sub === 'live' && v.B && v.B.id !== prev?.B?.id && this.meI >= 0) this.queueButtons();
   }
   syncDrill(v, prev) {
@@ -8159,6 +8163,36 @@ Object.assign(Game.prototype, {
     return this.compactPitch() || (this.q?.lv === 6 && !this.rpOn && this.view?.sub === 'live' &&
       (density?.holdDetail === true || density?.fieldStall === true));
   },
+  // Lobi açılırken kullanılmayan yağış programlarını derleme. Başarısız
+  // bir sürücüde aynı programı her karede yeniden deneme.
+  prepareWeather(wx) {
+    if (wx === 1 && !this.rainReady) this.prepareRain();
+    if (wx === 2 && !this.snowReady) this.prepareSnow();
+  },
+  prepareRain() {
+    const X = this.X;
+    this.rainReady = true;
+    try {
+      this.rainProg = X.mkProg(RAIN_VS, RAIN_FS, ['aS']);
+      this.splProg = X.mkProg(SPL_VS, SPL_FS, ['aS']);
+    } catch (err) { console.warn('[hs] yağmur çizimi kapatıldı', err); }
+  },
+  prepareSnow() {
+    const X = this.X;
+    this.snowReady = true;
+    if (this.fastTurf && X.directPitch && X.gl.getParameter(X.gl.MAX_VERTEX_TEXTURE_IMAGE_UNITS) > 0) {
+      const snow = '#define FIELD_TINT\n#define DISTANT_SNOW\n';
+      try { this.snowTurf = X.mkProg(snow + TURF_FAST_VS, snow + '#define TURF_FAST\n' + TURF_FS, ['aP', 'aN', 'aC']); }
+      catch (err) { console.warn('[hs] standart kar zeminine dönüldü', err && err.message); }
+    }
+    try { this.snowProg = X.mkProg(SNOW_VS, SNOW_FS, ['aS']); }
+    catch (err) { console.warn('[hs] kar üçgenleri kullanılamıyor', err); }
+    if (X.directPitch && X.gl.getParameter(X.gl.ALIASED_POINT_SIZE_RANGE)?.[1] >= 64) {
+      const points = '#define SNOW_POINTS\n';
+      try { this.snowPoints = X.mkProg(points + SNOW_VS, points + SNOW_FS, ['aS']); }
+      catch { /* Üçgenlerle devam et. */ }
+    }
+  },
   initGL() {
     const X = this.X;
     X.directPitch = this.directPitch && X.gl.getContextAttributes()?.antialias === false;
@@ -8170,8 +8204,8 @@ Object.assign(Game.prototype, {
     try { this.beamProg = X.mkProg(BEAM_VS, BEAM_FS, ['aP', 'aC']); }
     catch (err) { this.beamProg = null; console.warn('[hs] projektör', err && err.message); }
     this.crowdProg = X.mkProg(CROWD_VS, CROWD_FS, ['aP', 'aQ', 'aR']);
-    this.rainProg = X.mkProg(RAIN_VS, RAIN_FS, ['aS']);
-    this.splProg = X.mkProg(SPL_VS, SPL_FS, ['aS']);
+    this.rainProg = this.splProg = this.snowProg = this.snowPoints = null;
+    this.rainReady = this.snowReady = false;
     try { this.turfProg = X.mkProg(TURF_VS, TURF_FS, ['aP', 'aN', 'aC']); } catch (err) { this.turfProg = null; console.warn('[hs] zemin gölgelendiricisi', err && err.message); }
     this.envProg = null;
     try {
@@ -8193,18 +8227,6 @@ Object.assign(Game.prototype, {
       catch (err) { console.warn('[hs] standart gölgeli zemine dönüldü', err && err.message); }
       try { this.fastTurf = X.mkProg(tint + TURF_FAST_VS, tint + '#define TURF_FAST\n' + TURF_FS, ['aP', 'aN', 'aC']); }
       catch (err) { console.warn('[hs] hızlı zemin kullanılamıyor', err && err.message); }
-    }
-    if (this.fastTurf && X.directPitch && X.gl.getParameter(X.gl.MAX_VERTEX_TEXTURE_IMAGE_UNITS) > 0) {
-      const snow = '#define FIELD_TINT\n#define DISTANT_SNOW\n';
-      try { this.snowTurf = X.mkProg(snow + TURF_FAST_VS, snow + '#define TURF_FAST\n' + TURF_FS, ['aP', 'aN', 'aC']); }
-      catch (err) { console.warn('[hs] standart kar zeminine dönüldü', err && err.message); }
-    }
-    this.snowProg = X.mkProg(SNOW_VS, SNOW_FS, ['aS']);
-    this.snowPoints = null;
-    if (X.directPitch && X.gl.getParameter(X.gl.ALIASED_POINT_SIZE_RANGE)[1] >= 64) {
-      const points = '#define SNOW_POINTS\n';
-      try { this.snowPoints = X.mkProg(points + SNOW_VS, points + SNOW_FS, ['aS']); }
-      catch { /* Üçgenlerle devam et. */ }
     }
     this.crowdJ = new Float32Array(3); this.crowdA = new Float32Array(3);
     this.scoreCv = document.createElement('canvas');
@@ -9347,7 +9369,8 @@ Object.assign(Game.prototype, {
       distance >= 10;
     const sun = norm3c(tod.sunD);
     const moon = tod.stars ? norm3c([-0.35 * c.side, 0.42, -0.85 * c.side]) : [0, -1, 0];
-    const rain = this.rainy(), snow = this.snowy();
+    const wx = this.weather(), rain = wx === 1, snow = wx === 2;
+    if (wx) this.prepareWeather(wx);
     const F = { VP: mt.VP, V: mt.V, fov: this.fov, asp, shift: 0, cx: c.ex, cy: c.ey, cz: c.ez, sun, fog: hexRGB(tod.fog), top: hexRGB(tod.top), hor: hexRGB(tod.hor), sunVis: moon, lx: 0, ly: -50, lz: 0, lampC: tod.lampC, wet: rain ? 0.62 : snow ? 0.16 : 0 };
     this.Fr = F;
     // Boyut değiştiğinde tamponun uygunluğunu gölge komutlarından önce sına.
@@ -9587,7 +9610,7 @@ Object.assign(Game.prototype, {
     drawDynamic(X, X.dyn, this.pB, nb, true);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     drawDynamic(X, X.dyn2, this.pA, na, false);
-    if (rain) this.drawRain(F, tod, c, Wp * Hp);
+    if (rain && this.rainProg && this.splProg) this.drawRain(F, tod, c, Wp * Hp);
     else if (snow) this.drawSnow(F, tod, c, Hp * mt.P[5]);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
@@ -9671,6 +9694,7 @@ Object.assign(Game.prototype, {
   drawSnow(F, tod, c, pixels) {
     const X = this.X, gl = X.gl, lv = Math.max(this.eco ? 4 : 0, this.q?.lv || 0);
     const points = !!this.snowPoints && this.athR.fieldView && this.compactPitch() && !this.rpOn;
+    if (!points && !this.snowProg) return;
     bindWeather(X, points);
     const V = F.V, P = points ? this.snowPoints : this.snowProg, u = P.u;
     const col = tod.night >= 1 ? [0.86, 0.9, 0.98] : [0.95, 0.96, 0.99];

@@ -2311,7 +2311,7 @@ test("Uzak kar örtüsü kale önünde ve merkezde azalır, saha kenarında biri
 
 test("Karlı çimde köşe dokusu desteği yoksa iki aşama da piksel yolunu kullanır", () => {
   const compile = Function("X", "TURF_WIDE_VS", "TURF_WIDE_FS", "TURF_VS", "TURF_FS", "TURF_FAST_VS",
-    part("      const tint = X.directPitch", "\n    }\n    if (this.fastTurf && X.directPitch") +
+    part("      const tint = X.directPitch", "\n    }\n    this.crowdJ =") +
     "return this.fastTurf;");
   for (const [directPitch, units, enabled] of [[false,8,false],[true,0,false],[true,1,true]]) {
     const gl = {getParameter:()=>units};
@@ -2412,4 +2412,32 @@ test("Uzak karda aynı 1100 tohum birer nokta olur, yakın kamera ve tekrar dör
   frame();
   assert.deepEqual(calls,[64,420,["points",0,1100],16,["triangles",6600],
     16,["triangles",6600],16,["triangles",6600],16,["triangles",15600]]);
+});
+
+test("Hava değişince yalnız gereken programlar kurulur, sürücü hatası her karede tekrarlanmaz", () => {
+  const methods = Function("console", "RAIN_VS", "RAIN_FS", "SPL_VS", "SPL_FS",
+    "SNOW_VS", "SNOW_FS", "TURF_FAST_VS", "TURF_FS",
+    "return ({" + part("  prepareWeather(wx) {", "  initGL() {") + "})")(
+      {warn(){}}, "rain", "", "splash", "", "snow", "", "turf", "");
+  for (const fail of [false,true]) {
+    const calls = [];
+    const g = {...methods, fastTurf:{}, X:{
+      directPitch:true, gl:{MAX_VERTEX_TEXTURE_IMAGE_UNITS:1,getParameter:k=>k===1?1:[1,64]},
+      mkProg(vs) {
+        calls.push(vs);
+        if (fail && (vs === "rain" || vs.includes("SNOW_POINTS"))) throw Error("GPU");
+        return vs;
+      }
+    }};
+    g.prepareWeather(0);
+    assert.equal(calls.length,0);
+    g.prepareWeather(2);
+    g.prepareWeather(2);
+    assert.equal(calls.length,3);
+    assert.equal(g.snowProg,"snow");
+    assert.equal(!!g.snowPoints,!fail);
+    assert.ok(!g.rainProg);
+    for (const wx of [1,1,0,2,1]) g.prepareWeather(wx);
+    assert.deepEqual(calls.slice(3),fail?["rain"]:["rain","splash"]);
+  }
 });
