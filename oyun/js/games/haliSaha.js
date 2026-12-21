@@ -4472,12 +4472,13 @@ class PitchDensity {
     this.fieldTime = this.fieldFrames = this.fieldQuick = this.fieldLate = this.fieldDrops = 0;
     return lower;
   }
-  // Son yarım saniyenin hızıyla 750 ms içinde kale önüne girecek miyiz?
-  approachingGoal(x) {
+  // Orta çizgi geçişinde iki yarıdaki kamera hızlarını birleştirme.
+  approachingGoal(x, horizonMs = 750) {
     const dt = this.elapsed - this.approachTime;
     if (!Number.isFinite(x) || !Number.isFinite(this.approachX) || dt < 250 || Math.abs(x) >= 10) return false;
-    const advance = (x - this.approachX) * Math.sign(x);
-    return Math.abs(x) + advance * 750 / dt >= 10;
+    if (this.approachX * x < 0) return false;
+    const advance = Math.abs(x) - Math.abs(this.approachX);
+    return Math.abs(x) + advance * horizonMs / dt >= 10;
   }
   step(ms, active, lowest, cameraX = null) {
     if (!lowest) { this.level = 0; this.midStep = this.waitForStable = this.holdDetail = false; }
@@ -4655,9 +4656,10 @@ class PitchDensity {
     // birlikte gerçek bir takılma varsa son akıcı ara boyuta dön.
     const detailBusy = this.detailTrial && underLoad && frequentMiss && spread && this.drops > 0;
     // Kale önüne yaklaşırken yeni boyutta üç dilimde de yük sürüyorsa
-    // ikinci ölçümü bekleme. İlk 100 ms sonrasında da bir takılma ara.
+    // ilk 100 ms sonrasında da bir takılma ara. Sonraki karar 1,5 sn
+    // sonra verileceğinden bu süre içinde kaleye varacak hücumu da kapsa.
     const approachBusy = testingRise && this.canStep && underLoad && spread &&
-      this.riseMisses * 10 > this.frames && this.lastDropStart >= 100 && this.approachingGoal(cameraX);
+      this.riseMisses * 10 > this.frames && this.lastDropStart >= 100 && this.approachingGoal(cameraX, 1500);
     this.detailTrial = false;
     const rollback = this.riseChecks > 0 &&
       (uneven || saturated || failedTrial || stillBusy || repeatedMid || worsening || detailBusy || approachBusy);

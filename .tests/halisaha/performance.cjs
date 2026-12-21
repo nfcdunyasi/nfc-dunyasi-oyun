@@ -3280,6 +3280,46 @@ test("Kaleye yaklaşırken 760 denemesinde takılma sürerse ilk ölçümde 675'
   }
 });
 
+// Yağmurlu 5'e 5 maç, 769–835. aralıklar. Kamera 1.017 ms'de
+// 1,26 m, ölçüm sonunda 4,13 m uzakta. Bir sonraki ölçümde 9,95 m'ye ulaştı.
+const midfieldRise = [
+  16.7,16.6,16.7,16.7,16.7,16.6,16.6,33.4,16.6,16.8,16.6,33.3,16.7,33.3,16.7,16.6,33.4,
+  16.6,16.7,33.4,33.2,16.7,16.7,33.4,16.6,16.6,16.8,16.6,33.3,16.7,16.7,33.3,16.6,33.4,
+  16.6,16.7,33.4,16.7,33.3,16.7,16.6,33.3,16.7,33.4,16.6,33.3,33.4,16.6,50,16.7,16.7,
+  33.3,33.3,16.7,16.6,16.7,16.7,33.3,16.7,16.7,16.6,16.7,33.3,33.4,16.6,16.7,33.3
+];
+
+test("760 denemesinde takılma varsa bir sonraki ölçümde kaleye varacak hücumu 675'te karşılar", () => {
+  for (const side of [-1,1]) {
+    const {q,width,feed} = riseFromMid();
+    for (const [i,ms] of midfieldRise.entries()) {
+      assert.equal(width(),760);
+      q.step(ms,true,true,side*(i<46 ? 1.26 : 4.13));
+    }
+    assert.equal(width(),675);
+    assert.equal(q.waitForStable,true);
+    feed(168,18);
+    assert.equal(width(),675);
+    feed(84,18);
+    assert.equal(width(),760);
+  }
+});
+
+test("Saha geçişini, yavaş ilerlemeyi veya yalnız 33,4 ms aşımlarını takılmalı hücum saymaz", () => {
+  for (const [start,end,stall] of [[-1.26,4.13,true],[2.3,4.13,true],[1.26,4.13,false]]) {
+    const {q,width} = riseFromMid();
+    for (const [i,ms] of midfieldRise.entries()) {
+      const x = i<46 ? start : end;
+      if (!stall && ms===50) {
+        q.step(33.4,true,true,x);
+        q.step(16.6,true,true,x);
+      } else q.step(ms,true,true,x);
+    }
+    assert.equal(q.frames,0);
+    assert.equal(width(),760);
+  }
+});
+
 test("760 denemesinde ilk 100 ms tek başına aşım sayısını, yayılımı veya takılmayı karşılamaz", () => {
   for (const mode of ["sabit","uzaklaşma","kamerasız","ilk takılma","iki dilim","az aşım","mola","ekran","30 Hz"]) {
     const {q,width} = riseFromMid();
