@@ -2361,3 +2361,26 @@ test("Uzak kar programı yalnız uygun kamerada seçilir, destek yoksa standart 
   frame(g.fastTurf,true);
   assert.deepEqual(programs,["kar","normal","normal","normal","normal"]);
 });
+
+test("Karlı uzak kamera santra ve serbest vuruştan oyuna aynı programla geçer", () => {
+  const {g, frame} = grassCamera();
+  const programs = [];
+  g.X.gl.uniform2f = key => programs.push(key);
+  g.fastTurf.u.uFogR = "normal";
+  g.snowTurf = {u: {uFogR: "kar", uGrass: 1}};
+  g.athR.fieldView = true;
+  for (const sub of ["ko", "live", "fk", "live", "pen", "goal", "intro"]) {
+    g.view.sub = sub;
+    frame(g.fastTurf, true);
+  }
+  g.view.sub = "ko";
+  g.view.drill = true;
+  frame(g.fastTurf, true);
+  g.view.drill = false;
+  g.rpOn = true;
+  frame(g.fastTurf, true);
+  g.rpOn = false;
+  g.snowTurf = null;
+  frame(g.fastTurf, true);
+  assert.deepEqual(programs, ["kar", "kar", "kar", "kar", "normal", "normal", "normal", "normal", "normal", "normal"]);
+});

@@ -9247,8 +9247,11 @@ Object.assign(Game.prototype, {
     // Sadece en uzak, düşük çözünürlüklü sahada tek mip düzeyi seç.
     // İki doku da kendi düzeyinde doğrusal süzülür.
     // Karlı sahada kar örtüsünü hesaplayan programı ve tüm taneleri koru.
+    // Santra ve serbest vuruştan sonra ilk pasta kar dokusunu değiştirme.
+    const sub = this.view?.sub;
+    const restart = this.snowTurf && !this.view?.drill && (sub === 'ko' || sub === 'fk');
     const compactSnow = snow && turf === this.fastTurf && this.athR?.fieldView &&
-      this.view?.sub === 'live' && !this.rpOn && this.compactField();
+      (sub === 'live' || restart) && !this.rpOn && this.compactField();
     if (compactSnow && this.snowTurf) turf = this.snowTurf;
     useProg(X, turf, F, tod);
     const tu = turf.u;
