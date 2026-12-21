@@ -3987,3 +3987,55 @@ test("Ara boyuttan yükselişte üç dilim de yüklü olmalı, tampon geçişi s
     assert.equal(width(),mode==="süren" ? 675 : 760,mode);
   }
 });
+
+// 5'e 5 yağmur, 527–587. Temiz ara ölçümden sonra hem boyut hem
+// süzme artıyor. İlk 100 ms hariç kalan 57 aralıkta 9 aşım var.
+const cleanRiseTimes = [
+  16.6,33.4,16.7,33.3,16.6,16.7,16.7,33.3,16.7,33.3,33.3,16.7,50,16.6,33.4,33.3,
+  33.3,16.8,33.2,33.4,16.6,16.7,33.3,16.7,16.6,33.4,16.7,16.6,33.4,16.6,33.3,
+  16.8,33.3,16.6,16.7,33.3,33.3,16.7,16.7,33.3,33.4,16.6,16.7,33.3,33.4,16.6,
+  16.7,16.7,33.3,33.3,16.7,33.3,16.7,33.3,16.7,33.4,33.2,16.7,33.4,16.6,33.3
+];
+
+function cleanRise() {
+  const stage = measuredPitch();
+  stage.recover();
+  assert.equal(stage.width(),675);
+  stage.feed(91,16.6);
+  assert.equal(stage.width(),760);
+  assert.equal(stage.q.holdDetail,false);
+  return stage;
+}
+
+test("Temiz ara boyuttan sonra iki kaleye de giden hücumda yük sürerse 675'e döner", () => {
+  for (const side of [-1,1]) {
+    const {q,width,feed} = cleanRise();
+    for (const [i,ms] of cleanRiseTimes.entries()) {
+      assert.equal(width(),760);
+      q.step(ms,true,true,side*(6.04 + i*10.33/60));
+    }
+    assert.equal(width(),675);
+    assert.equal(q.waitForStable,true);
+    feed(168,18);
+    assert.equal(width(),675);
+    feed(84,18);
+    assert.equal(width(),760);
+  }
+});
+
+test("Birlikte yükselişte tek küme, geçiş takılması veya kesinti ara boyuta döndürmez", () => {
+  for (const mode of ["süren","tampon","takılmasız","seyrek","küme","mola","dönüş"]) {
+    const {q,width} = cleanRise();
+    const times = [...cleanRiseTimes];
+    if (mode==="tampon") [times[0],times[12]] = [times[12],times[0]];
+    if (mode==="takılmasız") times.splice(12,1,33.4,16.6);
+    if (mode==="seyrek") for (const i of [14,25,40]) times[i] = 33.3;
+    if (mode==="küme") for (const i of [55,58]) times[i] = 33.3;
+    for (const [i,ms] of times.entries()) {
+      if (i===30 && mode==="mola") q.step(17,false,true);
+      if (i===30 && mode==="dönüş") { q.fit(1.1,640,280); width(); }
+      q.step(ms,true,true,0);
+    }
+    assert.equal(width(),mode==="süren" ? 675 : 760,mode);
+  }
+});

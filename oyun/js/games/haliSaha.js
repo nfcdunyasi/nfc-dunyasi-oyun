@@ -4419,7 +4419,7 @@ class PitchDensity {
     this.riseChecks = this.riseNearLimit = 0;
     this.midDeferred = false;
     this.riseMissRate = 0;
-    this.riseStall = this.fieldStall = this.midRecovery = this.wasBusy = this.detailTrial = false;
+    this.riseStall = this.fieldStall = this.midRecovery = this.wasBusy = this.detailTrial = this.combinedRise = false;
     this.fieldPressure = this.midOverBudget = this.lowPressure = false;
     this.midGoalSide = this.lowGoalSide = this.fieldGoalSide = 0;
     this.slow = this.fast = 0;
@@ -4546,9 +4546,9 @@ class PitchDensity {
     }
     // Her yarım saniyede 25–42 ms aralıkların payını ölç. Eşik hafif
     // süzmede 1/2, yükselişte 1/3, santra sonrası ara boyutta 1/4.
-    const testingBuffer = testingRise || directRise;
+    const testingBuffer = testingRise || directRise || this.combinedRise;
     const start = this.elapsed - ms + 1e-6;
-    if (directRise || (testingRise && start >= 100) || ((this.holdDetail || this.resumedMid) && !this.riseChecks)) {
+    if (directRise || (testingBuffer && start >= 100) || ((this.holdDetail || this.resumedMid) && !this.riseChecks)) {
       const divisor = testingBuffer ? 3 : this.resumedMid ? 4 : 2;
       this.sliceBalance += ms > 25 && ms <= 42 ? divisor - 1 : -1;
       if (Math.floor(start / 500) < Math.floor((this.elapsed + 1e-6) / 500)) {
@@ -4738,12 +4738,14 @@ class PitchDensity {
     const approachBusy = testingRise && this.canStep && underLoad && risePressure && this.lastDropStart >= 100 &&
       (this.approachingGoal(cameraX, 1500) || (this.goalRunMs >= 500 && this.lastDropStart >= 1000));
     // 608 → 760 geçişinde son iki yoğun dilim yeter. 675'ten çıkarken
-    // ilk 100 ms hariç üç yoğun dilim ve en az %15 aşım ara. İlk ve
-    // son aşım arasında bir saniye bırak, tek kümeyi yük sayma.
+    // üç yoğun dilim ve ilk ile son aşım arasında bir saniye ara.
+    // Süzme de arttıysa tampon geçişinden sonra gerçek takılma,
+    // hafif kaldıysa ölçümün tamamında en az %15 aşım gerekir.
+    const midRiseLoad = this.combinedRise ? this.lastDropStart >= 100 :
+      testingRise && this.riseMisses * 20 >= this.frames * 3;
     const busyTrial = risePressure && (directRise ? this.busySlices >= 2 :
-      testingRise && this.canStep && this.busySlices === 3 &&
-      this.riseMisses * 20 >= this.frames * 3 && this.lastMissStart - this.firstMissEnd >= 1000);
-    this.detailTrial = false;
+      midRiseLoad && this.canStep && this.busySlices === 3 && this.lastMissStart - this.firstMissEnd >= 1000);
+    this.detailTrial = this.combinedRise = false;
     const rollback = this.riseChecks > 0 &&
       (uneven || saturated || failedTrial || stillBusy || repeatedMid || mixedRise || worsening || detailBusy || approachBusy || busyTrial);
     // Santradan sonra 16,7 ve 33,4 ms aralıkları ortalamayı 25 ms altında
@@ -4877,6 +4879,8 @@ class PitchDensity {
       } else {
         this.fromMid = this.midStep;
         this.holdDetail = this.fromMid && this.nearLimit > 0;
+        // Ara ölçüm tamamen hızlıysa boyut ve süzme birlikte artar.
+        this.combinedRise = this.fromMid && !this.holdDetail;
         this.midStep = nextMid;
         if (!this.midStep) this.level--;
       }
@@ -4912,7 +4916,7 @@ class PitchDensity {
     if (!this.canStep) {
       this.midStep = this.midRecovery = this.midOverBudget = this.midDeferred = false;
       this.midGoalSide = 0;
-      this.holdDetail = this.detailTrial = this.fieldStall = this.fieldPressure = false;
+      this.holdDetail = this.detailTrial = this.combinedRise = this.fieldStall = this.fieldPressure = false;
       this.fieldGoalSide = 0;
     }
     if (!this.level) return dpr;
