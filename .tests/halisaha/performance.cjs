@@ -4039,3 +4039,16 @@ test("Birlikte yükselişte tek küme, geçiş takılması veya kesinti ara boyu
     assert.equal(width(),mode==="süren" ? 675 : 760,mode);
   }
 });
+
+test("760'ta iki ölçüm boyunca süren yükte kamera kaleye gelmeden 675'e döner", () => {
+  // Yağmurda 2.279–2.416. İlk ölçümde 9/69, ikincide 6/69 aşım.
+  for (const mode of ["süren", "toparlandı", "küme", "ilk hafif", "kesinti", "ikinci hafif"]) {
+    const {q,width,feed} = riseFromMid();
+    mixedRiseStart(feed,[1,6,2],mode==="ilk hafif" ? 6 : 7);
+    assert.equal(width(),760,mode);
+    if (mode==="kesinti") q.step(16,false,true);
+    const misses = mode==="toparlandı" ? [1,1,1] : mode==="küme" ? [3,3,0] : [3,1,2];
+    fieldIntervals(feed,misses,0,[7,6,mode==="ikinci hafif" ? 6 : 9]);
+    assert.equal(width(),mode==="süren" ? 675 : 760,mode);
+  }
+});

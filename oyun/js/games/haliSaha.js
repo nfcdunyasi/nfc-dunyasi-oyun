@@ -4419,7 +4419,7 @@ class PitchDensity {
     this.riseChecks = this.riseNearLimit = 0;
     this.midDeferred = false;
     this.riseMissRate = 0;
-    this.riseStall = this.fieldStall = this.midRecovery = this.wasBusy = this.detailTrial = this.combinedRise = false;
+    this.busyRise = this.riseStall = this.fieldStall = this.midRecovery = this.wasBusy = this.detailTrial = this.combinedRise = false;
     this.fieldPressure = this.midOverBudget = this.lowPressure = false;
     this.midGoalSide = this.lowGoalSide = this.fieldGoalSide = 0;
     this.slow = this.fast = 0;
@@ -4720,8 +4720,12 @@ class PitchDensity {
     // İki ölçüm de ayrı ayrı %10'u aştıysa ikinci ölçümde dörtte
     // birden fazla 25–42 ms aralık yeter. İlk 100 ms riseMissRate'e girmez.
     const repeatedMisses = this.riseMissRate > 0.1 && frequentMiss && (this.nearLimit - this.drops) * 4 > this.frames;
+    // İlk ölçümde sekizde birden fazla aşımın ardından ikinci ölçümde gecikmeler
+    // azalsa da 25–42 ms aralıkların payı %30'u geçerse yük sürüyor.
+    const sustainedRise = this.busyRise && this.riseMissRate > 0.125 &&
+      (this.nearLimit - this.drops) * 10 > this.frames * 3;
     const mixedRise = earlyField || (mixedLoad && spread && over &&
-      (this.nearLimit * 3 > this.frames || goalStalls || repeatedMisses));
+      (this.nearLimit * 3 > this.frames || goalStalls || repeatedMisses || sustainedRise));
     this.riseStall = this.level === 1 && this.riseChecks === 2 && underLoad && this.drops > 0 &&
       (!testingRise || this.lastDropStart >= 100);
     this.riseMissRate = testingRise && spread && (this.nearLimit - this.drops) * 5 > this.frames
@@ -4786,8 +4790,8 @@ class PitchDensity {
       this.nearLimit * 3 > this.frames && this.overBudget * 20 >= this.frames * 3;
     // Erken karar için ilk ölçümde takılmalar hariç dörtte birden
     // fazla uzun kare ara. Tampon değişimi bu oranı yükseltmesin.
-    const busyRise = this.riseMissRate > 0.05 && (this.nearLimit - this.drops) * 4 > this.frames;
-    this.fieldGoalSide = busyRise || (this.riseChecks === 1 && this.holdDetail && this.wasBusy && underLoad)
+    this.busyRise = this.riseMissRate > 0.05 && (this.nearLimit - this.drops) * 4 > this.frames;
+    this.fieldGoalSide = this.busyRise || (this.riseChecks === 1 && this.holdDetail && this.wasBusy && underLoad)
       ? goalSide : 0;
     this.wasBusy = busy;
     // Kale önüne girerken ilk dilim daha hafif olabilir. Son iki dilimde
