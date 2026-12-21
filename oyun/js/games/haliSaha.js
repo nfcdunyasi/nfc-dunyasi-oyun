@@ -5456,8 +5456,8 @@ class Game {
       try { w.setPointerCapture(e.pointerId); } catch { /* yok say */ }
     };
     // Geç gelen karede yeni yönü dokunuştan önceki adımlara uygulama.
-    // 125 ms'de 240 Hz dokunma örneklerine ve bırakmaya yer ayır.
-    const changes = this.joyChanges = new Float64Array(32 * 3);
+    // 125 ms'de 480 Hz dokunma örneklerine ve bırakmaya yer ayır.
+    const changes = this.joyChanges = new Float64Array(64 * 3);
     this.joyUsed = 0;
     const rememberJoy = (e, j) => {
       const t = e.timeStamp;

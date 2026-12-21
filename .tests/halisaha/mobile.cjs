@@ -2276,3 +2276,16 @@ test("Tam hızda aynı yönde sürükleme düğmeyi tekrar çizmez", t => {
   touch("pointermove", 1040, 160);
   assert.equal(writes, 2);
 });
+
+test("480 Hz kesintisiz yön değişiminde 125 ms boyunca her adım kendi örneğini kullanır", t => {
+  const { g, touch, frame } = timedStick(t);
+  const batch = Array.from({ length: 60 }, (_, i) =>
+    stickSample(1001 + i * 1000 / 480, 100 + (i < 30 ? 10 + i : 20 - i)));
+  touch("pointermove", batch.at(-1).timeStamp, batch.at(-1).clientX, { getCoalescedEvents: () => batch });
+  touch("pointerup", 1124, batch.at(-1).clientX);
+  // Adım sonlarında son alınan örnekler 7, 14, 22, 29, 37, 44 ve 52.
+  const path = frame(1125);
+  assert.deepEqual(path.map(x => Math.round(x * 47)), [12,19,27,34,-12,-19,-27,0]);
+  assert.equal(g.joyUsed, 0);
+  assert.deepEqual(frame(1250), Array(8).fill(0));
+});
