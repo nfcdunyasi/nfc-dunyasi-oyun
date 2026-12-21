@@ -2385,7 +2385,7 @@ test("Karlı uzak kamera santra ve serbest vuruştan oyuna aynı programla geçe
   assert.deepEqual(programs, ["kar", "kar", "kar", "kar", "normal", "normal", "normal", "normal", "normal", "normal"]);
 });
 
-test("Uzak karda aynı 1100 tohum birer nokta olur, yakın kamera ve tekrar dört köşeyi geri alır", () => {
+test("Uzak kamera ve gol sevincinde 1100 kar noktası, normal yakın çekim ve tekrarda dört köşe", () => {
   const {drawSnow} = Function(part("const KY_R =", "\n") + "\n" +
     part("function weatherMesh(", "// WebGL bağlamı") + "return ({" +
     part("  drawSnow(F,", "  // hava sesi:") + "})")();
@@ -2402,16 +2402,23 @@ test("Uzak karda aynı 1100 tohum birer nokta olur, yakın kamera ve tekrar dör
   frame();
   g.athR.fieldView = false;
   frame();
-  g.athR.fieldView = true;
+  g.view = {sub:'goal'};
+  frame();
   g.rpOn = true;
   frame();
-  g.rpOn = false;
-  g.snowPoints = null;
+  g.athR.fieldView = true;
+  g.view.sub = 'live';
   frame();
+  g.rpOn = false;
   g.q.lv = 2;
   frame();
-  assert.deepEqual(calls,[64,420,["points",0,1100],16,["triangles",6600],
-    16,["triangles",6600],16,["triangles",6600],16,["triangles",15600]]);
+  g.q.lv = 6;
+  g.snowPoints = null;
+  frame();
+  const points = [64,420,["points",0,1100]];
+  const flakes = [16,["triangles",6600]];
+  assert.deepEqual(calls,[...points,...flakes,...points,...flakes,...flakes,
+    16,["triangles",15600],...flakes]);
 });
 
 test("Hava değişince yalnız gereken programlar kurulur, sürücü hatası her karede tekrarlanmaz", () => {

@@ -9805,7 +9805,8 @@ Object.assign(Game.prototype, {
   // kar taneleri (alfa harmanlı, derinlik yazmaz): kamera hedefi çevresindeki kutuda süzülür
   drawSnow(F, tod, c, pixels) {
     const X = this.X, gl = X.gl, lv = Math.max(this.eco ? 4 : 0, this.q?.lv || 0);
-    const points = !!this.snowPoints && this.athR.fieldView && this.compactPitch() && !this.rpOn;
+    const points = !!this.snowPoints && (this.athR.fieldView || this.view?.sub === 'goal') &&
+      this.compactPitch() && !this.rpOn;
     if (!points && !this.snowProg) return;
     bindWeather(X, points);
     const V = F.V, P = points ? this.snowPoints : this.snowProg, u = P.u;
