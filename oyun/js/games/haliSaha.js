@@ -4515,6 +4515,7 @@ class PitchDensity {
     if (this.resumedMid && (!Number.isFinite(cameraX) || Math.abs(cameraX) >= 10)) this.resumedMid = false;
     // Son girişi izle. Eksik kamera veya karşı kaleye sıçrama bu ölçümü geçersiz kılar.
     const testingRise = this.holdDetail && this.riseChecks === 2;
+    const directRise = this.level === 1 && !this.fromMid && this.canStep && this.riseChecks === 2;
     const testingField = this.holdDetail && this.riseChecks === 1 && this.fieldGoalSide !== 0;
     const testingMid = this.midStep && (this.riseChecks > 0 || this.midRecovery) && !this.waitForStable;
     const testingLow = this.waitForStable && this.level === 2 && !this.midStep;
@@ -4543,10 +4544,11 @@ class PitchDensity {
       this.firstSliceFrames = this.frames;
       this.firstSliceLong = this.nearLimit;
     }
-    // Her yarım saniyede 25–42 ms aralıkların payını ölç. Hafif süzmede
-    // yarıyı, santra sonrası ara boyutta dörtte biri geçmesi gerekir.
-    if ((this.holdDetail || this.resumedMid) && !this.riseChecks) {
-      this.sliceBalance += ms > 25 && ms <= 42 ? (this.resumedMid ? 3 : 1) : -1;
+    // Her yarım saniyede 25–42 ms aralıkların payını ölç. Eşik hafif
+    // süzmede 1/2, doğrudan yükselişte 1/3, santra sonrası ara boyutta 1/4.
+    if (directRise || ((this.holdDetail || this.resumedMid) && !this.riseChecks)) {
+      const divisor = directRise ? 3 : this.resumedMid ? 4 : 2;
+      this.sliceBalance += ms > 25 && ms <= 42 ? divisor - 1 : -1;
       if (Math.floor((this.elapsed - ms + 1e-6) / 500) < Math.floor((this.elapsed + 1e-6) / 500)) {
         this.busySlices = this.sliceBalance > 0 ? this.busySlices + 1 : 0;
         this.sliceBalance = 0;
@@ -4556,14 +4558,15 @@ class PitchDensity {
       this.overBudget++;
       // Her yarım saniye için bir bit. Aralığın başladığı dilimi say
       // ki tek gecikme iki dilime yazılmasın.
-      // 675 → 760 denemesinde ilk 100 ms tampon değişimine ait olabilir.
+      // 760 denemesinde ilk 100 ms tampon değişimine ait olabilir.
       // Ham istatistikleri koru, yayılımı ve sonraki aşımları ayrı say.
       const start = this.elapsed - ms + 1e-6;
-      if ((this.level === 1 || this.level === 2) && (!testingRise || start >= 100)) {
+      const testingBuffer = testingRise || directRise;
+      if ((this.level === 1 || this.level === 2) && (!testingBuffer || start >= 100)) {
         if (!this.missPeriods) this.firstMissEnd = this.elapsed;
         this.lastMissStart = start;
         this.missPeriods |= 1 << Math.floor(start / 500);
-        if (testingRise) this.riseMisses++;
+        if (testingBuffer) this.riseMisses++;
       }
     }
     if (ms > 42) {
@@ -4727,12 +4730,15 @@ class PitchDensity {
     // sonra verileceğinden bu süre içinde kaleye varacak hücumu da kapsa.
     // Kamera zaten kale önündeyse yaklaşma hesabı geçersiz. Son
     // dilimde yeni bir takılma ve aynı kalede en az yarım saniye ara.
-    const approachBusy = testingRise && this.canStep && underLoad && spread &&
-      this.riseMisses * 10 > this.frames && this.lastDropStart >= 100 &&
+    const risePressure = spread && this.riseMisses * 10 > this.frames;
+    const approachBusy = testingRise && this.canStep && underLoad && risePressure && this.lastDropStart >= 100 &&
       (this.approachingGoal(cameraX, 1500) || (this.goalRunMs >= 500 && this.lastDropStart >= 1000));
+    // 608 → 760 geçişinde son iki dilim de yoğunsa ikinci ölçümü bekleme.
+    // Tek küme veya son dilimde toparlanma çözünürlüğü düşürmesin.
+    const directBusy = directRise && risePressure && this.busySlices >= 2;
     this.detailTrial = false;
     const rollback = this.riseChecks > 0 &&
-      (uneven || saturated || failedTrial || stillBusy || repeatedMid || mixedRise || worsening || detailBusy || approachBusy);
+      (uneven || saturated || failedTrial || stillBusy || repeatedMid || mixedRise || worsening || detailBusy || approachBusy || directBusy);
     // Santradan sonra 16,7 ve 33,4 ms aralıkları ortalamayı 25 ms altında
     // tutabilir. İki tam ölçümde de sık bütçe aşımıyla birlikte takılma
     // veya belirgin hız farkı ara boyutu denemek için yeterli. Sabit

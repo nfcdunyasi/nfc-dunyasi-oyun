@@ -3826,3 +3826,49 @@ test("Santra yükünü yalnız ilk tam ölçümde ara, toparlanma ve tek kümeyi
     assert.equal(width(),mode==="yük" ? 608 : 675,mode);
   }
 });
+
+// Yağmurlu 5'e 5 maçta 608 → 760 geçişi. İlk 100 ms dışında
+// 2, 6 ve 4 aşım var. 25–42 ms aralıkların payı son iki dilimde artıyor.
+test("Doğrudan yükselişte süren yükü ilk ölçümün sonunda geri alır", () => {
+  const times = [
+    16.7,33.3,16.7,33.4,16.6,16.7,16.6,33.4,16.6,16.7,16.7,16.6,16.7,16.6,33.3,16.7,
+    16.7,16.6,16.7,33.4,16.6,16.7,16.7,16.7,33.3,16.7,33.2,33.4,33.4,16.6,33.4,33.2,
+    16.7,33.4,16.6,33.4,33.3,16.7,16.6,33.4,16.6,33.3,16.7,33.3,16.7,16.7,16.7,33.3,
+    16.6,33.4,16.7,33.3,33.3,16.6,33.4,33.4,16.6,33.4,16.6,33.3,16.7,33.3,16.7,33.3
+  ];
+  const {q,width,feed} = measuredPitch();
+  width();
+  feed(252,18);
+  for (const ms of times) {
+    assert.equal(width(),760);
+    q.step(ms,true,true,-6);
+  }
+  assert.equal(width(),608);
+  assert.equal(q.waitForStable,true);
+  feed(168,18);
+  assert.equal(width(),608);
+  feed(84,18);
+  assert.equal(width(),760);
+});
+
+test("Doğrudan yükselişte tampon değişimi, tek küme ve toparlanma yük sayılmaz", () => {
+  for (const mode of ["süren","tampon","küme","geçici","toparlanma","seyrek","mola","30 Hz","ara"]) {
+    const {q,width,feed,recover} = measuredPitch();
+    if (mode === "ara") {
+      recover();
+      feed(84,18);
+    } else {
+      width();
+      feed(252,18);
+    }
+    assert.equal(width(),760);
+    const longs = mode === "toparlanma" ? [10,10,6] : mode === "geçici" ? [10,6,10] : [9,9,9];
+    const late = mode === "tampon" ? [2,4,4] : mode === "küme" ? [0,9,0] : mode === "seyrek" ? [4,2,2] : [5,4,4];
+    if (mode === "30 Hz") feed(45,1000/30);
+    else for (const [i,long] of longs.entries()) {
+      if (i===1 && mode==="mola") q.step(17,false,true);
+      midInterval(feed,long,late[i]);
+    }
+    assert.equal(width(),mode==="süren" ? 608 : 760,mode);
+  }
+});
