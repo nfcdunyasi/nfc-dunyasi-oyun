@@ -112,11 +112,6 @@
   #ky.ky-courier .ib.arm { padding: 0 4px; }
   #ky.ky-courier .ky-charge { font-size: 12px; }
 }
-@media (orientation: portrait) and (max-width: 599px) {
-  #ky.ky-courier.hand-2 .tip {
-    bottom: calc(var(--ky-bottom) + var(--ky-key) + 76px);
-  }
-}
 
 /* Seri uzadığında üstteki mesafe çubuğu ve düğmeler yer değiştirmesin. */
 #ky.ky-courier .ky-items { position: relative; }
@@ -148,9 +143,6 @@
   transform-origin: left;
   background: currentColor;
 }
-@media (max-width: 370px) {
-  #ky.ky-courier .tip { font-size: 15px; padding-inline: 7px; }
-}
 
 /* Sıra ve mesafe için sabit alan bırak. Uzun isimler tek satırda kısalır. */
 #ky.ky-courier .ky-rival:not([hidden]),
@@ -175,13 +167,17 @@
   left: 0;
   top: 0;
   gap: 4px;
-  padding: 2px 5px 2px 3px;
-  border-left: 4px solid var(--rider);
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  pointer-events: none;
+  text-shadow: 0 1px 2px #060a17, 0 -1px 2px #060a17, 1px 0 2px #060a17, -1px 0 2px #060a17;
 }
 #ky.ky-courier .ky-rival b { color: #ffdf63; }
 #ky.ky-courier .ky-rival span { overflow: hidden; text-overflow: ellipsis; }
-#ky.ky-courier .ky-rival small { margin-left: auto; font-size: 11px; color: #d7ddf4; }
-#ky.ky-courier .ky-rival.boost { --edge: #59f5ff; box-shadow: 0 0 7px #59f5ff99; }
+#ky.ky-courier .ky-rival small { font-size: 11px; color: #e3eafe; }
+#ky.ky-courier .ky-rival.boost { color: #aaf9ff; }
 #ky.ky-courier .ky-rival.boost small { color: #59f5ff; }
 #ky.ky-courier .ky-left { position: relative; }
 #ky.ky-courier .ky-rear {
@@ -289,12 +285,6 @@
   #ky.ky-courier .ky-delivery span { font-size: 13px; }
 }
 
-#ky.ky-courier .tip.ky-cut {
-  background: #42ffda;
-  color: #062b36;
-  border-color: #062b36;
-  font-size: clamp(13px, 3.7vw, 17px);
-}
 
 /* Oda gecikirse uyarı sürücünün ve yönlendirmelerin dışında kalsın. */
 #ky.ky-courier .note.ky-sync {

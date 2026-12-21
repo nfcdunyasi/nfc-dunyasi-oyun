@@ -14,6 +14,16 @@
   for (let i=0;i<mb.d.length;i+=7) {
     check(Math.abs(mb.d[i])>3.8 && mb.d[i+6]>=0 && mb.d[i+6]<=1,'Light in traffic lane');
   }
+  const wet=new MB('un');
+  G.buildNeon(wet,{L,first:-1,last:23,rain:true});
+  let reflections=0;
+  for(let i=0;i<wet.d.length;i+=7) {
+    if(Math.abs(wet.d[i])>3.8) continue;
+    check(Math.abs(wet.d[i])>=3 && wet.d[i+1]<.02 && wet.d[i+6]<=.27,
+      'Wet reflection obscures driving line');
+    reflections++;
+  }
+  check(reflections>0 && wet.d.length*4<1536*1024,'Wet lighting budget');
   check(JSON.stringify(L)===layout,'Changed layout');
   for (const w of [320,390,844]) {
     const cv=document.createElement('canvas');

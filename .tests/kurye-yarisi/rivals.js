@@ -93,6 +93,15 @@
   draw();
   const labels = [...u.el.lbls.children];
   const first = labels[0];
+  const probe=first.cloneNode(true);
+  G.el.lbls.appendChild(probe);
+  for(const boost of [false,true]) {
+    probe.classList.toggle('boost',boost);
+    const style=getComputedStyle(probe);
+    check(style.backgroundColor==='rgba(0, 0, 0, 0)' && style.boxShadow==='none' &&
+      style.borderLeftWidth==='0px' && style.textShadow!=='none','Opaque rider name');
+  }
+  probe.remove();
   check(labels.length===3 && new Set(labels.map(l=>l.style.transform)).size===3,'Label overlap');
   check(first.classList.contains('boost') && first.children[1].textContent===riders[0].n &&
     !first.children[1].childElementCount && first.lastChild.textContent==='6 m' &&
@@ -112,10 +121,10 @@
   draw();
   check(!u.el.rear.hasAttribute('data-closing') && u.el.rear.dataset.side==='sağ','Ignore stale rider');
   near.fresh=true;
-  u.tipText='test';
+  u.noteText='test';
   draw();
-  check(u.el.rear.hidden,'Driving hints take priority');
-  u.tipText='';
+  check(u.el.rear.hidden,'Room notices take priority');
+  u.noteText='';
   for (let i=0; i<3; i++) u.frame(0,.1,[rider('Far',87,2)]);
   draw();
   check(!u.el.lbls.childElementCount && u.el.rear.hidden,'Removed rider and range');

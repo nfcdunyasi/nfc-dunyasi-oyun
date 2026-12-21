@@ -5391,13 +5391,13 @@ class Game {
     this.hand = handLoad();
     w.classList.add('ky-courier', 'hand-' + this.hand);
     // Sadece Kurye'nin stil önbelleğini bu sürümle eşleştir.
-    w.dataset.kyVersion = '50';
+    w.dataset.kyVersion = '51';
     const arrow = (angle) => `<svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32" fill="currentColor">
       <path transform="rotate(${angle} 16 16)" d="M14 3a3 3 0 0 1 4 0l11 11a3 3 0 0 1-4 4l-6-6v15a3 3 0 0 1-6 0V12l-6 6a3 3 0 0 1-4-4Z"/>
     </svg>`;
     w.innerHTML = `
       <canvas aria-label="Kurye Yarışı 3D sahnesi"></canvas>
-      <div class="lbls"></div><div class="fx"></div><div class="vig"></div>
+      <div class="lbls"></div><div class="vig"></div>
       <div class="hud">
         <div class="r1">
           <div class="pos"><b>–</b><small></small></div>
@@ -5421,7 +5421,7 @@ class Game {
           </div>
         </div>
       </div>
-      <div class="note" role="status"></div><div class="toastk"></div><div class="tip"></div>
+      <div class="note" role="status"></div><div class="toastk"></div>
       <div class="meter" style="display:none">
         <div class="ky-charge">
           <svg aria-hidden="true" viewBox="0 0 16 20" width="15" height="18" fill="currentColor"><path d="M7 0h8l-5 7h6L4 20l2-9H0z"/></svg>
@@ -5468,20 +5468,15 @@ class Game {
     document.body.appendChild(w);
     const q = (s) => w.querySelector(s);
     this.el = {
-      wrap: w, cv: q('canvas'), lbls: q('.lbls'), fx: q('.fx'), vig: q('.vig'), pos: q('.pos'), posB: q('.pos b'), posS: q('.pos small'),
+      wrap: w, cv: q('canvas'), lbls: q('.lbls'), vig: q('.vig'), pos: q('.pos'), posB: q('.pos b'), posS: q('.pos small'),
       tm: q('.tm'), ex: q('.ex'), bar: q('.bar'), fill: q('.bar .fill'), note: q('.note'), meter: q('.meter'), segs: [...w.querySelectorAll('.seg i')],
       rear: q('.ky-rear'), left: q('.ky-left'), delivery: q('.ky-delivery'),
       deliveryTitle: q('.ky-delivery strong'), deliveryInfo: q('.ky-delivery span'),
       combo: q('.ky-combo'), chain: q('.ky-combo strong'), countdown: q('.ky-combo i'),
       items: q('.ky-items'), total: q('.ky-items b'), remaining: q('.ky-left b'), charge: q('.ky-charge b'),
       jumpLabel: q('.ky-jump-label'),
-      ctl: q('.ctl'), bl: q('.cb.l'), bj: q('.cb.j'), br: q('.cb.r'), msg: q('.msg'), panel: q('.panel'), hud: q('.hud'), toastk: q('.toastk'), tip: q('.tip'),
+      ctl: q('.ctl'), bl: q('.cb.l'), bj: q('.cb.j'), br: q('.cb.r'), msg: q('.msg'), panel: q('.panel'), hud: q('.hud'), toastk: q('.toastk'),
     };
-    // Kısa yön uyarısı motosikletin ve dokunma alanlarının üstünde kalmasın.
-    Object.assign(this.el.tip.style, {
-      top: 'calc(env(safe-area-inset-top, 0px) + clamp(82px, 20vh, 96px))',
-      bottom: 'auto', animation: 'none',
-    });
     this.dots = new Map();
     this.routePositions = new WeakMap();
     this.prevOverflow = document.documentElement.style.overflow;
@@ -5920,11 +5915,8 @@ class Game {
     this.touches.clear();
     this.inp.l = this.inp.r = this.inp.j = 0;
     for (const timer of Object.values(this.buttonTimers)) clearTimeout(timer);
-    const { bl, br, bj, tip, toastk, pos, vig, fx } = this.el;
+    const { bl, br, bj, toastk, pos, vig } = this.el;
     for (const b of [bl, br, bj]) b.classList.remove('on', 'glow');
-    this.tipText = '';
-    tip.textContent = '';
-    tip.classList.remove('on', 'ky-cut');
     clearTimeout(this.toastT);
     toastk.classList.remove('on');
     toastk.style.visibility = '';
@@ -5933,7 +5925,6 @@ class Game {
     clearTimeout(this.flashT);
     this.flashing = this.vigTb = false;
     vig.className = 'vig';
-    fx.replaceChildren();
     this.msg('');
   }
 
@@ -6832,18 +6823,6 @@ class Game {
     this.el.msg.innerHTML = `<span class="${cls}${stay ? ' stay' : ''}">${text}</span>`;
   }
 
-  floatText(text, x, y, z, color = '#fff') {
-    const p = this.project(x, y, z);
-    if (!p) return;
-    const s = document.createElement('span');
-    s.className = 'fl';
-    s.textContent = text;
-    s.style.color = color;
-    s.style.transform = `translate(${p[0]}px, ${p[1]}px) translate(-50%, -50%)`;
-    this.el.fx.appendChild(s);
-    setTimeout(() => s.remove(), 850);
-  }
-
   flash(cls, ms = 380) {
     const v = this.el.vig;
     v.className = `vig on ${cls}`;
@@ -6933,34 +6912,21 @@ class Game {
     return '';
   }
 
-  shortcutHint(r,action) {
-    if (!this.cuts || r.done || r.stun>0) return '';
-    const s=this.cuts.status(r), gate=this.cuts.gates[s.index];
-    if (r.t<s.until && !action) return this.cuts.saved+' m kazandın!';
-    if (!gate || (action && action!=='j')) return '';
-    const gap=gate.z-r.d, speed=Math.max(1,r.v);
-    if (gap>Math.min(32,speed*1.45) || gap< -8) return '';
-    if (r.lane!==gate.lane || Math.abs(r.x-gate.x)>=.55) {
-      if (action || r.air || gap<speed*(.54+.22*Math.abs(gate.lane-r.lane))) return '';
-      return gate.lane===0 ? '◀ Sol kestirme' : 'Sağ kestirme ▶';
-    }
-    if (gap<=3) return s.entered ? 'Şeridi koru' : '';
-    if (r.air) return 'Şeridi koru';
-    const front=gate.l+.85;
-    if ((gap-front)/speed<.16) return '';
-    return (gap+front)/speed<=.5 ? 'j' : 'Kestirme · Hazır ol';
+  // Zamanlama yalnızca zıplama düğmesinde gösterilir. Yolun üstü boş kalır.
+  shortcutJump(r) {
+    if (!this.cuts || r.done || r.air || r.stun>0) return false;
+    const gate=this.cuts.gates[this.cuts.status(r).index];
+    if (!gate || r.lane!==gate.lane || Math.abs(r.x-gate.x)>=.55) return false;
+    const gap=gate.z-r.d, speed=Math.max(1,r.v), front=gate.l+.85;
+    return gap>3 && (gap-front)/speed>=.16 && (gap+front)/speed<=.5;
   }
 
-  // Yarış içi anlık olaylar: kilometre taşları, yakın geçişler, yeni başlayan ipuçları
   milestones() {
     const r = this.me;
     const v = this.view;
     if (!r || r.done || !this.started || !v || (v.phase !== 'race' && v.phase !== 'ready')) return;
-    const marks = [[500, 'YARI YOL! 🔥'], [750, 'SON 250 METRE! 🏁']];
-    this.mark = this.mark || 0;
-    marks.forEach(([d, text], i) => {
-      if (r.d >= d && this.mark <= i) { this.mark = i + 1; this.msg(text, 'mid gold'); this.snd.fx(i ? 'ramp' : 'up'); }
-    });
+    if (r.d>=500 && this.mark<1) { this.mark=1; this.snd.fx('up'); }
+    if (r.d>=750 && this.mark<2) { this.mark=2; this.snd.fx('ramp'); }
     // yakın geçiş vınlaması (yan şeritteki araçlar)
     const T = this.track;
     this.passI = this.passI || 0;
@@ -6969,23 +6935,8 @@ class Game {
       if (KY.SPEC[o.k].kind === 'heavy' && !r.hit.has(o.id) && Math.abs(o.x - r.x) < 3.2) this.snd.fx('pass', clamp((o.x - r.x) / 2.5, -1, 1));
       this.passI += 1;
     }
-    // ipuçları: ilk yarışın ilk yarım dakikası
-    const action = v.round === 1 && this.simT < 32 ? this.trafficHint(r) : '';
-    const shortcut = this.shortcutHint(r,action);
-    const hint = shortcut || action[0];
-    const tip = shortcut==='j' ? '↑ ZIPLA · '+this.cuts.saved+' m' :
-      shortcut || (action === 'll' ? '◀◀ İKİ ŞERİT SOLA' : action === 'rr' ? 'İKİ ŞERİT SAĞA ▶▶' :
-      hint === 'l' ? '◀ SOLA GEÇ' : hint === 'r' ? 'SAĞA GEÇ ▶' : hint === 'j' ? '⤒ ZIPLA!' : '');
-    if (tip !== this.tipText) {
-      this.tipText = tip;
-      this.el.toastk.style.visibility = tip ? 'hidden' : '';
-      this.el.tip.textContent = tip;
-      this.el.tip.classList.toggle('ky-cut', !!shortcut);
-      this.el.tip.classList.toggle('on', !!tip);
-      this.el.bl.classList.toggle('glow', hint === 'l');
-      this.el.br.classList.toggle('glow', hint === 'r');
-      this.el.bj.classList.toggle('glow', hint === 'j');
-    }
+    const action = v.round===1 && this.simT<32 ? this.trafficHint(r) : '';
+    this.el.bj.classList.toggle('glow', action==='j' || (!action && this.shortcutJump(r)));
   }
 
   // Tepki yalnız çizimde kullanılır. İnişten bir adım önceki düşüş hızı,
@@ -7164,7 +7115,6 @@ class Game {
         this.snd.fx(name);
         this.contact(name, name === 'jump' ? .38 : .62);
         if (name === 'ramp') {
-          this.msg('UÇUŞ! 🚀', 'mid cyan');
           if (!this.motionPref?.matches) this.fovKick = Math.max(this.fovKick, 6);
         }
         break;
@@ -7178,21 +7128,18 @@ class Game {
       }
       case 'item': {
         const it = this.track.items[+arg];
-        const kind = this.food[it.id % this.food.length];
         this.collectProduct(r);
         this.snd.fx('item', r.meter);
         this.comboChime(this.combo.count);
         if (!this.X || this.motionPref?.matches) break;
         this.burst(it.x, it.y, -it.z, 12, hexRGB(this.brand.accentHex), 3.5, 0.09, true, 0.5, 4, -r.v * 0.85);
         this.burst(it.x, it.y, -it.z, 5, [1, 1, 1], 2.5, 0.06, true, 0.35, 4, -r.v * 0.85);
-        this.floatText(`+${FOOD_EMOJI[kind]}`, it.x, it.y + 0.6, -it.z,
-          this.combo.count >= 5 ? '#ffdf60' : '#fff');
         break;
       }
       case 'turbo':
-        this.snd.fx('turbo'); this.msg('TURBO! 🔥', 'cyan'); this.fovKick = 9; vibrate([20, 30, 20]);
+        this.snd.fx('turbo'); this.fovKick = 9; vibrate([20, 30, 20]);
         break;
-      case 'pad': this.snd.fx('pad'); this.msg('TURBO!', 'mid cyan'); this.fovKick = Math.max(this.fovKick, 7); break;
+      case 'pad': this.snd.fx('pad'); this.fovKick = Math.max(this.fovKick, 7); break;
       case 'splash':
         this.snd.fx('splash'); this.flash('wet', 500);
         this.burst(px, 0.2, pz, 20, [0.5, 0.75, 1], 4.5, 0.09, false, 0.6, 9, -r.v * 0.7);
@@ -7221,7 +7168,6 @@ class Game {
         this.snd.fx('crash'); vibrate([70, 40, 70]);
         this.contact(name, 1, this.impactSide(o));
         this.spin = .4;
-        this.msg('ÇARPTIN! 💥', 'red');
         if (!this.motionPref?.matches) {
           this.shake = .55;
           this.flash('hit', 320);
@@ -8779,14 +8725,17 @@ class Game {
   // 2B ve 3B yol aynı enine kesiti kullanır. Her şeritte iki lastik izi,
   // yolun iki yanında koyulaşan su oluğu. Ölçüler metre cinsinden.
   asphaltProfile() {
-    const stops = [[-3.8, '#1c2029'], [-3.47, '#2e333e']];
+    const stops = [[-3.8, '#151923'], [-3.47, '#292f38']];
     for (const lane of [-KY.LANE_W, 0, KY.LANE_W]) {
-      for (const dx of [-.93, -.64, -.39, 0, .39, .64, .93]) {
-        const color = Math.abs(dx) === .64 ? '#282e39' : dx === 0 ? '#393f4a' : '#353b46';
-        stops.push([lane + dx, color]);
+      // Yük taşıyan tekerlek izleri, arada daha açık agrega ve koyu oluklar.
+      for (const dx of [-.96, -.78, -.61, -.42, 0, .42, .61, .78, .96]) {
+        const a = Math.abs(dx);
+        const color = a===.61 ? '#232935' : a===.78 ? '#2d333f' :
+          a===.42 ? '#323844' : a===0 ? '#3d434d' : '#373c46';
+        stops.push([lane+dx,color]);
       }
     }
-    return [...stops, [3.47, '#2e333e'], [3.8, '#1c2029']];
+    return [...stops, [3.47, '#292f38'], [3.8, '#151923']];
   }
 
   // Tek tampon, her 50 m için bir başlangıç konumu. Taşların arasındaki
@@ -8879,7 +8828,7 @@ class Game {
       const offsets = this.buildStreet(mb, world);
       this.street = { offsets, mesh: mb.build(this.X) };
     }
-    detailOn(this.X, .46, .32, .23);
+    detailOn(this.X, world.rain ? .52 : .58, .48, .36);
     this.drawSections(this.street, world, dMin, dMax);
   }
 
@@ -10160,7 +10109,7 @@ class Game {
   }
 
   // Sabit ışıklar tek bir eklemeli çizim tamponunda. Yakındaki zemin
-  // yansımaları şeritlerin dışında, derinlik testi duvarların arkasını örter.
+  // ıslak zeminde kaldırımdan asfalta uzanır, tekerlek izlerini geçmez.
   buildNeon(mb,world) {
     const {L}=world, {coast,bridge,center}=L;
     const fronts=this.frontList(L), offsets=[], lastSign=[-Infinity,-Infinity];
@@ -10190,6 +10139,12 @@ class Game {
         pool(k*5.38,.157,d,1.36,w+.35,color,world.rain ? .23 : .32);
         const mount=this.signMount(L,s,a,end,lastSign);
         if (mount!==undefined) {
+          if (world.rain && (mount<L.tunnel.a || mount>L.tunnel.b)) {
+            // Tabela renginde yumuşak ışık ve kesik, dar su parıltıları.
+            pool(k*3.58,.013,mount-1.9,.54,4.9,color,.22);
+            pool(k*3.46,.014,mount-2.4,.105,2.6,color,.27);
+            pool(k*3.28,.014,mount-4.9,.065,1.2,color,.18);
+          }
           // Kutu yüzleri haleyi örter, simge ve yazı parlama altında kalmaz.
           halo(k*5.32,4.63,mount,1.16,1.16,color,.55);
           const x=k*5.32, z=.085-mount;
@@ -10280,9 +10235,17 @@ class Game {
     if (day) tod=this.daylight(tod,open,roof);
     else if (roof>0) tod={...tod,lampC:tod.lampC.map(v=>v+.62*roof)};
     const lampOn = tod.lampC[0] > 0;
+    // Farın merkezi ile zemindeki ışık aynı dönüşü izler.
+    const chaseLamp = lampOn && r && c.mode === 'chase';
+    const beamYaw = chaseLamp ? clamp(this.bikePose(r).yaw, -.20, .20) : 0;
+    const reach = chaseLamp ? 6.5 + clamp((spd-12)*.09,0,1.6) : 0;
     let lx = 0, ly = -50, lz = 0;
     if (lampOn) {
-      if (r && c.mode === 'chase') { lx = r.x; ly = 1.6 + r.y; lz = -(r.d + 6.5); }
+      if (chaseLamp) {
+        lx = r.x-Math.sin(beamYaw)*reach;
+        ly = 1.6+r.y;
+        lz = -r.d-Math.cos(beamYaw)*reach;
+      }
       else { lx = c.tx; ly = 3.5; lz = c.tz + 4; }
     }
     if (!Wd.cols) Wd.cols = { sun: new Float32Array(norm3(tod.sunD)), fog: hexRGB(tod.fog), top: hexRGB(tod.top), hor: hexRGB(tod.hor), sunVis: norm3(tod.sunVis), acc: new Float32Array(hexRGB(this.brand.accentHex)) };
@@ -10502,6 +10465,14 @@ class Game {
       const side = s.pose.skid;
       M.set(m,s.x-.68*side,.02,-s.d,s.yaw,0,0,.5+.52*Math.abs(side),1,1.05-Math.min(.45,s.y*.15));
       drawMesh(X,this.res.shadow,m,ONE3,clamp(.75-s.y*.25,.2,.75));
+      // Lastiklerin temas gölgesi havalanınca yumuşar, kayarken söner.
+      const contact = (1-clamp(s.y*3,0,1))*(1-Math.abs(side))*s.alpha;
+      if (contact>.01 && Math.abs(s.d-camD)<18) {
+        for (const z of [-.73,.73]) {
+          M.set(m,s.x+Math.sin(s.yaw)*z,.024,-s.d+Math.cos(s.yaw)*z,s.yaw,0,0,.235,1,.38);
+          drawMesh(X,this.res.shadow,m,ONE3,contact);
+        }
+      }
     }
     obsVis.forEach((o) => { if (o.k === 'car' || o.k === 'van' || o.k === 'bus') { M.set(m, o.x, 0.02, -o.z, 0, 0, 0, 1.2, 1, o.l * 1.12); drawMesh(X, this.res.shadow, m, ONE3, 0.6); } });
     foodsVis.forEach((it) => { M.set(m, it.x, 0.02, -it.z, 0, 0, 0, 0.36, 1, 0.36); drawMesh(X, this.res.shadow, m, ONE3, 0.45); });
@@ -10536,13 +10507,23 @@ class Game {
       if (KY.SPEC[o.k].kind !== 'heavy' || Math.abs(o.z-camD)>46) continue;
       const y = o.k === 'bus' ? 1 : o.k === 'van' ? 1.08 : .77;
       const light = this.hazardLight(o);
+      const reflected = Wd.rain && Math.abs(o.z-camD)<26 && !this.underRoof(o.z);
       for (let side=-1;side<=1;side+=2) {
         M.set(m,o.x+side*(o.w-.19),y,-o.z+o.l+.1,0,Math.PI/2,0,.29);
         drawMesh(X,this.res.glow,m,HAZARD_C,light*(.65+tod.night*.54));
+        if (reflected) {
+          const len=1.25+y*.85;
+          M.set(m,o.x+side*(o.w-.19),.028,-o.z+o.l+len,0,0,0,.27,1,len);
+          drawMesh(X,this.res.glow,m,HAZARD_C,.16+.43*light);
+        }
       }
     }
-    if (r && lampOn && c.mode === 'chase') {
-      M.set(m, r.x, 0.03, -(r.d + 6.2), 0, 0, 0, 2.3, 1, 5.2); drawMesh(X, this.res.glow, m, HEAD_GLOW, day ? .19*roof : .42*tod.night);
+    if (chaseLamp) {
+      const power = (day ? .19*roof : .42*tod.night) / (1+.32*r.y);
+      M.set(m,lx,.03,lz,beamYaw,0,0,2.35,1,reach*.84);
+      drawMesh(X,this.res.glow,m,HEAD_GLOW,power*.82);
+      M.set(m,(lx+r.x)*.5,.031,(lz-r.d)*.5,beamYaw,0,0,1.08,1,reach*.41);
+      drawMesh(X,this.res.glow,m,HEAD_GLOW,power*.68);
     }
     const [na, nb] = this.fillParts(mt.V);
     gl.uniform3fv(X.un.u.uTint, ONE3);      // son ışık çiziminin rengi parçacıkları boyamasın
@@ -10619,6 +10600,11 @@ class Game {
       const type=this.vehicleTrim(o);
       const paint = taxi ? '#ffcb27' : car ? CAR_COLORS[o.v%CAR_COLORS.length] :
         bus ? (o.v%2 ? '#1d7bd8' : '#e8562a') : ['#f2f2f2','#2f6fd6','#d94a2b'][o.v%3];
+      if (this.world.rain && !this.underRoof(o.z)) {
+        const shine=g.createLinearGradient(0,h,0,h+38);
+        shine.addColorStop(0,'#ff662282'); shine.addColorStop(1,'#ff441100');
+        for (const side of [-1,1]) box(side*(w-8)-4,h,8,38,shine);
+      }
       box(-w,-h+4,2*w,2*h,'#07132585',8);
       box(-w,-h,2*w,2*h,ink,8);
       box(-w+2,-h+2,2*w-4,2*h-5,paint,6);
@@ -10776,10 +10762,18 @@ class Game {
     g.translate(x, y);
     g.scale(size, size);
     const height = clamp(rider.y/3,0,1);
-    g.fillStyle = '#070a1566';
+    if (!this.bikeShade) {
+      const shade = this.bikeShade = g.createRadialGradient(0,0,0,0,0,1);
+      shade.addColorStop(0,'#040714c4'); shade.addColorStop(.58,'#080c1a80');
+      shade.addColorStop(1,'#080c1a00');
+    }
+    g.save();
+    g.translate(1,3); g.rotate(-pose.roll);
+    g.scale(16+height*3,24+height*3);
+    g.fillStyle = this.bikeShade;
     g.globalAlpha *= 1 - height*.54;
-    g.beginPath(); g.ellipse(1, 3, 12-height*4, 19-height*5, -pose.roll, 0, 2 * Math.PI); g.fill();
-    g.globalAlpha = 1;
+    g.fillRect(-1,-1,2,2);
+    g.restore();
     if (pose.braking && !rider.y) {
       const wet = this.world.rain && !this.underRoof(rider.d);
       g.fillStyle = wet ? '#ff244966' : '#ff24493d';
@@ -11500,6 +11494,11 @@ class Game {
       const x=edge(s)+fx(s)*Math.min(margin*.68,rw*.17);
       glow(x,Y(d),Math.min(70,margin+26),(end-a)*ppm*.7,c+'69');
       rect(x-1.5,Y(end)+2,3,(end-a)*ppm-4,c+'ca');
+      if (this.world.rain && !this.underRoof(d)) {
+        const line=edge(s)-fx(s)*rw*.046;
+        glow(line,Y(d-1.9),rw*.065,4.9*ppm,c+'36');
+        glow(line,Y(d-2.4),rw*.012,2.6*ppm,c+'47');
+      }
     }
     const rail=(s,a,b,c,inset)=>{
       if (a>to || b<from) return;
@@ -11685,7 +11684,7 @@ class Game {
       const left = -el;
       const n = Math.ceil(left);
       if (left > 0 && left <= 3 && n !== this.lastBeep) { this.lastBeep = n; this.msg(String(n), 'big'); this.snd.fx('beep'); }
-      if (left <= 0 && this.lastBeep > 0 && this.lastBeep < 99) { this.lastBeep = 0; this.msg('BAŞLA!', 'big gold'); this.snd.fx('go'); vibrate(40); }
+      if (left <= 0 && this.lastBeep > 0 && this.lastBeep < 99) { this.lastBeep = 0; this.msg(''); this.snd.fx('go'); vibrate(40); }
     }
     if (this.cdEl) {
       const end = v.phase === 'ready' ? v.startAt : v.endsAt;
@@ -11807,7 +11806,7 @@ class Game {
     const w = this.vw, h = this.vh;
     const width = clamp(Math.floor(w*.28),94,128);
     const floor = h < 400 ? 88 : 100;
-    const alert = this.tipText || this.noteText || this.el.toastk.classList.contains('on');
+    const alert = this.noteText || this.el.toastk.classList.contains('on');
     let rear = null;
     for (let i=0; i<st.length; i++) {
       const g = this.ghosts.get(st[i].id);
@@ -11848,10 +11847,6 @@ class Game {
       if (position.textContent!==rank+'.') position.textContent = rank+'.';
       if (name.textContent!==g.n) name.textContent = g.n;
       if (distance.textContent!==meters) distance.textContent = meters;
-      if (g.labelColor!==g.c) {
-        g.labelColor = g.c;
-        label.style.setProperty('--rider',pcol(g.c));
-      }
       label.classList.toggle('boost',!!g.tb);
       label.style.width = width+'px';
       label.style.transform = `translate(${x-width/2}px,${y}px)`;

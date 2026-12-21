@@ -42,13 +42,19 @@ ROUNDS = """async () => {
   first.d=505;
   g.flash('hit');
   g.toastK('Test');
-  g.el.tip.textContent=g.tipText='ZIPLA';
-  g.el.tip.classList.add('on','ky-cut');
+  g.simT=1;
+  for(const action of ['l','r','ll','rr','j','']) {
+    g.trafficHint=()=>action;
+    g.milestones();
+    check(!g.el.wrap.querySelector('.tip') && !g.el.msg.textContent,'road covered');
+    check(g.el.bj.classList.contains('glow')===(action==='j'),'jump timing');
+  }
+  delete g.trafficHint;
   g.el.bj.classList.add('glow');
   show('result',1,{endsAt:30000,results:[]});
   g.milestones();
   g.hud(now);
-  check(!g.el.tip.textContent && !g.el.tip.matches('.on,.ky-cut') &&
+  check(!g.el.wrap.querySelector('.tip') &&
     !g.el.bj.matches('.on,.glow') && !g.el.vig.matches('.on') &&
     !g.el.toastk.matches('.on') && !g.el.msg.textContent && !g.inp.j,
     'timeout left stale hints or input');

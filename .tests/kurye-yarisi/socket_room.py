@@ -104,15 +104,10 @@ def check(browser, port, client_js):
     guest.wait_for_function("g.el.note.textContent.includes('Oda')",timeout=8000)
     assert guest.evaluate("g.me===before && !g.el.ctl.inert && g.el.note.classList.contains('ky-sync')")
     assert guest.locator('.ky-sync').is_visible()
-    # A slow room must not cover the steering hint on a small phone.
+    # Keep the road centre free on narrow screens during a connection stall.
     guest.set_viewport_size({'width':320,'height':568})
     assert guest.evaluate("""()=>{
-      const tip=g.el.tip;
-      const previous=tip.textContent, shown=tip.classList.contains('on');
-      tip.textContent='↑ ZIPLA'; tip.classList.add('on');
-      const ok=tip.getBoundingClientRect().bottom<g.el.note.getBoundingClientRect().top;
-      tip.textContent=previous;tip.classList.toggle('on',shown);
-      return ok;
+      return !g.el.wrap.querySelector('.tip') && g.el.note.getBoundingClientRect().right<innerWidth/2;
     }""")
     guest.evaluate("key=>enter('room:resume',key)",ticket)
     guest.wait_for_function("!g.el.note.textContent && g.myServer.d>60")
