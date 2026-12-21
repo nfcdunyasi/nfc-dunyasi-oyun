@@ -2168,3 +2168,40 @@ test("Saha karesini beklemeden son top sahibini göster, eski simgeyle eylem ba�
   flush();
   assert.equal(g.sKey, "press");
 });
+
+test("BASKI sırasında kuyruğa giren dokunuş yeni İSTE simgesinde pas çağırmaz", t => {
+  const { g, send, setNow } = timedControls(t);
+  let calls = 0;
+  g.doCall = () => calls++;
+  g.seg.own = 2;
+  g.sKey = "call";
+  setNow(1200);
+  g.noteButtonChange(g.el.sbt, "press", "call");
+  assert.ok(g.buttonMatches(g.el.sbt));
+  send("sbt", "pointerdown", 1220, 1150);
+  send("sbt", "pointerup", 1225, 1160);
+  assert.equal(calls, 0);
+  send("sbt", "pointerdown", 1250, 1210);
+  assert.equal(calls, 1);
+});
+
+test("Eski dokunuş yeni eyleme geçmez, güç çeşidi ve diğer tuşlar pası bozmaz", t => {
+  const { g, send, setNow, kicks } = timedControls(t);
+  setNow(1050);
+  g.noteButtonChange(g.el.sbt, "press", "pass");
+  setNow(1100);
+  g.noteButtonChange(g.el.sbt, "pass", "lob");
+  g.noteButtonChange(g.el.sbt, "lob", "pass");
+  g.noteButtonChange(g.el.pb, "tk", "shot");
+  g.noteButtonChange(g.el.tbt, "kay", "sk");
+  g.noteButtonChange(g.el.ubt, "mark", "thru");
+  g.tKey = "sk";
+  g.doSkill = () => assert.fail("Eski kayma çalıma dönüştü");
+  for (const k of ["pb", "tbt", "ubt"]) {
+    send(k, "pointerdown", 1110, 1080);
+    send(k, "pointerup", 1120, 1090);
+  }
+  send("sbt", "pointerdown", 1150, 1080);
+  send("sbt", "pointerup", 1200, 1180);
+  assert.deepEqual(kicks, [["pass", 100 / 320, false, undefined, 2]]);
+});

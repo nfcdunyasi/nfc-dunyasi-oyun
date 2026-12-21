@@ -5311,6 +5311,7 @@ class Game {
     window.addEventListener('online', this.onRetry);
     // Her tuş yalnız kendi parmağını dinler. İptal edilen bir dokunuş vuruş üretmez.
     const active = new Map();
+    this.buttonSince = new Map();
     // Yakalama desteklenmezse parmak düğmeden sahaya kayabilir.
     // Aynı parmağın kalan hareketlerini oyun alanından takip et.
     const uncaptured = new Map();
@@ -5330,6 +5331,9 @@ class Game {
         this.syncInputSize();
         if (active.has(btn) || !this.canAct() || this.rpOn) return;
         // Son çizilen simge ile sunucudan gelen yeni sahiplik çelişirse başka eylem başlatma.
+        // Dokunuş kuyruktayken hem sahiplik hem simge değişmiş olabilir.
+        if (e.isTrusted && e.pointerType === 'touch' && e.timeStamp > 0 &&
+            e.timeStamp < this.buttonSince.get(btn)) return;
         if (!this.buttonMatches(btn)) return;
         this.takeControl();
         this.perf.touch(e);
@@ -9645,6 +9649,16 @@ Object.assign(Game.prototype, {
       if (!this.dead && !this.rpOn && this.canAct()) this.actionButtons(true);
     });
   },
+  noteButtonChange(btn, oldKey, key) {
+    // Güç ve kaydırma çeşitleri aynı basışı kullanır (pas / havadan pas gibi).
+    // Başka düğmenin değişmesi de sıradaki dokunuşu geçersiz kılmasın.
+    const action = k => {
+      if (btn === this.el.pb && !['off', 'dim', 'tk'].includes(k)) return 'shot';
+      if (btn === this.el.sbt && !['dim', 'press', 'call', 'quick'].includes(k)) return 'pass';
+      return k === 'high' ? 'thru' : k;
+    };
+    if (oldKey != null && action(oldKey) !== action(key)) this.buttonSince?.set(btn, performance.now());
+  },
   actionButtons(play) {
     if (this.buttonFrame != null) {
       cancelAnimationFrame(this.buttonFrame);
@@ -9657,6 +9671,7 @@ Object.assign(Game.prototype, {
     const loose = !(this.seg && this.seg.own >= 0);
     const pKey = !play || this.meI < 0 ? 'off' : this.primaryKey(can, own, mateOwn, loose);
     if (pKey !== this.pKey) {
+      this.noteButtonChange(el.pb, this.pKey, pKey);
       this.pKey = pKey;
       el.btns.style.display = pKey === 'off' ? 'none' : '';
       el.pb.classList.toggle('tk', pKey === 'tk' || pKey === 'dim');
@@ -9672,6 +9687,7 @@ Object.assign(Game.prototype, {
     const sKey = own ? (this.passHold?.mode || (passPower === 1 ? 'lob' : 'pass')) :
       !can ? 'dim' : mateOwn ? 'call' : this.incomingPass() ? 'quick' : 'press';
     if (sKey !== this.sKey) {
+      this.noteButtonChange(el.sbt, this.sKey, sKey);
       this.sKey = sKey;
       el.sbt.classList.toggle('call', sKey === 'call');
       el.sbt.classList.toggle('lob', ['lob','wall','quick'].includes(sKey));
@@ -9686,6 +9702,7 @@ Object.assign(Game.prototype, {
     // ÇALIM / KAY ve ARA PAS / MARKAJ
     const tKey = !play || this.meI < 0 ? 'off' : own ? 'sk' : can && !mateOwn ? 'kay' : 'dim';
     if (tKey !== this.tKey) {
+      this.noteButtonChange(el.tbt, this.tKey, tKey);
       this.tKey = tKey;
       el.tbt.classList.toggle('kay', tKey === 'kay');
       el.tbt.classList.toggle('dim', tKey === 'dim' || tKey === 'off');
@@ -9697,6 +9714,7 @@ Object.assign(Game.prototype, {
     const uKey = own ? (this.thruAt != null && performance.now() - this.thruAt >= 320 ? 'high' : 'thru') : can && !mateOwn ? 'mark' : 'off';
     if (uKey !== 'mark') this.mark = null;
     if (uKey !== this.uKey) {
+      this.noteButtonChange(el.ubt, this.uKey, uKey);
       this.uKey = uKey;
       el.ubt.classList.toggle('off', uKey === 'off');
       el.ubt.classList.remove('dim');
