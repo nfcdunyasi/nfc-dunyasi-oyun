@@ -2065,3 +2065,24 @@ test("Uzak çimin seyrek ağı kale tabanlarını, kavisleri ve iki şerit aras�
     assert.equal(small.parts.at(-1).end,small.ix.length);
   }
 });
+
+test("Orta çember, saha kenarı ve ceza yayında komşu çizgi uçları tam birleşir", () => {
+  const groups = [[]];
+  linesModel({
+    quadN(a,b,c,d) { groups.at(-1).push([a,b,c,d]); },
+    disc() {}
+  }, () => groups.push([]));
+  const [rim, middle, left, right] = groups;
+  const circle = middle.slice(1);
+  for (const strip of [rim, circle, left, right]) {
+    const closed = strip === rim || strip === circle;
+    for (let i = 0; i < strip.length; i++) {
+      const [a,b,c,d] = strip[i], next = strip[(i+1)%strip.length];
+      assert.ok(Math.abs(Math.hypot(a[0]-b[0], a[2]-b[2])-0.14) < 0.001);
+      if (closed || i+1 < strip.length) {
+        assert.deepEqual(d, next[0]);
+        assert.deepEqual(c, next[1]);
+      }
+    }
+  }
+});

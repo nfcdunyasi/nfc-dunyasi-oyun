@@ -224,6 +224,13 @@ test("Dar saha tamponunda 34–39 piksel arası geçiş sabittir, kamera çıkı
   r.microField = true;
   assert.equal(at(37), distant);
   assert.equal(at(23), micro);
+  r.X.directPitch = true;
+  assert.equal(at(48), micro);
+  assert.equal(at(49), distant);
+  assert.equal(at(44), distant);
+  assert.equal(at(43), micro);
+  r.microField = false;
+  assert.equal(at(43), distant);
   r.fieldView = r.microField = false;
   pose.replayBackground = true;
   assert.equal(at(23), distant);

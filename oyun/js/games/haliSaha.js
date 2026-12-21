@@ -692,19 +692,33 @@ function drawIndexed(X, mesh, model = ONE_M, alpha = 1, tint, range) {
 function linesModel(mb, split) {
   const Wc = C('#f3f6f0', -0.2), w = 0.07, y = 0.006;
   const up = [0, 1, 0];
-  const ribbon = (pts) => {
-    for (let i = 0; i < pts.length - 1; i++) {
-      const [x0, z0] = pts[i], [x1, z1] = pts[i + 1];
-      const dx = x1 - x0, dz = z1 - z0, L = Math.hypot(dx, dz) || 1, nx = -dz / L * w, nz = dx / L * w;
-      mb.quadN([x0 - nx, y, z0 - nz], [x0 + nx, y, z0 + nz], [x1 + nx, y, z1 + nz], [x1 - nx, y, z1 - nz], up, up, up, up, Wc);
+  // Yaylarda komşu parçalar aynı kesiti paylaşır. Kapalı çizginin
+  // son kesitinde de ilk noktaları kullan ki birleşim açık kalmasın.
+  const ribbon = (pts, closed = false) => {
+    const n = pts.length - 1;
+    const normals = pts.slice(0, n).map(([x, z], i) => {
+      const dx = pts[i + 1][0] - x, dz = pts[i + 1][1] - z;
+      const len = Math.hypot(dx, dz) || 1;
+      return [-dz / len, dx / len];
+    });
+    const cuts = pts.map(([x, z], i) => {
+      const a = normals[i - 1] || normals[closed ? n - 1 : 0];
+      const b = normals[i] || normals[closed ? 0 : n - 1];
+      const nx = a[0] + b[0], nz = a[1] + b[1];
+      const k = w / Math.hypot(nx, nz);
+      return [[x - nx * k, y, z - nz * k], [x + nx * k, y, z + nz * k]];
+    });
+    if (closed) cuts[n] = cuts[0];
+    for (let i = 0; i < n; i++) {
+      mb.quadN(cuts[i][0], cuts[i][1], cuts[i + 1][1], cuts[i + 1][0], up, up, up, up, Wc);
     }
   };
   const arcP = (cx, cz, r, a0, a1, n = 24) => Array.from({ length: n + 1 }, (_, i) => { const a = a0 + (a1 - a0) * (i / n); return [cx + Math.cos(a) * r, cz + Math.sin(a) * r]; });
   // dış çizgi (duvardan 0,35 m içeride)
-  ribbon(rimPath(0.35, 1).map((p) => [p[0], p[1]]));
+  ribbon(rimPath(0.35, 1), true);
   split(12);
   ribbon([[0, -HZ + 0.35], [0, HZ - 0.35]]);
-  ribbon(arcP(0, 0, CC, 0, TAU, 48));
+  ribbon(arcP(0, 0, CC, 0, TAU, 48), true);
   mb.disc(0, y + 0.001, 0, 0.16, 0.16, 16, Wc);
   split(16);
   for (const s of [-1, 1]) {
@@ -3423,9 +3437,10 @@ class AthR {
     // sadeleştir. Yakın plan ışığını ve tekrarın kendi geçiş eşiğini koru.
     actor.goalLite = goalBackground && low && !actor.small &&
       this.playerPixels < depth * (actor.goalLite ? 136 : 124);
-    // Küçük saha tamponunda 34 pikselin altındaki oyuncunun kol ve bacakları
-    // birkaç piksel genişliğinde. Krampon ve eldiven temas yüzeylerine dokunma.
-    actor.useMicro = this.microField && actor.tiny && this.playerPixels < depth * (actor.useMicro ? 39 : 34);
+    // Doğrudan çizilen küçük sahada kol ve bacak kesitlerini biraz
+    // daha erken sadeleştir. Krampon ve eldiven temas yüzeyleri aynı.
+    const microAt = this.X.directPitch ? 44 : 34;
+    actor.useMicro = this.microField && actor.tiny && this.playerPixels < depth * (microAt + (actor.useMicro ? 5 : 0));
     const key = actor.useMicro ? 'micro' : actor.tiny ? 'distant' : actor.small ? 'far' : (actor.useReplay || actor.goalLite) ? 'replay' : 'near';
     // Tekrar ağı henüz yoksa aynı iskeletin ayrıntılı modelini kullan.
     // Kesitlerin örnekleme farkına her eksende bir cm pay bırak.
