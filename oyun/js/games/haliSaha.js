@@ -412,11 +412,11 @@ const SKY = [
 
 /* ============================ dokular ============================ */
 const FONT = "'Bricolage Grotesque', 'Arial Black', system-ui, sans-serif";
-function repTex(X, cv, repeat = true) {
+function repTex(X, cv, repeat = true, format = X.gl.RGBA) {
   const gl = X.gl, t = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, t);
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cv);
+  gl.texImage2D(gl.TEXTURE_2D, 0, format, format, gl.UNSIGNED_BYTE, cv);
   gl.generateMipmap(gl.TEXTURE_2D);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -427,19 +427,19 @@ function repTex(X, cv, repeat = true) {
   return t;
 }
 // file dokusu: ince düğümlü kare ağ (saydam zemin)
-function netCanvas(col, a = 1, n = 128, cells = 6, w = 2.2) {
+function netCanvas(a = 1, n = 128, cells = 6, w = 2.2) {
   const cv = document.createElement('canvas');
   cv.width = n; cv.height = n;
   const g = cv.getContext('2d');
   g.clearRect(0, 0, n, n);
-  g.strokeStyle = col; g.globalAlpha = a; g.lineWidth = w;
+  g.strokeStyle = '#fff'; g.globalAlpha = a; g.lineWidth = w;
   const st = n / cells;
   for (let i = 0; i <= cells; i++) {
     g.beginPath(); g.moveTo(i * st, 0); g.lineTo(i * st, n); g.stroke();
     g.beginPath(); g.moveTo(0, i * st); g.lineTo(n, i * st); g.stroke();
   }
   g.globalAlpha = Math.min(1, a * 1.2);
-  g.fillStyle = col;
+  g.fillStyle = '#fff';
   for (let i = 0; i <= cells; i++) for (let j = 0; j <= cells; j++) { g.beginPath(); g.arc(i * st, j * st, w * 0.9, 0, TAU); g.fill(); }
   return cv;
 }
@@ -1257,7 +1257,7 @@ function drawNet(X, mesh, alpha, tint) {
   } else gl.drawArrays(gl.TRIANGLES, first, count);
 }
 
-const FENCE_TINT = [0.85, 1, 0.9];
+const FENCE_TINT = [12 / 255 * 0.85, 31 / 255, 21 / 255 * 0.9];
 function visibleGoalNet(net, vp, k, moving) {
   if (!boxInFrame(GOAL_NET_BOUNDS[k], vp)) return false;
   // Duran filede 12 arka sütun, tavan ve yan yüz çifti ayrı sınanır.
@@ -7416,7 +7416,7 @@ if(uHit.w!=0.0){
 }
 vT=aT;vD=length(w.xyz-uCam);gl_Position=uVP*w;}`;
 const NET_FS = `precision mediump float;varying vec2 vT;varying float vD;uniform sampler2D uTex;uniform vec3 uTint;uniform float uAlpha;uniform vec3 uFog;uniform vec2 uFogR;
-void main(){vec4 t=texture2D(uTex,vT);float f=clamp((vD-uFogR.x)/(uFogR.y-uFogR.x),0.0,1.0);if(t.a*uAlpha<0.01)discard;gl_FragColor=vec4(mix(t.rgb*uTint,uFog,f),t.a*uAlpha*(1.0-f*0.6));}`;
+void main(){float a=texture2D(uTex,vT).a*uAlpha;float f=clamp((vD-uFogR.x)/(uFogR.y-uFogR.x),0.0,1.0);if(a<0.01)discard;gl_FragColor=vec4(mix(uTint,uFog,f),a*(1.0-f*0.6));}`;
 // tribün seyircileri: kameraya dönük dörtgenler (atlas dokusu, alfa testi); gollerde zıplar, kollar havaya kalkar
 const CROWD_VS = `attribute vec3 aP;attribute vec4 aQ;attribute vec2 aR;
 uniform mat4 uVP;uniform vec3 uRt;uniform vec3 uCam;uniform float uT;uniform vec3 uJ;uniform vec3 uA;
@@ -7452,7 +7452,7 @@ const RAIN_VS = `attribute vec4 aS;uniform mat4 uVP;uniform vec3 uCam;uniform ve
 void main(){vec3 B=vec3(44.0,13.0,32.0);vec3 v=vec3(1.4,-10.5-aS.y*2.5,0.5);
 vec3 o=uC-vec3(B.x*0.5,0.0,B.z*0.5);vec3 p=mod(aS.xyz*B+v*uT-o,B)+o;
 float top=step(1.5,aS.w);float sd=mod(aS.w,2.0)*2.0-1.0;vec3 d=normalize(v);
-vec3 q=p-d*0.55*top;vec3 w=normalize(q-uCam);float dist=length(q-uCam);
+vec3 q=p-d*0.55*top;vec3 w=q-uCam;float dist=length(w);
 q+=normalize(cross(d,w))*(0.011+0.0008*dist)*sd;
 vA=(1.0-top)*0.36*clamp((dist-1.2)/3.0,0.0,1.0)*clamp(1.0-dist/52.0,0.0,1.0)*smoothstep(0.0,0.6,p.y);
 gl_Position=uVP*vec4(q,1.0);}`;
@@ -7991,15 +7991,17 @@ Object.assign(Game.prototype, {
     this.clockCv.width = 144; this.clockCv.height = 80;
     this.scoreState = null;
     this.tex = {
-      fence: repTex(X, netCanvas('#0c1f15', 0.9, 128, 6, 2.4)),
-      gnet: repTex(X, netCanvas('#ffffff', 0.95, 128, 4, 3.2)),
+      // Tek renkli filede yalnız örtücülüğü süz. Saydam gözler ipi karartmasın.
+      fence: repTex(X, netCanvas(0.9, 128, 6, 2.4), true, X.gl.ALPHA),
+      gnet: repTex(X, netCanvas(0.95, 128, 4, 3.2), true, X.gl.ALPHA),
       ads: null, sign: repTex(X, this.scoreCv, false),
       grass: this.turfProg ? repTex(X, grassCanvas()) : null,
     };
     this.adsImg = null;
     this.grassFilter = null;
     this.compactGrass = false;
-    this.grassMax = X.aniso ? Math.min(8, X.gl.getParameter(X.aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 1) : 1;
+    this.compactFence = false;
+    this.textureAniso = X.aniso ? Math.min(8, X.gl.getParameter(X.aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 1) : 1;
     this.makeAds();
     this.W = null;
     this.sh = null;
@@ -9048,7 +9050,7 @@ Object.assign(Game.prototype, {
       const compactCloseUp = turf === this.fastTurf && (this.rpOn
         ? this.athR.compactReplay
         : this.view?.sub === 'goal' && this.cam.ce > 0.02 && this.compactPitch());
-      const filter = wide || compactCloseUp ? 1 : mid ? Math.min(2, this.grassMax) : this.grassMax;
+      const filter = wide || compactCloseUp ? 1 : mid ? Math.min(2, this.textureAniso) : this.textureAniso;
       if (X.aniso && this.grassFilter !== filter) {
         gl.texParameterf(gl.TEXTURE_2D, X.aniso.TEXTURE_MAX_ANISOTROPY_EXT, filter);
         this.grassFilter = filter;
@@ -9377,6 +9379,14 @@ Object.assign(Game.prototype, {
     if (fences) {
       gl.uniform4f(uHit, 0, 0, 0, 0);
       gl.bindTexture(gl.TEXTURE_2D, this.tex.fence);
+      // Yalnız geniş saha çitinde tek mip düzeyi yeterli. Yakın kamera
+      // döndüğünde bu dokuya ait başlangıç ayarlarını geri yükle.
+      const compact = fence === W.fieldFence;
+      if (compact !== this.compactFence) {
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, compact ? gl.LINEAR_MIPMAP_NEAREST : gl.LINEAR_MIPMAP_LINEAR);
+        if (X.aniso) gl.texParameterf(gl.TEXTURE_2D, X.aniso.TEXTURE_MAX_ANISOTROPY_EXT, compact ? 1 : this.textureAniso);
+        this.compactFence = compact;
+      }
       for (let i = 0; i < fence.length; i++) {
         if (fences & (1 << i)) drawNet(X, fence[i].N, 0.55, FENCE_TINT);
       }

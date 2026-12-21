@@ -670,7 +670,7 @@ function grassCamera() {
     texParameterf(target, key, n) { applied.push(n); }
   };
   const fast = { u: { uGrass: 1 } };
-  const g = { X: { gl, aniso: {} }, tex: { grass: {} }, grassMax: 8, W: {}, fastTurf: fast, pitchDensity: { level: 2 },
+  const g = { X: { gl, aniso: {} }, tex: { grass: {} }, textureAniso: 8, W: {}, fastTurf: fast, pitchDensity: { level: 2 },
     view: { sub: "live" }, cam: { ce: 0 }, q: { lv: 6 }, vw: 844, el: { cv: { width: 608 } },
     ...Function("return ({" + part("  compactPitch(", "  initGL() {") + "})")() };
   const draw = Function("useProg", "detailOn", "drawStatic",
@@ -1216,11 +1216,11 @@ function netPass(X, W) {
   X.textures = [];
   Object.assign(X.gl, {
     uniform1i() {}, uniform1f() {}, uniform2f() {}, uniform3fv() {},
-    activeTexture() {}, disableVertexAttribArray() {},
+    activeTexture() {}, texParameteri() {}, disableVertexAttribArray() {},
     bindTexture(_, tex) { X.textures.push(tex); },
     uniform4f(_, ...v) { X.hits.push(v); }
   });
-  const g = { X, W, netHits:[], netProg:{u:{uTint:1,uAlpha:2}}, tex:{fence:"çit",gnet:"file"}, render };
+  const g = { X, W, compactFence:false, netHits:[], netProg:{u:{uTint:1,uAlpha:2}}, tex:{fence:"çit",gnet:"file"}, render };
   return g;
 }
 
@@ -1287,7 +1287,7 @@ test("Kafes filesinin iki kale arasındaki boşluğu, sırası, saydamlığı ve
       if (expected) {
         assert.equal(X.gl.ib,null);
         assert.equal(alpha,0.55);
-        assert.deepEqual(tint,[0.85,1,0.9]);
+        assert.deepEqual(tint,[12/255*0.85,31/255,21/255*0.9]);
         partial ||= N.range.o>0 && N.range.o+N.range.n>N.n;
       }
     }
@@ -2102,4 +2102,34 @@ test("Orta çember, saha kenarı ve ceza yayında komşu çizgi uçları tam bir
       }
     }
   }
+});
+
+test("Geniş sahada yalnız çit filtresi hafifler, yakın kamerada ve tekrarda geri döner", () => {
+  for (const aniso of [null, {TEXTURE_MAX_ANISOTROPY_EXT: 3}]) {
+    const X = stadiumContext(false), gl = X.gl, changes = [];
+    X.aniso = aniso;
+    const mesh = { n:6, range:{}, parts:[{first:0,end:6,lo:[-1,0,0],hi:[1,1,0]}] };
+    const W = { fence:[{sd:0,N:mesh}], goalN:[] };
+    W.fieldFence = W.fence.slice();
+    const g = netPass(X,W);
+    g.textureAniso = 8;
+    g.compactFence = false;
+    Object.assign(gl, { TEXTURE_MIN_FILTER:2, LINEAR_MIPMAP_NEAREST:4, LINEAR_MIPMAP_LINEAR:5,
+      drawArrays(){},
+      texParameteri(_,key,v) { changes.push([X.textures.at(-1),key,v]); },
+      texParameterf(_,key,v) { changes.push([X.textures.at(-1),key,v]); }
+    });
+    const VP = M.make();
+    for (const fence of [W.fence,W.fieldFence,W.fieldFence,W.fence,W.fence])
+      g.render({VP},{},48,160,1,fence);
+    assert.deepEqual(changes.filter(c=>c[1]===2), [["çit",2,4],["çit",2,5]]);
+    assert.deepEqual(changes.filter(c=>c[1]===3), aniso ? [["çit",3,1],["çit",3,8]] : []);
+  }
+});
+
+test("Saydam file gözlerinin rengi küçültmede siyaha karışmaz", () => {
+  const fs = part("const NET_FS =", "// tribün seyircileri:");
+  assert.match(fs, /texture2D\(uTex,vT\)\.a/);
+  assert.match(fs, /mix\(uTint,uFog,f\)/);
+  assert.deepEqual(FENCE_TINT, [12/255*0.85,31/255,21/255*0.9]);
 });
