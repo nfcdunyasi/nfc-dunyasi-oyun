@@ -3296,3 +3296,56 @@ test("760 denemesinde ilk 100 ms tek başına aşım sayısını, yayılımı ve
     assert.equal(width(),760,mode);
   }
 });
+
+function midResolution() {
+  const body = src.slice(src.indexOf("  fitCanvas(w, h) {"),src.indexOf("  skyOf() {"));
+  const methods = Function("window","return ({" + body + "})")({devicePixelRatio:2});
+  const q = new PitchDensity();
+  q.level=2; q.midStep=true;
+  return {...methods, pitchDensity:q, q:{lv:6}, scale:0.55, el:{cv:{width:760,height:351}},
+    vw:844,vh:390,drawWidth:844,drawHeight:390,view:{phase:"play",sub:"live"},
+    X:{shdOff:true,postOff:true,surface:{fb:{}}}};
+}
+
+test("Ara boyuta dönerken yalnız sahayı küçült, ekrandaki tamponu tekrar kurma", () => {
+  const g = midResolution();
+  for (let i=0;i<50;i++) {
+    assert.deepEqual(g.resize(),[675,312,844/390]);
+    assert.deepEqual(g.el.cv,{width:760,height:351});
+    assert.ok(g.pitchDensity.limited);
+  }
+  g.pitchDensity.midStep=false;
+  assert.deepEqual(g.resize().slice(0,2),[608,281]);
+  assert.deepEqual(g.el.cv,{width:608,height:281});
+  g.pitchDensity.midStep=true;
+  assert.deepEqual(g.resize().slice(0,2),[675,312]);
+  assert.deepEqual(g.el.cv,{width:675,height:312});
+});
+
+test("Ekran dönüşü, tekrar ve doğrudan çizimde eski tampon boyu kullanılmaz", () => {
+  for (const setup of [
+    g=>g.X.surface=null, g=>g.X.surface.fb=null, g=>g.X.shdOff=false, g=>g.X.postOff=false,
+    g=>g.rpOn=true, g=>g.view.sub="ko", g=>g.drawWidth=390, g=>g.el.cv.width=900,
+    g=>{g.vw=390;g.vh=844;}, g=>{g.vw=g.drawWidth=1200;g.vh=g.drawHeight=800;g.el.cv={width:1080,height:720};}
+  ]) {
+    const g=midResolution();
+    setup(g);
+    const [width,height] = g.resize();
+    assert.deepEqual(g.el.cv,{width,height});
+  }
+});
+
+test("Son kopya ekranı doldurur, bire bir çözünürlüğe dönünce normal süzme geri gelir", () => {
+  const body=src.slice(src.indexOf("class MatchSurface {"),src.indexOf("const ONE =",src.indexOf("class MatchSurface {")));
+  const Surface=Function(body+";return MatchSurface;")();
+  const calls=[];
+  const gl=new Proxy({
+    viewport:(...args)=>calls.push(args),
+    uniform1i:(key,v)=>{if(key==="stretch")calls.push(v);}
+  },{get:(o,k)=>o[k]||(()=>{})});
+  const m=Object.create(Surface.prototype);
+  Object.assign(m,{X:{gl},w:675,h:312,blit:{u:{stretch:"stretch"}}});
+  m.end(760,351);
+  m.end(675,312);
+  assert.deepEqual(calls,[[0,0,760,351],1,0]);
+});

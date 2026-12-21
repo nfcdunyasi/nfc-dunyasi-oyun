@@ -7660,7 +7660,12 @@ class MatchSurface {
       `precision mediump float;
        ${coords}
        uniform sampler2D image;
+       uniform bool stretch;
        void main() {
+         if (stretch) {
+           gl_FragColor = vec4(texture2D(image, (uv.xy + uv.zw) * .5).rgb, 1.);
+           return;
+         }
          gl_FragColor = vec4(.5 * (texture2D(image, uv.xy).rgb + texture2D(image, uv.zw).rgb), 1.);
        }`,
       ['aP']);
@@ -7700,14 +7705,18 @@ class MatchSurface {
     } else gl.bindFramebuffer(gl.FRAMEBUFFER, this.fb);
     return true;
   }
-  end() {
+  end(width, height) {
     const X = this.X, gl = X.gl;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    // Büyütürken doğrusal süzme komşu pikselleri zaten birleştirir.
+    const stretch = width !== this.w || height !== this.h;
+    if (stretch) gl.viewport(0, 0, width, height);
     gl.disable(gl.DEPTH_TEST);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.color);
     gl.useProgram(this.blit.p);
     gl.uniform1i(this.blit.u.image, 0);
+    gl.uniform1i(this.blit.u.stretch, stretch ? 1 : 0);
     gl.uniform2f(this.blit.u.pixel, 1 / this.w, 1 / this.h);
     gl.bindBuffer(gl.ARRAY_BUFFER, X.skyBuf);
     gl.enableVertexAttribArray(0);
@@ -8757,7 +8766,15 @@ Object.assign(Game.prototype, {
     // kademe değişmiş olsa da gerçek tampon boyu zaten hedefte olabilir.
     this.pitchDensity.limited = this.view?.phase === 'play' && this.q?.lv === 6 &&
       (W < Math.round(w * target) || H < Math.round(h * target));
-    this.fitCanvas(W, H);
+    // Üst kademeden ara boyuta dönerken yalnız saha tamponunu küçült.
+    // Sabit ekranda son kopya için mevcut tuvali koru. Dönüşte, büyük
+    // ekranlarda ve doğrudan çizimde iki boyut yine birebir eşleşsin.
+    const cv = this.el.cv;
+    const keepCanvas = this.q?.lv === 6 && this.pitchDensity.midStep &&
+      this.view?.sub === 'live' && !this.rpOn && this.drawWidth === w && this.drawHeight === h &&
+      this.X?.surface?.fb && this.X.shdOff && this.X.postOff && cv.width * cv.height <= 300000 &&
+      cv.width === Math.round(w * 0.9) && cv.height === Math.round(h * 0.9);
+    if (!keepCanvas) this.fitCanvas(W, H);
     return [W, H, w / h];
   },
   skyOf() {
@@ -8921,6 +8938,9 @@ Object.assign(Game.prototype, {
     // Boyut değiştiğinde tamponun uygunluğunu gölge komutlarından önce sına.
     // Aksi halde WebGL, ilk gölge çiziminin bitmesini burada bekleyebilir.
     const surface = this.beginSurface(Wp, Hp);
+    // Ara tampon oluşturulamadıysa doğrudan çizim tüm ekranı kaplasın.
+    const cv = this.el.cv;
+    if (!surface && (cv.width !== Wp || cv.height !== Hp)) this.fitCanvas(Wp, Hp);
     const compactSurface = surface && this.athR.fieldView && (this.measureField || this.compactPitch(Wp));
     this.athR.microField = compactSurface && Wp <= 540;
     if (shadowBegin(X, sun, c.tx, 0, c.tz, 25, 25 * 2.2 + 10, 0.55)) this.casters(replay);
@@ -9154,7 +9174,7 @@ Object.assign(Game.prototype, {
     else if (snow) this.drawSnow(F, tod, c);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
-    if (surface) { X.surface.end(); return; }
+    if (surface) { X.surface.end(cv.width, cv.height); return; }
     postFX(X, Wp, Hp, snow ? { bloom: 0.62, th: 0.8, white: 0.2, sat: 0.8, con: 0.17, vig: 0.85 } : rain ? { bloom: 0.66, th: 0.8, white: 0.18, sat: 0.84, con: 0.22, vig: 0.9 } : tod.stars ? { bloom: 0.62, th: 0.82, white: 0.16, sat: 0.94, con: 0.2, vig: 0.85 } : { bloom: 0.48, th: 0.84, white: 0.22, sat: 0.96, con: 0.17, vig: 0.75 });
   },
   drawNets(F, tod, fogA, fogB, hiddenSide, fence = this.W.fence) {
