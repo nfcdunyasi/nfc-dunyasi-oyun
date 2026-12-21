@@ -46,6 +46,7 @@ function timedControls(t) {
   for (const k of ["pb","sbt","ubt","tbt","wrap","take","retry"]) {
     g.el[k] = {
       addEventListener(name, fn) { this[name] = fn; },
+      light: {}, querySelector(sel) { if (sel === ".tap-light") return this.light; },
       classList: { add() {}, remove() {} }, setPointerCapture() {}
     };
   }
@@ -2105,7 +2106,9 @@ test("Gizli gol etiketleri yerleştirilmez, santrada tekrar görünür", () => {
 test("Kısa dokunuşun ışığı sürerken pası bırak, iptalde ışığı temizle", t => {
   const { g, send, kicks } = timedControls(t);
   const flashes = [];
-  g.el.sbt.animate = (_, opts) => {
+  g.el.sbt.light.animate = (frames, opts) => {
+    assert.deepEqual(frames.map(f => f.opacity), [1, 1, 0]);
+    assert.ok(frames.every(f => !("boxShadow" in f)));
     const item = { ...opts, cancel() { this.stopped = true; } };
     flashes.push(item);
     return item;

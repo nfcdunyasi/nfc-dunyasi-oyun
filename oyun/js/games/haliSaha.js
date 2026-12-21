@@ -2355,6 +2355,7 @@ const STYLE_HS = `
 #ky.hs .ab.u{right:93px;bottom:96px;width:68px;height:68px;font-size:10px;--accent:#5aefe3}
 #ky.hs .ab.dim{opacity:.36;filter:grayscale(.7)}
 #ky.hs .ab.u.off{opacity:0;pointer-events:none}
+#ky.hs .ab .tap-light{position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 14px var(--accent);opacity:0;pointer-events:none}
 #ky.hs .ab.on{transform:scale(.94);background:rgba(6,20,37,.94);box-shadow:inset 0 0 18px var(--accent)}
 #ky.hs .ab svg{position:absolute;inset:-9px;width:calc(100% + 18px);height:calc(100% + 18px);transform:rotate(-90deg);pointer-events:none;overflow:visible}
 #ky.hs .ab svg circle{fill:none;stroke-width:7;stroke-linecap:round}
@@ -5101,10 +5102,10 @@ class Game {
       <div class="ctlL"><div class="joy"><i></i></div></div>
       <div class="joyh">SÜRÜKLE<br>KOŞ</div>
       <div class="btns">
-        <button class="ab u dim" aria-label="Ara pas"><span>${hsIcon("thru")}</span>ARA PAS</button>
-        <button class="ab t dim" aria-label="Çalım"><span>${hsIcon("sk")}</span>ÇALIM</button>
-        <button class="ab s dim" aria-label="Pas"><svg viewBox="0 0 100 100"><circle class="pw" cx="50" cy="50" r="46" stroke-dasharray="0 290"/></svg><span>${hsIcon("pass")}</span>PAS</button>
-        <button class="ab p" aria-label="Şut"><svg viewBox="0 0 100 100"><circle class="tr" cx="50" cy="50" r="46"/><circle class="zn" cx="50" cy="50" r="46"/><circle class="pw" cx="50" cy="50" r="46"/></svg><span>${hsIcon("shot")}</span>ŞUT</button>
+        <button class="ab u dim" aria-label="Ara pas"><i class="tap-light" aria-hidden="true"></i><span>${hsIcon("thru")}</span>ARA PAS</button>
+        <button class="ab t dim" aria-label="Çalım"><i class="tap-light" aria-hidden="true"></i><span>${hsIcon("sk")}</span>ÇALIM</button>
+        <button class="ab s dim" aria-label="Pas"><i class="tap-light" aria-hidden="true"></i><svg viewBox="0 0 100 100"><circle class="pw" cx="50" cy="50" r="46" stroke-dasharray="0 290"/></svg><span>${hsIcon("pass")}</span>PAS</button>
+        <button class="ab p" aria-label="Şut"><i class="tap-light" aria-hidden="true"></i><svg viewBox="0 0 100 100"><circle class="tr" cx="50" cy="50" r="46"/><circle class="zn" cx="50" cy="50" r="46"/><circle class="pw" cx="50" cy="50" r="46"/></svg><span>${hsIcon("shot")}</span>ŞUT</button>
       </div>
       <div class="gfx"></div>
       <div class="gmsg"></div>
@@ -5321,6 +5322,7 @@ class Game {
       flashes.delete(btn);
     };
     const bind = (btn, start, release, cancel, move) => {
+      const light = btn.querySelector?.('.tap-light');
       btn.addEventListener('pointerdown', e => {
         e.preventDefault();
         e.stopPropagation();
@@ -5334,10 +5336,11 @@ class Game {
         active.set(btn, { id: e.pointerId, height: window.innerHeight });
         btn.classList.add('on');
         stopFlash(btn);
-        if (e.pointerType === 'touch' && btn.animate) {
-          const flash = btn.animate([
-            { boxShadow: 'inset 0 0 14px var(--accent)' },
-            { boxShadow: 'inset 0 0 14px var(--accent)', offset: 0.45 },
+        if (e.pointerType === 'touch' && light?.animate) {
+          const flash = light.animate([
+            { opacity: 1 },
+            { opacity: 1, offset: 0.45 },
+            { opacity: 0 }
           ], { id: 'hs-tap', duration: 130 });
           flashes.set(btn, flash);
         }
