@@ -2254,3 +2254,25 @@ test("Eski tarayıcıda saha kaymaz, panel ve ayarlar kayabilir", t => {
   assert.equal(move(false), true);
   assert.equal(move(true), false);
 });
+
+test("480 Hz sabit depar örnekleri takılan karede ilk yönü silmez", t => {
+  const { touch, frame } = timedStick(t);
+  const batch = Array.from({ length: 60 }, (_, i) =>
+    stickSample(1001 + i * 1000 / 480, i < 15 ? 155 : 45));
+  touch("pointermove", batch.at(-1).timeStamp, 45, { getCoalescedEvents: () => batch });
+  touch("pointerup", 1124, 45);
+  assert.deepEqual(frame(1125), [1,1,-1,-1,-1,-1,-1,0]);
+});
+
+test("Tam hızda aynı yönde sürükleme düğmeyi tekrar çizmez", t => {
+  const { g, touch } = timedStick(t);
+  let writes = 0;
+  Object.defineProperty(g.el.knob.style, "transform", { set() { writes++; } });
+  touch("pointermove", 1010, 155);
+  touch("pointermove", 1020, 165);
+  touch("pointermove", 1030, 200);
+  assert.equal(writes, 1);
+  assert.ok(g.joy.bx > 100);
+  touch("pointermove", 1040, 160);
+  assert.equal(writes, 2);
+});

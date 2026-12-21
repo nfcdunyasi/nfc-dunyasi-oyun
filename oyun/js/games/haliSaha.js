@@ -5468,6 +5468,12 @@ class Game {
         this.joyUsed = 0;
         return;
       }
+      // Her kayıt önceki yönün bitiş zamanını tutar. Sabit deparın
+      // tekrarlanan örnekleri ilk yön değişimini tampondan atmasın.
+      if (i && changes[i - 2] === j.x && changes[i - 1] === j.y) {
+        changes[i - 3] = t;
+        return;
+      }
       if (i === changes.length) { changes.copyWithin(0, 3); i -= 3; }
       changes[i] = t;
       changes[i + 1] = j.x; changes[i + 2] = j.y;
@@ -5495,12 +5501,12 @@ class Game {
       uncaptured.get(e.pointerId)?.move?.(e);
       const j = this.joy;
       if (!j || j.id !== e.pointerId) return;
-      const bx = j.bx, by = j.by;
+      const bx = j.bx, by = j.by, x = j.x, y = j.y;
       // Tarayıcı tek olayda birden çok yön gönderebilir. Kayan merkez
       // parmağın yolunu izlesin, kumandayı yalnız son konumda çiz.
       visitMoves(e, j.at, moveJoy, j);
       if (j.bx !== bx || j.by !== by) this.el.joy.style.transform = `translate(${j.bx}px, ${j.by}px)`;
-      this.el.knob.style.transform = `translate(${j.x * 40}px, ${j.y * 40}px)`;
+      if (j.x !== x || j.y !== y) this.el.knob.style.transform = `translate(${j.x * 40}px, ${j.y * 40}px)`;
     };
     this.onUp = (e) => {
       if (e.type !== 'lostpointercapture') uncaptured.get(e.pointerId)?.finish(e);
