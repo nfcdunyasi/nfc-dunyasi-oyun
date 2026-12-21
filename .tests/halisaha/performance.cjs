@@ -2939,6 +2939,56 @@ test("Geçmiş yük, kale önü ve yaygın gecikme birlikte değilse 760 pikseli
   }
 });
 
+// Yağmurda 5'e 5, ara boyutta 1302–1333. İlk 750 ms içinde
+// 32 kareden 12'si uzun, beşi bütçe dışında, biri 50 ms.
+const midfieldStall = [
+  16.6,16.8,33.2,33.4,50,33.3,16.7,16.6,16.8,33.2,33.4,16.7,
+  16.6,16.7,33.3,16.7,16.7,16.7,33.2,33.4,16.6,16.7,16.7,33.3,
+  16.7,16.6,16.7,33.4,16.6,16.7,33.3,16.7
+];
+
+function busyMidfield(mode) {
+  const stage = measuredPitch();
+  const {q,recover,feed} = stage;
+  recover();
+  q.step(17,false,true); // 675'e yükselme denemesi bitti.
+  const late = mode==="küme" ? [0,7,0] : [3,4,2];
+  for (const [i,n] of late.entries()) midInterval(feed,mode==="hafif" ? 6 : [7,8,8][i],n);
+  return stage;
+}
+
+test("675'te yaygın yük orta sahada takılmayla sürerse 750 ms içinde 608'e döner", () => {
+  const {q,width,feed} = busyMidfield();
+  assert.equal(q.slow,1);
+  for (const ms of midfieldStall) {
+    assert.equal(width(),675);
+    q.step(ms,true,true,3);
+  }
+  assert.equal(width(),608);
+  assert.equal(q.frames,0);
+  assert.equal(q.waitForStable,true);
+  feed(168,18);
+  assert.equal(width(),608);
+  feed(84,18);
+  assert.equal(width(),760);
+});
+
+test("Orta sahada tek küme, hafif yük, sabit hız ve kesinti erken düşüşe yetmez", () => {
+  for (const mode of ["küme","hafif","mola","sabit","ilk 100 ms","takılmasız","tek dilim","toparlandı"]) {
+    const {q,width,feed} = busyMidfield(mode);
+    if (mode==="mola") q.step(17,false,true);
+    if (mode==="sabit") { feed(23,33.3); feed(22,33.4); }
+    const times = midfieldStall.slice();
+    if (mode==="ilk 100 ms") [times[0],times[4]] = [times[4],times[0]];
+    if (mode==="takılmasız") times.splice(4,1,33.4,16.6);
+    if (mode==="tek dilim") [times[14],times[27]] = [times[27],times[14]];
+    if (mode==="toparlandı") for (const i of [30,23]) times.splice(i,1,16.7,16.6);
+    for (const ms of times) q.step(ms,true,true,3);
+    assert.equal(width(),675,mode);
+    assert.equal(q.frames,times.length,mode);
+  }
+});
+
 // 5'e 5 yağmurlu maçta 608 → 675 denemesi. 766,7 ms boyunca kamera aynı
 // kale önünde. İlk 22 aralıkta sekiz, son 11 aralıkta beş uzun kare var.
 const goalTrialTimes = [
