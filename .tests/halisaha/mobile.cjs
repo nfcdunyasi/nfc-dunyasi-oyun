@@ -2063,3 +2063,41 @@ test("Tanıtımda kalite düşünce kamera kesme yapmaz, yeni maçta hafif açı
   g.stepCam(1/60);
   assert.ok(g.cam.ey>y);
 });
+
+test("Radar 30 ve 60 FPS'de artan süreyi korur, tekrardan sonra tek karede döner", () => {
+  const step = Function("v","el","play","dt",
+    part("    const radarOn = play", "    // geri sayım (hazır ekranı)"));
+  for (const fps of [30,60]) {
+    let paints = 0;
+    const el = { radar:{style:{}}, wrap:{classList:{contains:()=>false}} };
+    const g = { X:{}, vw:844, vh:390, radar(){paints++;} };
+    const frame = dt => step.call(g, {}, el, true, dt);
+    for (let i=0;i<fps*2;i++) frame(1/fps);
+    assert.equal(paints,25);
+    g.rpOn = true;
+    for (let i=0;i<fps;i++) frame(1/fps);
+    assert.equal(paints,25);
+    assert.equal(el.radar.style.display,"none");
+    g.rpOn = false;
+    frame(1/fps); frame(1/fps);
+    assert.equal(paints,26);
+    frame(0.51);
+    assert.equal(paints,27);
+    assert.ok(g.radT >= 0 && g.radT < 0.08);
+  }
+});
+
+test("Gizli gol etiketleri yerleştirilmez, santrada tekrar görünür", () => {
+  let layouts = 0, paused = true;
+  const labels = Function("placeLabels","return ({" +
+    part("  labels() {","  /* ---------- paneller") + "}).labels")(()=>layouts++);
+  const g = {X:{},cam:{},view:{phase:"play",sub:"goal"},ents:[],lblOn:true,
+    el:{edge:{style:{}},lbls:{style:{}},wrap:{classList:{contains:k=>k==="playbreak" && paused}}},
+    ballFocus(){},playing(){return false;},clearBallLabels(){},clearPlayerLabels(){}};
+  labels.call(g);
+  assert.equal(layouts,0);
+  paused=false;g.view.sub="ko";
+  labels.call(g);
+  assert.equal(layouts,1);
+  assert.equal(g.lblOn,true);
+});

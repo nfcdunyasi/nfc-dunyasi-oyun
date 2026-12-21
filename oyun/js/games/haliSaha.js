@@ -9717,10 +9717,16 @@ Object.assign(Game.prototype, {
     this.updateChipTip(own && !takeover);
     if (play && v.sub === 'ko' && own && this.koTip !== v.rs) { this.koTip = v.rs; this.tip('Başlama vuruşu sende · Pas ver veya şut çek', 3000); }
     // radar
-    const radarOn = play && this.X && this.vw > this.vh && !v.drill && !el.wrap.classList.contains('playbreak');
+    const radarOn = play && this.X && this.vw > this.vh && !v.drill && !this.rpOn && !el.wrap.classList.contains('playbreak');
     el.radar.style.display = radarOn ? '' : 'none';
-    this.radT = radarOn ? (this.radT || 0) + dt : 0.08;
-    if (this.radT > 0.08) { this.radT = 0; this.radar(); }
+    // Görünür ilk kareyi bekletme. Uzun karede yalnız güncel konumu
+    // çiz ve 80 ms aralığından artan süreyi sonraki kareye taşı.
+    if (!radarOn) this.radT = null;
+    else {
+      const elapsed = this.radT == null ? 0.08 : this.radT + dt;
+      this.radT = elapsed % 0.08;
+      if (elapsed >= 0.08) this.radar();
+    }
     // geri sayım (hazır ekranı)
     if (this.cdEl && v.phase === 'ready') {
       const left = Math.max(0, Math.ceil((v.startAt - this.srvNow()) / 1000));
@@ -9864,7 +9870,11 @@ Object.assign(Game.prototype, {
       }
     }
     edge.style.display = showEdge ? 'flex' : 'none';
-    if (!v || v.phase !== 'play' || !this.X || this.rpOn || (this.cam.pk || 0) > 0.3) { if (this.lblOn) { this.el.lbls.style.display = 'none'; this.lblOn = false; } return; }
+    if (!v || v.phase !== 'play' || !this.X || this.rpOn || (this.cam.pk || 0) > 0.3 ||
+        this.el.wrap.classList.contains('playbreak')) {
+      if (this.lblOn) { this.el.lbls.style.display = 'none'; this.lblOn = false; }
+      return;
+    }
     if (!this.lblOn) { this.el.lbls.style.display = ''; this.lblOn = true; }
     const L = [], own = this.actSeg ? this.actSeg.own : -1;
     let mine;
@@ -10097,7 +10107,7 @@ Object.assign(Game.prototype, {
       // yalnızca görünür veya süresi dolmak üzere olan tepki varsa çalıştır.
       if (this.emo.live?.length) this.emo.frame((pid) => this.emoAnchor(pid), (pid) => this.emoName(pid));
       if (!covered || this.lastDraw === now) this.labels();
-      this.hud(dt);
+      this.hud(raw);
       // Uzun bir duraklama sekme değişimi olabilir. Sürekli 250 ms'yi aşan
       // çizimler ise kalite ayarından tümüyle kaçmasın.
       this.slowFrames = !document.hidden && raw > 0.25 && raw < 1.5 ? (this.slowFrames || 0) + 1 : 0;
