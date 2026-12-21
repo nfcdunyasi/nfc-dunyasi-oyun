@@ -2441,3 +2441,25 @@ test("Hava değişince yalnız gereken programlar kurulur, sürücü hatası her
     assert.deepEqual(calls.slice(3),fail?["rain"]:["rain","splash"]);
   }
 });
+
+test("Rastgele yağış maç saatiyle hazırlanır, yağmur ve kar aynı tamponu paylaşır", () => {
+  const calls = [];
+  const HS = Function(part("  function surfaceOf(", "  function step(") + "return {surfaceOf};")();
+  const methods = Function("HS", "weatherMesh", "return ({" +
+    part("  primeWeather() {", "  prepareWeather(wx) {") +
+    part("  weather() {", "  rainy()") + "})")(HS, () => { calls.push("mesh"); return {}; });
+  const g = {...methods, view:{phase:"ready", opt:{wx:0}, startAt:1000},
+    X:{lastBuf:{},gl:{ARRAY_BUFFER:1,ELEMENT_ARRAY_BUFFER:2,bindBuffer:(k,b)=>calls.push([k,b])}},
+    prepareWeather(wx) { calls.push(wx); if (wx===2) this.snowProg={}; else this.rainProg=this.splProg={}; }};
+  g.primeWeather();
+  assert.deepEqual(calls,[]);
+  g.view.phase="play";
+  g.view.startAt=6000;
+  g.primeWeather();
+  assert.equal(g.X.lastBuf,null);
+  const mesh=g.X.weatherMesh;
+  g.view.opt.wx=2;
+  g.primeWeather();
+  assert.equal(g.X.weatherMesh,mesh);
+  assert.deepEqual(calls,[2,"mesh",[1,null],[2,null],1]);
+});

@@ -1113,13 +1113,14 @@ test("Düşük kademede kadrolar ağır saha çiziminden bir kare önce sunulur"
     for (const mode of ["normal", "dönüş", "eski", "yüksek", "santra", "katılma"]) {
       viewport.__hsNoDraw = true;
       const g = runPitch(60);
-      const draws = [], samples = [], noop = () => {};
+      const draws = [], samples = [], weather = [], noop = () => {};
       Object.assign(g, {
         view: {phase: mode === "katılma" ? "play" : "ready"},
         X: {}, q: {lv: mode === "yüksek" ? 5 : 6},
         lastDraw: mode === "eski" ? 1400 : 1950, drawWidth: 844, drawHeight: 390,
         pitchDensity: {checkIntro:noop, introSlow:noop, step:noop, sampleField:noop, goalSample:noop},
         perf: {sample: (_, active) => samples.push(active)}, draw: () => draws.push(g.lastT),
+        primeWeather() { weather.push(this.view.phase); },
         onPhase:noop, ingest:noop, panel:noop, stepMe:noop, checkLink:noop,
         showIntro(on) { this.introOn = on; }
       });
@@ -1129,6 +1130,7 @@ test("Düşük kademede kadrolar ağır saha çiziminden bir kare önce sunulur"
       const ctx = {view:{phase:"play",sub:"intro"},serverNow:()=>5000};
       g.update(null,ctx);
       if (mode === "santra") g.update(null,{...ctx,view:{phase:"play",sub:"ko"}});
+      assert.deepEqual(weather, mode === "katılma" ? [] : ["play"], mode);
       viewport.__hsNoDraw = false;
       g.frame(2016);
       g.frame(2032);

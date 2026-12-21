@@ -6321,9 +6321,10 @@ class Game {
       this.lineupPending = intro && prev?.phase === 'ready';
     }
     this.panel();
-    // Seçilen yağışı maçın ilk çiziminden önce, lobi açıkken hazırla.
-    if (v.phase === 'ready' && this.X && !this.lost && v.opt?.wx !== prev?.opt?.wx) {
-      this.prepareWeather(this.weather());
+    // Rastgele hava için lobi sayacı yerine gerçek maç başlangıcını bekle.
+    if (this.X && !this.lost && (v.phase !== prev?.phase || v.opt?.wx !== prev?.opt?.wx ||
+        (v.phase === 'play' && v.startAt !== prev?.startAt))) {
+      this.primeWeather();
     }
     if (v.phase === 'play' && v.sub === 'live' && v.B && v.B.id !== prev?.B?.id && this.meI >= 0) this.queueButtons();
   }
@@ -8165,6 +8166,18 @@ Object.assign(Game.prototype, {
   },
   // Lobi açılırken kullanılmayan yağış programlarını derleme. Başarısız
   // bir sürücüde aynı programı her karede yeniden deneme.
+  primeWeather() {
+    const wx = this.weather();
+    if (!wx) return;
+    this.prepareWeather(wx);
+    // İlk yağış karesinde 2600 tanenin köşe ve indislerini üretme.
+    const X = this.X, gl = X.gl;
+    if (X.weatherMesh || !(wx === 1 ? this.rainProg && this.splProg : this.snowProg || this.snowPoints)) return;
+    X.weatherMesh = weatherMesh(gl);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
+    X.lastBuf = null;
+  },
   prepareWeather(wx) {
     if (wx === 1 && !this.rainReady) this.prepareRain();
     if (wx === 2 && !this.snowReady) this.prepareSnow();
