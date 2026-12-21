@@ -2285,3 +2285,39 @@ test("Uzak kar dokusu yakın kamerada, tekrarda ve hava değiştiğinde sıfırl
   check(true, 1);
   check(false, 0);
 });
+
+test("Uzak kar örtüsü kale önünde ve merkezde azalır, saha kenarında birikir", () => {
+  const body = part("float snowCover(vec2 p){", "}\u0060;").split("{")[1]
+    .replaceAll("float ", "const ").replaceAll("p.x", "x").replaceAll("p.y", "z")
+    .replace("length(vec2(abs(x)-17.5,z*0.8))", "Math.hypot(abs(x)-17.5,z*0.8)")
+    .replace("length(p)", "Math.hypot(x,z)");
+  const smooth = (a,b,x) => {
+    const t = Math.max(0,Math.min(1,(x-a)/(b-a)));
+    return t*t*(3-2*t);
+  };
+  const cover = Function("smoothstep","abs","min","x","z",body)
+    .bind(null,smooth,Math.abs,Math.min);
+  assert.ok(cover(0,0) < cover(9,0));
+  assert.ok(cover(17.5,0) < cover(9,0));
+  assert.ok(cover(0,12.5) > cover(0,8));
+  const {mb} = turfGrid(71,true,true);
+  for (let i=0; i<mb.d.length; i+=10) {
+    const x=mb.d[i], z=mb.d[i+2], value=cover(x,z);
+    assert.ok(Number.isFinite(value));
+    assert.equal(value,cover(-x,z));
+    assert.equal(value,cover(x,-z));
+  }
+});
+
+test("Karlı çimde köşe dokusu desteği yoksa iki aşama da piksel yolunu kullanır", () => {
+  const compile = Function("X", "TURF_WIDE_VS", "TURF_WIDE_FS", "TURF_VS", "TURF_FS", "TURF_FAST_VS",
+    part("      const tint = X.directPitch", "\n    }\n    this.snowProg =") +
+    "return this.fastTurf;");
+  for (const [directPitch, units, enabled] of [[false,8,false],[true,0,false],[true,1,true]]) {
+    const gl = {getParameter:()=>units};
+    const X = {directPitch, gl, mkProg:(vs,fs)=>[vs,fs]};
+    const prefix = enabled ? "#define FIELD_TINT\n" : "";
+    assert.deepEqual(compile.call({}, X, "", "", "", "fs", "vs"),
+      [prefix+"vs", prefix+"#define TURF_FAST\nfs"]);
+  }
+});

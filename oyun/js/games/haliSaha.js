@@ -7776,16 +7776,39 @@ void main(){
   c+=uSunC*(vLight.a*g*g)+vLight.rgb;
   gl_FragColor=vec4(c,1.0);
 }`;
+// Kar kenarlarda birikir, kale önünde ve merkezde aşınır.
+// Uzak saha ve yakın çekim aynı dağılımı farklı çözünürlükte hesaplar.
+const SNOW_COVER = `float snowCover(vec2 p){
+  float edge=min(20.0-abs(p.x),12.5-abs(p.y));
+  float goal=length(vec2(abs(p.x)-17.5,p.y*0.8));
+  return 0.26+0.51*(1.0-smoothstep(0.0,2.8,edge))
+    -0.28*(1.0-smoothstep(2.0,7.0,goal))
+    -0.18*(1.0-smoothstep(3.0,11.0,length(p)));
+}`;
 const TURF_FAST_VS = `attribute vec3 aP;attribute vec3 aN;attribute vec4 aC;
 uniform mat4 uVP;uniform mat4 uM;uniform vec3 uCam;
 varying vec4 vC;varying vec3 vR;varying vec3 vW;
 uniform vec3 uSun,uSunC,uSky,uGnd;
 uniform float uWet;
 varying vec4 vLight;
+varying float vCover;
+#ifdef FIELD_TINT
+varying vec2 vSnowTone;
+#endif
+#ifdef FIELD_TINT
+uniform sampler2D uDet;
+uniform float uWide;
+#endif
+${SNOW_COVER}
 ${TURF_LIGHT}
 void main(){
   vec4 w=uM*vec4(aP,1.0);
   vC=aC;vR=w.xyz-uCam;vW=w.xyz;gl_Position=uVP*w;
+  vCover=snowCover(vW.xz);
+#ifdef FIELD_TINT
+  vSnowTone=vec2(0.5);
+  if(uWide>0.5) vSnowTone=texture2DLod(uDet,w.xz*0.07+0.71,3.0).rg;
+#endif
   vLight=turfLight(vW,-normalize(vR),vC.a,uWet*step(vC.a,0.25),1.0);
 }`;
 const TURF_FS = `#ifdef GL_FRAGMENT_PRECISION_HIGH
@@ -7799,6 +7822,10 @@ uniform sampler2D uShd;uniform vec3 uShdK;uniform vec4 uTurf;uniform sampler2D u
 #ifdef TURF_FAST
 uniform float uWide;
 varying vec4 vLight;
+varying float vCover;
+#ifdef FIELD_TINT
+varying vec2 vSnowTone;
+#endif
 #else
 float unpk(vec4 c){return dot(c,vec4(1.0,1.0/255.0,1.0/65025.0,1.0/16581375.0));}
 float shd(){if(uShdK.z<0.5)return 1.0;vec3 p=vS.xyz*0.5+0.5;vec2 e=min(p.xy,1.0-p.xy);
@@ -7810,15 +7837,25 @@ float a2=step(d,unpk(texture2D(uShd,b+vec2(0.0,t))));float a3=step(d,unpk(textur
 float s=mix(mix(a0,a1,f.x),mix(a2,a3,f.x),f.y);return mix(1.0,s,smoothstep(0.0,0.06,min(e.x,e.y)));}
 ${TURF_LIGHT}
 #endif
+${SNOW_COVER}
 void main(){vec2 p=vW.xz;vec3 v=-normalize(vR);
 #ifdef TURF_FAST
 // Uzakta bir pikselin altında kalan ince granülleri ortalama renkle temsil et.
 vec2 q=vec2(0.5);
-if(uWide<0.5 || uSnow>0.0)q=texture2D(uDet,p*uDetK.y).rg;
+if(uWide<0.5)q=texture2D(uDet,p*uDetK.y).rg;
+else if(uSnow>0.0){
+  // Doku tekrarını saha şeritlerinden ayır.
+  vec2 diagonal=vec2(p.x*0.8-p.y*0.6,p.x*0.6+p.y*0.8);
+  q=texture2D(uDet,diagonal*0.27+0.13).rg;
+}
 #else
 vec2 q=texture2D(uDet,p*uDetK.y).rg;
 #endif
+#ifdef FIELD_TINT
+vec2 macroColor=uWide>0.5?vSnowTone:texture2D(uDet,p*0.07+0.71).rg;
+#else
 vec2 macroColor=texture2D(uDet,p*0.07+0.71).rg;
+#endif
 float m2=macroColor.r;
 float g1=texture2D(uGrass,p).r;
 float m1=macroColor.g;
@@ -7843,8 +7880,13 @@ float crossCut=smoothstep(-0.045,0.045,abs(fract(p.y*0.125+0.25)-0.5)-0.25);
 b*=mix(0.947,1.053,crossCut);
 float wt=uWet*step(vC.a,0.25);b*=1.0-0.32*wt;
 float sm=0.0;
-if(uSnow>0.0){float ed=min(20.0-abs(p.x),12.5-abs(p.y));
-sm=uSnow*clamp(0.26+0.51*(1.0-smoothstep(0.0,2.8,ed))+(m2-0.5)*0.56+(g2-0.5)*0.39+(m1-0.5)*0.24-0.28*(1.0-smoothstep(2.0,7.0,length(vec2(abs(p.x)-17.5,p.y*0.8))))-0.18*(1.0-smoothstep(3.0,11.0,length(p))),0.0,1.0);
+if(uSnow>0.0){
+#ifdef TURF_FAST
+float cover=uWide>0.5?vCover:snowCover(p);
+#else
+float cover=snowCover(p);
+#endif
+sm=uSnow*clamp(cover+(m2-0.5)*0.56+(g2-0.5)*0.39+(m1-0.5)*0.24,0.0,1.0);
 b=mix(b,vec3(0.8,0.84,0.9)*(0.92+0.16*g1),sm*0.70);}
 #ifdef TURF_FAST
 float sh=1.0;
@@ -8095,7 +8137,7 @@ Object.assign(Game.prototype, {
       const mid = '#define TURF_MID\n';
       try { this.midTurf = X.mkProg(mid + TURF_VS, mid + TURF_FS, ['aP', 'aN', 'aC']); }
       catch (err) { console.warn('[hs] standart gölgeli zemine dönüldü', err && err.message); }
-      try { this.fastTurf = X.mkProg(TURF_FAST_VS, '#define TURF_FAST\n' + TURF_FS, ['aP', 'aN', 'aC']); }
+      try { this.fastTurf = X.mkProg(tint + TURF_FAST_VS, tint + '#define TURF_FAST\n' + TURF_FS, ['aP', 'aN', 'aC']); }
       catch (err) { console.warn('[hs] hızlı zemin kullanılamıyor', err && err.message); }
     }
     this.snowProg = X.mkProg(SNOW_VS, SNOW_FS, ['aS']);
