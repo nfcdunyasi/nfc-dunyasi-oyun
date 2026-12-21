@@ -1899,3 +1899,76 @@ test("İki kalede saha kenarı çizimi azalır, elenen her üçgen tamamen kadra
     }
   }
 });
+
+test("Küçük saha filesi aynı tamponlarda yalnız arka sıraları azaltır, tavan ve yanlar korunur", () => {
+  for (const side of [-1, 1]) {
+    const X = stadiumContext(false);
+    const model = goalNetModel(new MB("tex"), side);
+    const net = buildNet(X, model, 12, true);
+    const small = net.field, ix = net.ib.data;
+    assert.ok(small);
+    assert.equal(small.b, net.b);
+    assert.equal(small.ib, net.ib);
+    assert.equal(net.count, 360 * 3);
+    assert.equal(small.range.n, 168 * 3);
+    assert.deepEqual(ix.slice(0, net.count), model.ix);
+    let next = net.count;
+    for (const [i, part] of net.parts.entries()) {
+      const reduced = small.parts[i];
+      assert.equal(reduced.first, next);
+      assert.deepEqual([reduced.lo, reduced.hi], [part.lo, part.hi]);
+      if (i < 12) {
+        for (let j = part.first; j < part.end; j += 18) {
+          const a = ix[j], b = ix[j+1], c = ix[j+16], d = ix[j+17];
+          assert.deepEqual([...ix.slice(next, next+6)], [a,b,c,a,c,d]);
+          next += 6;
+        }
+      } else {
+        assert.deepEqual(ix.slice(next,reduced.end), ix.slice(part.first,part.end));
+        next = reduced.end;
+      }
+      assert.equal(next, reduced.end);
+    }
+    assert.equal(next, ix.length);
+  }
+});
+
+test("Küçük sahada darbe ve tekrar tam fileye döner, süresi dolan dalga küçük fileye geçer", () => {
+  const X = stadiumContext(false);
+  const goalN = [-1,1].map(side => buildNet(X,goalNetModel(new MB("tex"),side),12,true));
+  const game = netPass(X, {fence:[], goalN, fieldGoalN:goalN.map(m=>m.field)});
+  const VP=M.make(), P=M.make(), V=M.make();
+  M.persp(P,0.75,2,0.4,420);
+  game.view={sub:"live"};
+  game.athR={microField:true};
+  for (const [k, side] of [-1,1].entries()) {
+    M.look(V,side*8,2,0,side*21,1,0);
+    M.mul(VP,P,V);
+    const check = (small, power=0) => {
+      X.calls.length=0;
+      game.render({VP}, {},48,160,1);
+      assert.deepEqual(X.calls, small ? [[1080,504]] : [[0,1080]]);
+      assert.equal(X.hits.at(-1)[3], power);
+    };
+    game.time=10;
+    game.netHits=[];
+    check(true);
+    game.netHits[k]={at:10,y:1,z:-1,power:0.75};
+    check(false,0.75);
+    game.time=11;
+    check(true);
+    game.rpOn=true;
+    game.rp={time:10.5};
+    check(false,0.75);
+    game.rp.time=12;
+    check(false);
+    game.rpOn=false;
+    game.athR.microField=false;
+    check(false);
+    game.athR.microField=true;
+    game.view.sub="goal";
+    check(false);
+    game.view.sub="live";
+    check(true);
+  }
+});

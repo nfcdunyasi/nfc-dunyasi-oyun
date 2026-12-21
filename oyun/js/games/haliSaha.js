@@ -875,6 +875,7 @@ function goalNetModel(mb, s) {
     const z = -GW / 2 + u * GW, y = v * GH * 0.82;
     vertex(back(z, y), y, z, z, y);
   });
+  const backCount = ix.length;
   panel(N, 1, (u, v) => {
     const z = -GW / 2 + u * GW;
     if (v) vertex(back(z, GH * 0.82), GH * 0.82, z, z, 0);
@@ -884,7 +885,7 @@ function goalNetModel(mb, s) {
     const y = v * GH, x = GD * (1 - Math.max(0, (y - GH * 0.82) / (GH * 0.18)) * 0.99);
     vertex(u ? x : 0.02, y, side * GW / 2, u * GD, y);
   });
-  return { mb, ix: new Uint16Array(ix) };
+  return { mb, ix: new Uint16Array(ix), backCount };
 }
 // projektör direği: köşelerde, sahaya dönük lamba bankı (parlayan lambalar)
 function lightMastModel(mb, x, z, glow, split) {
@@ -1162,9 +1163,34 @@ function fieldFenceIndices(ix, parts) {
   return { indices: indices.subarray(0, next), parts: field };
 }
 
+// En küçük saha görünümünde duran arka filede her üç sırayı birleştir.
+// Aynı sütunun alt ve üst köşeleri UV'leriyle birlikte korunur. Tavan
+// ve yan panelleri değiştirme. Eski kutular iki görünümü de kapsar.
+function fieldGoalIndices(ix, parts, backCount) {
+  const indices = new Uint16Array(ix.length * 2);
+  indices.set(ix);
+  let next = ix.length;
+  const field = parts.map(({ first, end, lo, hi }) => {
+    const start = next;
+    if (end <= backCount) {
+      for (let i = first; i < end; i += 18) {
+        const top = Math.min(i + 18, end);
+        const a = ix[i], b = ix[i + 1], c = ix[top - 2], d = ix[top - 1];
+        indices.set([a, b, c, a, c, d], next);
+        next += 6;
+      }
+    } else {
+      indices.set(ix.subarray(first, end), next);
+      next += end - first;
+    }
+    return { first: start, end: next, lo, hi };
+  });
+  return { indices: indices.subarray(0, next), parts: field };
+}
+
 // Fileler dünya konumunda ve ışıksız. Yalnız XYZ ve UV yükle.
 // Çitte kutular, saydam üçgenlerin özgün sırasına göre hesaplanır.
-function buildNet(X, { mb, ix }, group, fence = false) {
+function buildNet(X, { mb, ix, backCount }, group, withField = false) {
   const parts = group && quadBlocks(mb.d, 8, false, group, ix);
   if (!ix) ix = indexStatic(mb)?.ix;
   const gl = X.gl, src = mb.d;
@@ -1177,9 +1203,9 @@ function buildNet(X, { mb, ix }, group, fence = false) {
   const mesh = { b: gl.createBuffer(), n, count: n };
   gl.bindBuffer(gl.ARRAY_BUFFER, mesh.b);
   gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-  if (ix && fence && parts) {
+  if (ix && withField && parts) {
     // İki görünüm de aynı tamponları kullanır. Yakın çekim ilk aralıkta kalır.
-    const field = fieldFenceIndices(ix, parts);
+    const field = backCount ? fieldGoalIndices(ix, parts, backCount) : fieldFenceIndices(ix, parts);
     addIndices(X, mesh, field.indices);
     mesh.field = { ...mesh, parts: field.parts, range: { o: ix.length, n: mesh.count - ix.length } };
     mesh.count = ix.length;
@@ -7781,7 +7807,8 @@ Object.assign(Game.prototype, {
       frame.bounds = blockBounds(frame.parts);
       return frame;
     });
-    W.goalN = [-1, 1].map(s => buildNet(X, goalNetModel(new MB('tex'), s), 12));
+    W.goalN = [-1, 1].map(s => buildNet(X, goalNetModel(new MB('tex'), s), 12, true));
+    W.fieldGoalN = W.goalN.map(net => net.field || net);
     W.masts = staticMesh(X, (mb, split) => {
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
         lightMastModel(mb, sx * (HX + 3.6), sz * (HZ + 3.4), glow, split);
@@ -9081,10 +9108,11 @@ Object.assign(Game.prototype, {
       if (f.sd !== hiddenSide && visibleQuads(f.N, F.VP)) fences |= 1 << i;
     }
     const time = this.rpOn && this.rp ? this.rp.time : this.time;
+    const resting = this.athR?.microField && !this.rpOn && this.view?.sub === 'live' ? W.fieldGoalN : W.goalN;
     for (let k = 0; k < W.goalN.length; k++) {
       const hit = this.netHits[k], age = hit ? time - hit.at : -1;
       const active = age >= 0 && age < 0.9;
-      if (visibleGoalNet(W.goalN[k], F.VP, k, active)) {
+      if (visibleGoalNet(active ? W.goalN[k] : resting[k], F.VP, k, active)) {
         goals |= 1 << k;
         if (active) moving |= 1 << k;
       }
@@ -9111,7 +9139,7 @@ Object.assign(Game.prototype, {
       const hit = this.netHits[k];
       if (moving & (1 << k)) gl.uniform4f(uHit, hit.y, hit.z, time - hit.at, hit.power);
       else gl.uniform4f(uHit, 0, 0, 0, 0);
-      drawNet(X, W.goalN[k], 0.85, ONE3);
+      drawNet(X, (moving & (1 << k)) ? W.goalN[k] : resting[k], 0.85, ONE3);
     }
   },
   // yağmur çizgileri + zemin halkaları (alfa harmanlı, derinlik yazmaz)
