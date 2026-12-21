@@ -1064,3 +1064,13 @@ test("Aynı kalıp iki takıma ayrı renklerle çizilir, son oyuncu çıkana kad
     }
   }
 });
+
+test("Saç yansıması ters ışıktaki negatif açılarda da sonlu kalır", () => {
+  const code = part("if(uClose && hr>0.5)", "c+=(uLC*pow");
+  const terms = part("float tb=", ";", code).slice("float ".length);
+  const reflect = Function("h", "s", "sqrt", "max", "const " + terms + ";return [tb,ts]");
+  for (const h of [-1.0001, -1, -0.75, 0, 0.25, 1]) {
+    const expected = Math.sqrt(Math.max(1 - h * h, 0));
+    assert.deepEqual(reflect(h, -h, Math.sqrt, Math.max), [expected, expected]);
+  }
+});

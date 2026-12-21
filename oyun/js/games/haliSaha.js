@@ -3322,11 +3322,15 @@ void main(){vec3 n=normalize(vN);vec3 v=-normalize(vR);
 float ma=vC.a;float sk=step(1.5,-ma);float hr=step(1.5,ma);
 vec3 b=vC.rgb*texture2D(uTex,vT).rgb;float sh=shd(n);
 float wr=0.24*sk;
-float d1=max((dot(n,uL1)+wr)/(1.0+wr),0.0),d2=max((dot(n,uL2)+wr)/(1.0+wr),0.0),d3=max((dot(n,uL3)+wr)/(1.0+wr),0.0);
-float ds=dot(n,uSun);
-vec3 c=b*(mix(uGnd,uSky,n.y*0.5+0.5)+uSunC*max((ds+wr)/(1.0+wr),0.0)*sh+uLC*(d1+d2+d3));
-c+=b*sk*vec3(0.17,0.05,0.022)*(uSunC*clamp(1.0-abs(ds)*1.5,0.0,1.0)*(0.4+0.6*sh)+uLC*0.35*clamp(1.0-abs(dot(n,uL1))*1.4,0.0,1.0));
-if(uClose && hr>0.5){vec3 hh=normalize(uL1+v);vec3 hs=normalize(uSun+v);float tb=sqrt(max(1.0-pow(dot(n,hh),2.0),0.0));float ts=sqrt(max(1.0-pow(dot(n,hs),2.0),0.0));
+float ds=dot(n,uSun), l1=dot(n,uL1);
+vec3 fill=max(vec3(l1,dot(n,uL2),dot(n,uL3))+wr,0.0);
+vec3 direct=uSunC*max(ds+wr,0.0)*sh+uLC*(fill.x+fill.y+fill.z);
+vec3 c=b*(mix(uGnd,uSky,n.y*0.5+0.5)+direct/(1.0+wr));
+c+=b*sk*vec3(0.17,0.05,0.022)*(uSunC*clamp(1.0-abs(ds)*1.5,0.0,1.0)*(0.4+0.6*sh)+uLC*0.35*clamp(1.0-abs(l1)*1.4,0.0,1.0));
+if(uClose && hr>0.5){
+// Arkadan ışıkta nokta çarpımı negatif olabilir. GLSL pow bu tabanda tanımsızdır.
+float h=dot(n,normalize(uL1+v)), s=dot(n,normalize(uSun+v));
+float tb=sqrt(max(1.0-h*h,0.0)), ts=sqrt(max(1.0-s*s,0.0));
 c+=(uLC*pow(max(1.0-tb,0.0),5.0)*0.9+uSunC*pow(max(1.0-ts,0.0),5.0)*sh*0.7)*(ma-2.0)*(b*0.6+0.12);}
 float sp=max(-ma-2.0*sk,0.0)*(1.0-hr);
 if(sp>0.0){float e=mix(6.0+80.0*sp*sp,22.0,sk);float st=mix(0.18+0.82*sp,0.1,sk);
