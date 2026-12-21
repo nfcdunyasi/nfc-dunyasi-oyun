@@ -3708,3 +3708,72 @@ test("675 denemesi takıldıysa sonraki kale önü yükü iki dilimde de sürmel
     }
   }
 });
+
+// Yağmurlu 5'e 5 maç, 427–457. 760'ta ilk 750 ms dolarken
+// 31 aralığın 16'sı uzun. İlk 100 ms dışında beş aşım var.
+const saturatedRiseTimes = [
+  33.3,33.3,33.4,16.6,33.3,16.7,33.3,16.7,33.3,16.7,16.6,
+  33.5,33.3,16.6,16.7,33.3,16.7,33.3,16.6,16.7,33.4,16.7,
+  16.6,33.4,33.3,16.6,16.7,33.4,33.3,16.6,33.4
+];
+
+test("760 denemesinde iki dilime yayılan ağır yükte takılma beklemeden 675'e döner", () => {
+  const {q,width,feed} = riseFromMid();
+  for (const ms of saturatedRiseTimes) {
+    assert.equal(width(),760);
+    q.step(ms,true,true,-9);
+  }
+  assert.equal(width(),675);
+  assert.equal(q.waitForStable,true);
+  feed(168,18);
+  assert.equal(width(),675);
+  feed(84,18);
+  assert.equal(width(),760);
+});
+
+test("760'ta tek küme, tampon maliyeti ve kısa ekran erken düşüşe yol açmaz", () => {
+  for (const mode of ["küme","tampon","seyrek","hafif","dar","mola","30 Hz"]) {
+    const {q,width} = riseFromMid();
+    const times = saturatedRiseTimes.slice();
+    if (mode==="küme") {
+      for (const i of [2,11,27,30]) times[i]=33.3;
+      for (const i of [17,24]) times[i]=33.4;
+    }
+    if (mode==="tampon") times[11]=33.3;
+    if (mode==="seyrek") times[23]=times[27]=33.3;
+    if (mode==="hafif") times[30]=16.7;
+    if (mode==="dar") q.fit(1.1,640,280);
+    for (const [i,ms] of times.entries()) q.step(mode==="30 Hz" ? 1000/30 : ms,mode!=="mola" || i!==15,true,-9);
+    assert.equal(q.level,1,mode);
+    assert.equal(width(),760,mode);
+  }
+});
+
+// İkinci maç, 1768–1838. İlk takılma yeni tamponun ilk 100 ms'sinde.
+// İkincisi, kamera yarım saniyeden uzun süredir kale önündeyken.
+const goalArrivalTimes = [
+  16.7,50,16.6,16.6,16.7,16.7,16.7,16.7,16.6,16.7,16.7,33.2,
+  16.7,16.7,16.7,16.6,33.4,16.6,16.7,16.7,33.4,16.6,16.7,16.6,
+  33.4,16.6,16.6,33.4,16.7,16.6,33.3,16.7,16.7,16.7,16.7,16.6,
+  33.3,16.7,16.7,16.7,16.6,16.7,33.2,16.8,16.6,16.7,16.7,16.7,
+  16.6,33.3,16.7,16.6,33.4,16.7,33.3,16.7,33.2,33.4,16.7,33.3,
+  16.6,33.4,16.7,16.7,33.3,16.6,33.4,16.6,33.3,16.7,66.7
+];
+
+test("760 denemesinde kaleye vardıktan sonra yük ve yeni takılma birlikte sürmeli", () => {
+  for (const mode of ["sağ","sol","kısa","kayıp","ters","orta","tampon","iki dilim","mola","dar"]) {
+    const {q,width} = riseFromMid();
+    const times = goalArrivalTimes.slice();
+    if (mode==="tampon") times[70]=33.4;
+    if (mode==="iki dilim") times[27]=33.3;
+    if (mode==="dar") q.fit(1.1,640,280);
+    for (const [i,ms] of times.entries()) {
+      let x = i < (mode==="kısa" ? 59 : 35) ? 7 : 11;
+      if (mode==="sol") x=-x;
+      if (i===60) x = mode==="kayıp" ? null : mode==="ters" ? -11 : mode==="orta" ? 8 : x;
+      q.step(ms,mode!=="mola" || i!==58,true,x);
+      if (i<times.length-1) assert.equal(q.level,1,mode);
+    }
+    assert.equal(width(),mode==="sağ" || mode==="sol" ? 675 : 760,mode);
+  }
+});

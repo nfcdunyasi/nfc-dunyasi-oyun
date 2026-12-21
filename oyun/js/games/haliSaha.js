@@ -4431,7 +4431,8 @@ class PitchDensity {
     this.windowGoalSide = 0;
     this.goalRunMs = this.infieldFrames = 0;
     this.elapsed = this.frames = this.shortFrames = this.nearLimit = this.overBudget = this.drops = 0;
-    this.firstMissEnd = this.firstDropStart = this.firstDropEnd = this.lastDropStart = 0;
+    this.firstMissEnd = this.lastMissStart = 0;
+    this.firstDropStart = this.firstDropEnd = this.lastDropStart = 0;
     this.missPeriods = this.riseMisses = 0;
     this.firstSliceFrames = this.firstSliceLong = 0;
     this.sliceBalance = this.busySlices = 0;
@@ -4513,10 +4514,11 @@ class PitchDensity {
     const testingField = this.holdDetail && this.riseChecks === 1 && this.fieldGoalSide !== 0;
     const testingMid = this.midStep && (this.riseChecks > 0 || this.midRecovery) && !this.waitForStable;
     const testingLow = this.waitForStable && this.level === 2 && !this.midStep;
-    if ((testingMid || testingField || testingLow) && this.windowGoalSide !== null) {
+    if ((testingMid || testingRise || testingField || testingLow) && this.windowGoalSide !== null) {
       const distance = Math.abs(cameraX);
       if (!Number.isFinite(cameraX) || (distance > 10 && this.windowGoalSide * cameraX < 0)) {
         this.windowGoalSide = null;
+        this.goalRunMs = 0;
       } else if (distance > 10) {
         this.windowGoalSide = Math.sign(cameraX);
         this.goalRunMs += ms;
@@ -4547,7 +4549,6 @@ class PitchDensity {
       }
     }
     if (ms > 33.3 + 1e-6) {
-      if (!this.overBudget) this.firstMissEnd = this.elapsed;
       this.overBudget++;
       // Her yarım saniye için bir bit. Aralığın başladığı dilimi say
       // ki tek gecikme iki dilime yazılmasın.
@@ -4555,6 +4556,8 @@ class PitchDensity {
       // Ham istatistikleri koru, yayılımı ve sonraki aşımları ayrı say.
       const start = this.elapsed - ms + 1e-6;
       if ((this.level === 1 || this.level === 2) && (!testingRise || start >= 100)) {
+        if (!this.missPeriods) this.firstMissEnd = this.elapsed;
+        this.lastMissStart = start;
         this.missPeriods |= 1 << Math.floor(start / 500);
         if (testingRise) this.riseMisses++;
       }
@@ -4576,13 +4579,17 @@ class PitchDensity {
     const stalling = saturated && this.drops > 0 && frequentMiss;
     // Doğrudan yükselişte tampon değişiminin tek seferlik maliyetini ayır.
     const directStall = this.level === 1 && !this.fromMid && this.canStep && this.drops >= 2;
-    const early = (this.holdDetail || directStall) && this.riseChecks > 0 && stalling && this.elapsed + 1e-6 >= 500;
     // İlk iki yarım saniyeye yayılan yükü ayır. Tek küme
     // iki dilime taşsa bile aşımlar arasında en az 250 ms olmalı.
     const trialPressure = this.elapsed + 1e-6 >= 750 && this.missPeriods === 0b11 &&
       frequentMiss && this.shortFrames * 4 > this.frames;
     const midLoad = this.midStep && trialPressure;
     const halfway = this.elapsed - ms + 1e-6 < 750;
+    // 675 → 760 denemesinde 42 ms üstü takılma olmasa da karelerin
+    // çoğu uzayabilir. İlk 100 ms dışındaki aşımlar tek küme olmasın.
+    const saturatedRise = testingRise && this.canStep && halfway && trialPressure && saturated &&
+      !this.drops && this.riseMisses * 10 > this.frames && this.lastMissStart - this.firstMissEnd >= 250;
+    const early = saturatedRise || ((this.holdDetail || directStall) && this.riseChecks > 0 && stalling && this.elapsed + 1e-6 >= 500);
     // 760'tan inerken toparlanmaya fırsat ver. Ancak ortalama 25 ms'yi
     // aşıyor ve karelerin çoğu uzunsa süre dolmadan 608'e dön.
     // Tampon değişiminin ilk 100 ms'sindeki takılmayı sayma.
@@ -4714,8 +4721,11 @@ class PitchDensity {
     // Kale önüne yaklaşırken yeni boyutta üç dilimde de yük sürüyorsa
     // ilk 100 ms sonrasında da bir takılma ara. Sonraki karar 1,5 sn
     // sonra verileceğinden bu süre içinde kaleye varacak hücumu da kapsa.
+    // Kamera zaten kale önündeyse yaklaşma hesabı geçersiz. Son
+    // dilimde yeni bir takılma ve aynı kalede en az yarım saniye ara.
     const approachBusy = testingRise && this.canStep && underLoad && spread &&
-      this.riseMisses * 10 > this.frames && this.lastDropStart >= 100 && this.approachingGoal(cameraX, 1500);
+      this.riseMisses * 10 > this.frames && this.lastDropStart >= 100 &&
+      (this.approachingGoal(cameraX, 1500) || (this.goalRunMs >= 500 && this.lastDropStart >= 1000));
     this.detailTrial = false;
     const rollback = this.riseChecks > 0 &&
       (uneven || saturated || failedTrial || stillBusy || repeatedMid || mixedRise || worsening || detailBusy || approachBusy);
