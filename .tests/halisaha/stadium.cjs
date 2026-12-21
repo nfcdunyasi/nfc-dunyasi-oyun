@@ -678,7 +678,7 @@ function grassCamera() {
   )(() => {}, () => {}, () => {});
   g.athR = { compactReplay: true };
   const frame = (program = fast, snow = false) => draw.call(g, program, {}, {}, 0, 0, 1, snow, false, false);
-  return { g, frame, applied };
+  return { g, frame, applied, draw };
 }
 
 test("Kar örtüsünde hafif filtre yalnız uzak canlı kamerada açılır ve hava değişince kapanır", () => {
@@ -2311,7 +2311,7 @@ test("Uzak kar örtüsü kale önünde ve merkezde azalır, saha kenarında biri
 
 test("Karlı çimde köşe dokusu desteği yoksa iki aşama da piksel yolunu kullanır", () => {
   const compile = Function("X", "TURF_WIDE_VS", "TURF_WIDE_FS", "TURF_VS", "TURF_FS", "TURF_FAST_VS",
-    part("      const tint = X.directPitch", "\n    }\n    this.snowProg =") +
+    part("      const tint = X.directPitch", "\n    }\n    if (this.fastTurf && X.directPitch") +
     "return this.fastTurf;");
   for (const [directPitch, units, enabled] of [[false,8,false],[true,0,false],[true,1,true]]) {
     const gl = {getParameter:()=>units};
@@ -2320,4 +2320,44 @@ test("Karlı çimde köşe dokusu desteği yoksa iki aşama da piksel yolunu kul
     assert.deepEqual(compile.call({}, X, "", "", "", "fs", "vs"),
       [prefix+"vs", prefix+"#define TURF_FAST\nfs"]);
   }
+});
+
+test("Uzak kar kamerasında yön ve sis aralığı her geçişte yenilenir", () => {
+  const {g, draw} = grassCamera();
+  const values = {};
+  Object.assign(g.fastTurf.u,{uFogR:"fog",uTurf:"turf",uWide:"wide",uSnow:"snow"});
+  for (const name of ["uniform1f","uniform2f","uniform4f"]) {
+    g.X.gl[name] = (key,...v) => { values[key]=v; };
+  }
+  for (const [snow,field,side,start,end] of [
+    [true,true,1,38,150], [true,false,-1,38,150],
+    [false,true,-1,48,160], [true,true,-1,38,150]
+  ]) {
+    g.athR.fieldView=field;
+    draw.call(g,g.fastTurf,{},{},start,end,side,snow,false,false);
+    assert.deepEqual(values.fog,[start,end]);
+    assert.equal(values.turf[2],side);
+    assert.deepEqual(values.wide,[Number(field && snow)]);
+    assert.deepEqual(values.snow,[Number(snow)]);
+  }
+});
+
+test("Uzak kar programı yalnız uygun kamerada seçilir, destek yoksa standart program kalır", () => {
+  const {g,frame} = grassCamera();
+  const programs=[];
+  g.X.gl.uniform2f = key => programs.push(key);
+  g.fastTurf.u.uFogR="normal";
+  g.snowTurf={u:{uFogR:"kar",uGrass:1}};
+  g.athR.fieldView=true;
+  frame(g.fastTurf,true);
+  frame();
+  g.rpOn=true;
+  frame(g.fastTurf,true);
+  g.rpOn=false;
+  g.athR.fieldView=false;
+  frame(g.fastTurf,true);
+  g.athR.fieldView=true;
+  g.snowTurf=null;
+  frame(g.fastTurf,true);
+  assert.deepEqual(programs,["kar","normal","normal","normal","normal"]);
 });

@@ -7791,25 +7791,39 @@ varying vec4 vC;varying vec3 vR;varying vec3 vW;
 uniform vec3 uSun,uSunC,uSky,uGnd;
 uniform float uWet;
 varying vec4 vLight;
+#ifdef DISTANT_SNOW
+varying vec3 vSnow;
+#else
 varying float vCover;
+#endif
+uniform vec2 uFogR;
 #ifdef FIELD_TINT
 varying vec2 vSnowTone;
-#endif
-#ifdef FIELD_TINT
 uniform sampler2D uDet;
+#ifdef DISTANT_SNOW
+const float uWide=1.0;
+#else
 uniform float uWide;
+#endif
 #endif
 ${SNOW_COVER}
 ${TURF_LIGHT}
 void main(){
   vec4 w=uM*vec4(aP,1.0);
   vC=aC;vR=w.xyz-uCam;vW=w.xyz;gl_Position=uVP*w;
+  vec3 viewDir=-normalize(vR);
+#ifdef DISTANT_SNOW
+  // Örtü, biçim ışığı ve sis yumuşak değişir. Şerit kenarı pikselde kalır.
+  vSnow=vec3(snowCover(vW.xz),viewDir.z*clamp(1.0-viewDir.y*1.2,0.0,1.0),
+             smoothstep(uFogR.x,uFogR.y,length(vR)));
+#else
   vCover=snowCover(vW.xz);
+#endif
 #ifdef FIELD_TINT
   vSnowTone=vec2(0.5);
   if(uWide>0.5) vSnowTone=texture2DLod(uDet,w.xz*0.07+0.71,3.0).rg;
 #endif
-  vLight=turfLight(vW,-normalize(vR),vC.a,uWet*step(vC.a,0.25),1.0);
+  vLight=turfLight(vW,viewDir,vC.a,uWet*step(vC.a,0.25),1.0);
 }`;
 const TURF_FS = `#ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
@@ -7818,11 +7832,24 @@ precision mediump float;
 #endif
 varying vec4 vC;varying vec3 vR;varying vec4 vS;varying vec3 vW;
 uniform sampler2D uDet;uniform vec4 uDetK;uniform vec3 uSun;uniform vec3 uSunC;uniform vec3 uSky;uniform vec3 uGnd;uniform vec3 uFog;uniform vec2 uFogR;uniform float uWet;
-uniform sampler2D uShd;uniform vec3 uShdK;uniform vec4 uTurf;uniform sampler2D uGrass;uniform float uSnow;
+uniform sampler2D uShd;uniform vec3 uShdK;uniform vec4 uTurf;uniform sampler2D uGrass;
+#ifdef DISTANT_SNOW
+const float uSnow=1.0;
+#else
+uniform float uSnow;
+#endif
 #ifdef TURF_FAST
+#ifdef DISTANT_SNOW
+const float uWide=1.0;
+#else
 uniform float uWide;
+#endif
 varying vec4 vLight;
+#ifdef DISTANT_SNOW
+varying vec3 vSnow;
+#else
 varying float vCover;
+#endif
 #ifdef FIELD_TINT
 varying vec2 vSnowTone;
 #endif
@@ -7838,7 +7865,17 @@ float s=mix(mix(a0,a1,f.x),mix(a2,a3,f.x),f.y);return mix(1.0,s,smoothstep(0.0,0
 ${TURF_LIGHT}
 #endif
 ${SNOW_COVER}
-void main(){vec2 p=vW.xz;vec3 v=-normalize(vR);
+void main(){
+vec2 p=vW.xz;
+float stripe,fog;
+#ifdef DISTANT_SNOW
+  stripe=vSnow.y;
+  fog=vSnow.z;
+#else
+  vec3 ray=-normalize(vR);
+  stripe=ray.z*clamp(1.0-ray.y*1.2,0.0,1.0);
+  fog=smoothstep(uFogR.x,uFogR.y,length(vR));
+#endif
 #ifdef TURF_FAST
 // Uzakta bir pikselin altında kalan ince granülleri ortalama renkle temsil et.
 vec2 q=vec2(0.5);
@@ -7874,14 +7911,16 @@ if(fullDetail){
 float dt=1.0+((q.r-0.5)*0.75+(q.g-0.5)*0.3)*uDetK.x+(m1-0.5)*0.11+((g1*0.62+g2*0.38)-0.5)*uTurf.w;
 vec3 b=vC.rgb*dt*mix(vec3(1.04,1.02,0.91),vec3(0.96,0.99,1.06),m2);
 float sb=mod(floor((p.x+20.0)*0.25),2.0)*2.0-1.0;
-b*=1.0-uTurf.x*sb*v.z*uTurf.z*clamp(1.0-v.y*1.2,0.0,1.0)*step(abs(p.x),20.0);
+b*=1.0-uTurf.x*sb*stripe*uTurf.z*step(abs(p.x),20.0);
 // Enine ikinci biçim yönü, nemli çimde lifler arasındaki ışık farkı.
 float crossCut=smoothstep(-0.045,0.045,abs(fract(p.y*0.125+0.25)-0.5)-0.25);
 b*=mix(0.947,1.053,crossCut);
 float wt=uWet*step(vC.a,0.25);b*=1.0-0.32*wt;
 float sm=0.0;
 if(uSnow>0.0){
-#ifdef TURF_FAST
+#ifdef DISTANT_SNOW
+float cover=vSnow.x;
+#elif defined(TURF_FAST)
 float cover=uWide>0.5?vCover:snowCover(p);
 #else
 float cover=snowCover(p);
@@ -7893,13 +7932,12 @@ float sh=1.0;
 vec4 light=vLight;
 #else
 float sh=shd();
-vec4 light=turfLight(vW,v,vC.a,wt,sh);
+vec4 light=turfLight(vW,-normalize(vR),vC.a,wt,sh);
 #endif
 vec3 c=b*(uSky+uSunC*max(uSun.y,0.0)*sh);
 if(sm>0.0)c+=uSunC*step(0.86,g1)*step(0.6,q.r)*sm*0.45*(0.4+0.6*sh);
 c+=uSunC*light.a*(uTurf.y*(0.25+1.5*g1*g1)+wt*(0.08+0.32*g2))*(0.55+0.45*sh)+light.rgb;
-float f=clamp((length(vR)-uFogR.x)/(uFogR.y-uFogR.x),0.0,1.0);
-gl_FragColor=vec4(mix(c,uFog,f*f*(3.0-2.0*f)),1.0);}`;
+gl_FragColor=vec4(mix(c,uFog,fog),1.0);}`;
 // sentetik çim dokusu (döşenebilir, 1 m): taranmış lifler, küme lekeleri, kauçuk granül; ortalaması 0,5'e çekilir
 function grassCanvas() {
   const N = 256, cv = document.createElement('canvas');
@@ -8128,7 +8166,7 @@ Object.assign(Game.prototype, {
     this.arenaProg = null;
     try { this.arenaProg = X.mkProg(ARENA_VS, ARENA_FS, ['aP', 'aN', 'aC']); }
     catch (err) { console.warn('[hs] standart tribün ışığına dönüldü', err && err.message); }
-    this.wideTurf = this.fastTurf = this.midTurf = null;
+    this.snowTurf = this.wideTurf = this.fastTurf = this.midTurf = null;
     if (this.turfProg) {
       const tint = X.directPitch && X.gl.getParameter(X.gl.MAX_VERTEX_TEXTURE_IMAGE_UNITS) > 0
         ? '#define FIELD_TINT\n' : '';
@@ -8139,6 +8177,11 @@ Object.assign(Game.prototype, {
       catch (err) { console.warn('[hs] standart gölgeli zemine dönüldü', err && err.message); }
       try { this.fastTurf = X.mkProg(tint + TURF_FAST_VS, tint + '#define TURF_FAST\n' + TURF_FS, ['aP', 'aN', 'aC']); }
       catch (err) { console.warn('[hs] hızlı zemin kullanılamıyor', err && err.message); }
+    }
+    if (this.fastTurf && X.directPitch && X.gl.getParameter(X.gl.MAX_VERTEX_TEXTURE_IMAGE_UNITS) > 0) {
+      const snow = '#define FIELD_TINT\n#define DISTANT_SNOW\n';
+      try { this.snowTurf = X.mkProg(snow + TURF_FAST_VS, snow + '#define TURF_FAST\n' + TURF_FS, ['aP', 'aN', 'aC']); }
+      catch (err) { console.warn('[hs] standart kar zeminine dönüldü', err && err.message); }
     }
     this.snowProg = X.mkProg(SNOW_VS, SNOW_FS, ['aS']);
     this.crowdJ = new Float32Array(3); this.crowdA = new Float32Array(3);
@@ -9201,13 +9244,14 @@ Object.assign(Game.prototype, {
   },
   drawGrass(turf, F, tod, fogA, fogB, side, snow, distant, mid) {
     const X = this.X, gl = X.gl;
-    useProg(X, turf, F, tod);
-    const tu = turf.u;
     // Sadece en uzak, düşük çözünürlüklü sahada tek mip düzeyi seç.
     // İki doku da kendi düzeyinde doğrusal süzülür.
     // Karlı sahada kar örtüsünü hesaplayan programı ve tüm taneleri koru.
     const compactSnow = snow && turf === this.fastTurf && this.athR?.fieldView &&
       this.view?.sub === 'live' && !this.rpOn && this.compactField();
+    if (compactSnow && this.snowTurf) turf = this.snowTurf;
+    useProg(X, turf, F, tod);
+    const tu = turf.u;
     const compact = compactSnow || (turf === this.wideTurf && this.compactField());
     if (tu.uFogR) gl.uniform2f(tu.uFogR, fogA, fogB);
     if (tu.uTurf) gl.uniform4f(tu.uTurf, 0.08, tod.stars ? 0.085 : 0.055, side || 1, 0.55);
