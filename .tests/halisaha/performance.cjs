@@ -3539,3 +3539,60 @@ test("Kale önü yükü geçici, hafif veya kesintili ise 760'ı korur", () => {
     assert.equal(goalAfterRise(1,mode).width(),760,mode);
   }
 });
+
+// 5'e 5 yağmur maçında 414–443. kareler. İlk ölçümde 72 aralığın
+// 19'u uzadı. İkinci ölçümde 30 aralığın 15'i iki yenileme sürdü.
+const secondGoalTimes = [
+  33.4,16.6,33.3,16.7,16.7,33.3,16.8,33.3,16.6,33.3,
+  33.4,16.6,33.4,16.6,16.7,33.3,16.7,33.4,16.6,33.3,
+  16.7,33.3,33.4,16.6,16.7,33.3,16.7,33.3,16.7,33.3
+];
+
+function secondGoalTrial(side, mode = "") {
+  const stage = measuredPitch();
+  stage.recover();
+  const play = (n,ms) => {
+    for (let i=0; i<n; i++) stage.q.step(ms,true,true,side*14);
+  };
+  const misses = mode==="küme" ? [0,0,7] : [2,2,3];
+  fieldIntervals(play,misses,0,mode==="hafif" ? [4,4,5] : [6,6,7]);
+  assert.equal(stage.width(),675);
+  assert.equal(stage.q.riseChecks,1);
+  return stage;
+}
+
+test("675'te aynı kalede yük ikinci ölçümde de sürerse 750 ms'de 608'e döner", () => {
+  for (const side of [-1,1]) {
+    const {q,width,feed} = secondGoalTrial(side);
+    for (const dt of secondGoalTimes.slice(0,-1)) q.step(dt,true,true,side*13);
+    assert.equal(width(),675);
+    assert.equal(q.drops,0);
+    q.step(secondGoalTimes.at(-1),true,true,side*12);
+    assert.equal(width(),608);
+    assert.equal(q.waitForStable,true);
+    feed(168,18);
+    assert.equal(width(),608);
+    feed(84,18);
+    assert.equal(width(),760);
+  }
+});
+
+test("İki dilime yayılmayan yük, yön değişimi veya sabit hız erken düşüş yapmaz", () => {
+  for (const mode of ["hafif","küme","yön","eksik","çıkış","ara","yuvarlama","tek dilim","seyrek","30 Hz"]) {
+    const {q,width} = secondGoalTrial(1,mode);
+    const times = secondGoalTimes.slice();
+    if (mode==="yuvarlama") times[10]=33.3;
+    if (mode==="tek dilim") [times[2],times[22]]=[times[22],times[2]];
+    if (mode==="seyrek") times.splice(25,5,16.7,16.6,16.7,16.6,16.7,16.6,16.7,16.6);
+    if (mode==="30 Hz") times.splice(0,times.length,...Array.from({length:23},(_,i)=>i%2?33.3:33.4));
+    if (times.reduce((sum,ms)=>sum+ms,0)<749.999) times.push(16.7);
+    for (const [i,ms] of times.entries()) {
+      let x=mode==="yön"?-13:13;
+      if (mode==="eksik" && i===7) x=null;
+      if (mode==="çıkış" && i===14) x=9;
+      q.step(ms,mode!=="ara" || i!==9,true,x);
+    }
+    if (mode!=="ara") assert.ok(q.elapsed>749.999,mode);
+    assert.equal(width(),675,mode);
+  }
+});

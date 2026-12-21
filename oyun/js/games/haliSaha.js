@@ -4510,7 +4510,7 @@ class PitchDensity {
     this.frames++;
     // Son girişi izle. Eksik kamera veya karşı kaleye sıçrama bu ölçümü geçersiz kılar.
     const testingRise = this.holdDetail && this.riseChecks === 2;
-    const testingMid = this.midStep && this.riseChecks === 2 && !this.waitForStable;
+    const testingMid = this.midStep && this.riseChecks > 0 && !this.waitForStable;
     const testingLow = this.waitForStable && this.level === 2 && !this.midStep;
     if ((testingMid || testingLow) && this.windowGoalSide !== null) {
       const distance = Math.abs(cameraX);
@@ -4585,14 +4585,19 @@ class PitchDensity {
     const trialLoad = this.waitForStable ? saturated : this.nearLimit * 3 > this.frames;
     const stalledTrial = this.drops > 0 && this.lastDropStart >= 100 &&
       (halfway ? this.firstMissEnd <= 250 : ms > 42 && this.firstMissEnd <= 500);
-    // 608 → 675 denemesinde kamera baştan beri aynı kale önündeyse
-    // 42 ms'lik takılmayı beklemeden de dön. Her iki dilimde dörtte
-    // birden fazla uzun kare ve toplamda en az %20 aşım olmalı.
-    const crowdedTrial = testingMid && halfway && !this.drops && this.goalRunMs === this.elapsed &&
-      this.firstMissEnd <= 250 && this.overBudget * 5 >= this.frames &&
-      this.firstSliceLong * 4 > this.firstSliceFrames &&
-      (this.nearLimit - this.firstSliceLong) * 4 > this.frames - this.firstSliceFrames;
-    const failedTrial = midLoad && this.riseChecks === 2 && trialLoad && (stalledTrial || crowdedTrial);
+    // 608 → 675 denemesinde kale önünde uzun kareler iki dilime de
+    // yayılmalı. İlk ölçümde %20 aşım ve dörtte bir uzun kare ara.
+    // Aynı kalede ilk ölçüm zaten yoğunsa %15 aşım yeter, ancak iki
+    // dilimin her birinde karelerin üçte birinden fazlası uzamalı.
+    const sameGoal = this.riseChecks === 1 && this.slow > 0 && this.midGoalSide !== 0 &&
+      this.midGoalSide === this.windowGoalSide;
+    const divisor = sameGoal ? 3 : 4;
+    const crowdedTrial = testingMid && halfway && (this.riseChecks === 2 || sameGoal) &&
+      !this.drops && this.goalRunMs === this.elapsed && this.firstMissEnd <= 250 &&
+      this.overBudget * 20 >= this.frames * (sameGoal ? 3 : 4) &&
+      this.firstSliceLong * divisor > this.firstSliceFrames &&
+      (this.nearLimit - this.firstSliceLong) * divisor > this.frames - this.firstSliceFrames;
+    const failedTrial = midLoad && trialLoad && ((this.riseChecks === 2 && stalledTrial) || crowdedTrial);
     // 675'te ilk ölçümdeki takılmadan sonra yaygın yük yeter. 675 → 760
     // denemesinde ikinci ölçümde de gerçek bir takılma ara. İlk 100 ms
     // içindeki tek takılmayı ve ara boyutu kaybeden ekranı dışarıda tut.
