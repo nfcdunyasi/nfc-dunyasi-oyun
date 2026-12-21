@@ -33,7 +33,7 @@ function field() {
   });
 }
 
-function timedControls(t) {
+function timedControls(t, browser = {}) {
   let now = 0;
   t.mock.method(performance, "now", () => now);
   const kicks = [];
@@ -42,7 +42,7 @@ function timedControls(t) {
     perf: { touch() {}, pause() {} }, takeControl() {}, pickMate: () => 2,
     windUp: (...args) => kicks.push(args),
   });
-  const page = { innerWidth: 390, innerHeight: 844, addEventListener() {} };
+  const page = { innerWidth: 390, innerHeight: 844, addEventListener() {}, ...browser };
   for (const k of ["pb","sbt","ubt","tbt","wrap","take","retry"]) {
     g.el[k] = {
       addEventListener(name, fn) { this[name] = fn; },
@@ -2231,4 +2231,26 @@ test("Geciken dokunuşta tek uyarı göster, yeni pasla veya süre sonunda kald�
   assert.equal(hint, null);
   send("sbt", "pointerup", 1180, 1170);
   assert.equal(kicks.length, 1);
+});
+
+test("Saha CSS ile kaymayı önlediğinde ikinci hareket dinleyicisi kurulmaz", t => {
+  const { g } = timedControls(t, {
+    PointerEvent: class {},
+    CSS: { supports: (prop, value) => prop === "touch-action" && value === "none" }
+  });
+  assert.match(src, /#ky\.hs\{[^}]*touch-action:none/);
+  assert.equal(g.el.wrap.touchmove, undefined);
+  assert.equal(typeof g.el.wrap.pointermove, "function");
+});
+
+test("Eski tarayıcıda saha kaymaz, panel ve ayarlar kayabilir", t => {
+  const { g } = timedControls(t, { PointerEvent: class {} });
+  const move = panel => {
+    let blocked = false;
+    g.el.wrap.touchmove({ target: { closest: sel => sel === ".card, dialog" && panel },
+      preventDefault() { blocked = true; } });
+    return blocked;
+  };
+  assert.equal(move(false), true);
+  assert.equal(move(true), false);
 });

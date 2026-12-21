@@ -2323,7 +2323,7 @@ class HSnd extends Snd {
 /* ============================ stil ============================ */
 const STYLE_HS = `
 /* Ekran dönerken düğme odağı sahayı kaydırmasın. Paneller kendi içinde kayar. */
-#ky.hs{background:#071022;overflow:clip}
+#ky.hs{background:#071022;overflow:clip;touch-action:none}
 #ky.hs .lt2{position:absolute;inset:0 0 36%;pointer-events:none;opacity:0;background:radial-gradient(ellipse 76% 106% at 38% -12%,#e6f4ffab,#a4d3ff59 41%,transparent 88%)}
 #ky.hs .hud .r1{gap:6px}
 #ky.hs .em-b:not(.side) b{width:36px;height:36px;font-size:23px;border-width:2px}
@@ -5516,8 +5516,12 @@ class Game {
     w.addEventListener('pointerup', this.onUp);
     w.addEventListener('pointercancel', this.onUp);
     w.addEventListener('lostpointercapture', this.onUp);
-    this.onTouch = (e) => { if (!e.target.closest('.card, dialog')) e.preventDefault(); };
-    w.addEventListener('touchmove', this.onTouch, { passive: false });
+    // Saha hareketlerini Pointer Events işler. Destekleyen tarayıcıda
+    // her sürükleme için ikinci bir iptal edilebilir olay bekletme.
+    if (!window.PointerEvent || !window.CSS?.supports?.('touch-action', 'none')) {
+      this.onTouch = e => { if (!e.target.closest('.card, dialog')) e.preventDefault(); };
+      w.addEventListener('touchmove', this.onTouch, { passive: false });
+    }
     const KM = { ArrowLeft: 'l', a: 'l', A: 'l', ArrowRight: 'r', d: 'r', D: 'r', ArrowUp: 'u', w: 'u', W: 'u', ArrowDown: 'd', s: 'd', S: 'd' };
     this.onKey = (e) => {
       if (this.lost || document.hidden || this.el.settings.open || e.target?.tagName === 'INPUT' || e.target?.tagName === 'TEXTAREA') return;
