@@ -9506,8 +9506,11 @@ Object.assign(Game.prototype, {
     // Önce opak yakın nesneler derinlik yazsın. Çevre, ağ ve yağmurdan önce tamamlanmalı.
     if (env) {
       if (lateGrass) this.drawGrass(turf, F, tod, fogA, fogB, c.side, snow, distant, mid);
-      const wideLive = lateGrass && !replay && v.sub === 'live' && !v.drill && !both;
-      const compact = (replay || lateGrass) && this.compactField();
+      // Karlı zeminin çizim sırası farklı olsa da uzaktaki çevre aynı sadelikte kalabilir.
+      const snowField = snow && this.athR.fieldView && !replay && !both && !v.drill &&
+        (v.sub === 'live' || v.sub === 'ko' || v.sub === 'fk') && this.compactPitch(Wp);
+      const wideLive = snowField || (lateGrass && !replay && v.sub === 'live' && !v.drill && !both);
+      const compact = snowField || ((replay || lateGrass) && this.compactField());
       // Santrada yeni bir programı ilk kez çalıştırma. Saha çizgileri ve
       // çevre aynı programı kullanır. Doku hesabını uDetK.w açıp kapatır.
       useProg(X, env, F, tod);

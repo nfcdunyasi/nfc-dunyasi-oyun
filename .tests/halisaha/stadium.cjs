@@ -1816,9 +1816,9 @@ test("Santradan oyuna geçerken aynı çevre programı çizgileri ve asfaltı ç
   const X = { gl }, W = { lines: {}, env: {} }, mt = { VP: {} };
   const render = Function("useProg", "drawPitchLines", "drawEnvironment", "plainEnvironment",
     "return function(X, W, mt, env, v, Wp) {" +
-    "const lateGrass=true, replay=false, both=false, compactSurface=true, F={cy:12}, " +
+    "const snow=false, lateGrass=true, replay=false, both=false, compactSurface=true, F={cy:12}, " +
     "tod={}, gl=X.gl, fogA=48, fogB=160;" +
-    part("      const wideLive = lateGrass", "\n    }\n    gl.depthMask(false);") +
+    part("      const snowField = snow", "\n    }\n    gl.depthMask(false);") +
     "}"
   )((x, program) => { x.cur = program; },
     (x, lines) => { assert.equal(lines, W.lines); calls.push(x.cur); },
@@ -2462,4 +2462,21 @@ test("Rastgele yağış maç saatiyle hazırlanır, yağmur ve kar aynı tamponu
   g.primeWeather();
   assert.equal(g.X.weatherMesh,mesh);
   assert.deepEqual(calls,[2,"mesh",[1,null],[2,null],1]);
+});
+
+test("Kar altında yalnızca uzak ve düşük çözünürlüklü maçta çevre dokusu sadeleşir", () => {
+  const choose = Function("v", "Wp", "replay", "both",
+    "const snow=true, lateGrass=false;" + part("      const snowField = snow", "      // Santrada yeni") +
+    "return !!(compact && wideLive)");
+  const game = {athR:{fieldView:true}, compactPitch:w => w <= 464, compactField:() => true};
+  for (const sub of ["live", "ko", "fk"]) {
+    assert.ok(choose.call(game, {sub}, 464));
+    assert.ok(!choose.call(game, {sub}, 675));
+    assert.ok(!choose.call(game, {sub, drill:true}, 464));
+    assert.ok(!choose.call(game, {sub}, 464, true));
+    assert.ok(!choose.call(game, {sub}, 464, false, true));
+  }
+  assert.ok(!choose.call(game, {sub:"goal"}, 464));
+  game.athR.fieldView = false;
+  assert.ok(!choose.call(game, {sub:"live"}, 464));
 });
