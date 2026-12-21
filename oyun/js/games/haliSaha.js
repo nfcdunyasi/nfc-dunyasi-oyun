@@ -2826,6 +2826,30 @@ class SkinMB {
     return N;
   }
 }
+// Oyuncunun köşelerini büyüyen bir sayı dizisine yazıp sonra
+// kopyalamak yerine çizicinin kullandığı hassasiyette tek tampon doldur.
+class FloatSkinMB extends SkinMB {
+  constructor(capacity) {
+    super();
+    this.v = new Float32Array(capacity * 15);
+  }
+  add(p, nn, c, uv, b) {
+    const i = this.n * 15;
+    if (i === this.v.length) {
+      const grown = new Float32Array(i * 2);
+      grown.set(this.v);
+      this.v = grown;
+    }
+    const v = this.v;
+    v[i] = p[0]; v[i+1] = p[1]; v[i+2] = p[2];
+    v[i+3] = nn[0]; v[i+4] = nn[1]; v[i+5] = nn[2];
+    v[i+6] = c[0]; v[i+7] = c[1]; v[i+8] = c[2]; v[i+9] = c[3] || 0;
+    v[i+10] = uv[0]; v[i+11] = uv[1];
+    v[i+12] = b[0]; v[i+13] = b[1]; v[i+14] = b[2];
+    this.slots.push(c.slot);
+    return this.n++;
+  }
+}
 function gridN(G, cen) {
   const R = G.length, S = G[0].length - 1;
   const P = (i, k) => G[Math.max(0, Math.min(R - 1, i))][((k % S) + S) % S].p;
@@ -2992,11 +3016,15 @@ function athPaint(o) {
 }
 
 // o: { skin, hairS, hairC, kit: { hex, trim, short, shortT, sock, sockT }, keeper, glove, boot: [ana, şerit], q, casual }
-function athGeo(o, detail = 'near', paint = athPaint(o)) {
+function athGeo(o, detail = 'near', paint = athPaint(o), direct = false) {
   const micro = detail === 'micro';
   const replay = detail === 'replay', distant = micro || detail === 'distant', far = distant || detail === 'far';
-  const mb = new SkinMB();
   const q = o.q || 1, ST = distant ? 8 : far ? 12 : replay ? 16 : q >= 1 ? 32 : 24, SL = far ? 8 : q >= 1 ? 16 : 12;
+  // Tüm saç biçimleri ve kaleciler için ölçülen en büyük köşe sayısını
+  // yukarı yuvarla. Profil genişlerse tampon gerektiğinde büyür.
+  const capacity = micro ? 540 : distant ? 620 : far ? 980 :
+    replay ? (q >= 1 ? 2600 : 2200) : (q >= 1 ? 5500 : 3400);
+  const mb = direct ? new FloatSkinMB(capacity) : new SkinMB();
   // Küçük tekrar görüntüsünde tüm eklem halkalarını ve kramponu koru.
   // Yalnız kesit çevresindeki örnekleri seyrekleştir.
   const sides = distant ? 6 : replay ? 8 : SL;
@@ -3156,6 +3184,7 @@ function athGeo(o, detail = 'near', paint = athPaint(o)) {
     const pt = loftY(PT, far ? 6 : 10, () => ({ c: HA, uv: UVW, b: b1(BN.head) }));
     mb.grid(pt.G, pt.cen);
   }
+  if (mb instanceof FloatSkinMB) mb.v = mb.v.subarray(0, mb.n * 15);
   return mb;
 }
 
@@ -3515,8 +3544,8 @@ class AthR {
   // Konum, normal, doku koordinatı ve kemik ağırlıkları kalıba ait.
   // Poz, forma dokusu, renk tamponu ve çizim dizileri her oyuncuda ayrı.
   makeShape(model, key, paint) {
-    const geo = athGeo(model, key, paint);
-    const gl = this.X.gl, source = new Float32Array(geo.v);
+    const geo = athGeo(model, key, paint, true);
+    const gl = this.X.gl, source = geo.v instanceof Float32Array ? geo.v : new Float32Array(geo.v);
     const bounds = skinBounds(source);
     const vertices = new Float32Array(geo.n * 11);
     for (let i = 0, j = 0; i < source.length; i += 15, j += 11) {

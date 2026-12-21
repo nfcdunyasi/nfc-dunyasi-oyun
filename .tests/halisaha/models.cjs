@@ -13,7 +13,7 @@ function part(start, end, s = src) {
 
 // Oyundaki gerçek ağ üreticisini, çizim seçimini ve tampon ömrünü WebGL olmadan sına.
 const calls = [];
-const { M, Ath, SkinMB, skinInFrame, skinBounds, JB, KY_R, clothGrain, athGeo, AthR, TEAM, KEEPER, BN, boxInFrame, drawStatic, staticMesh } =
+const { M, Ath, SkinMB, FloatSkinMB, skinInFrame, skinBounds, JB, KY_R, clothGrain, athGeo, AthR, TEAM, KEEPER, BN, boxInFrame, drawStatic, staticMesh } =
   Function("clamp", "lerp", "makeTexture", "drawMesh", "MB", [
     part("const M = {", "/* ============================ WebGL", read("kuryeYarisi.js")),
     part("const hexRGB =", "\n", read("kuryeYarisi.js")),
@@ -26,7 +26,7 @@ const { M, Ath, SkinMB, skinInFrame, skinBounds, JB, KY_R, clothGrain, athGeo, A
     part("const ATH_SKIN =", "// ---------- iskelet pozu"),
     "const ONE = [], ONE_M = [], ONE3 = [1,1,1];",
     part("function staticMesh(", "function envModel("),
-    "return { M, Ath, SkinMB, skinInFrame, skinBounds, JB, KY_R, clothGrain, athGeo, AthR, TEAM, KEEPER, BN, boxInFrame, drawStatic, staticMesh }"
+    "return { M, Ath, SkinMB, FloatSkinMB, skinInFrame, skinBounds, JB, KY_R, clothGrain, athGeo, AthR, TEAM, KEEPER, BN, boxInFrame, drawStatic, staticMesh }"
   ].join("\n"))((x, lo, hi) => Math.min(hi, Math.max(lo, x)), (a, b, k) => a + (b-a)*k,
     () => ({}), (_, r) => calls.push([r.o, r.n]),
     class { d = []; build() { return { b: {}, n: this.d.length / 10, kind: "lit" }; } });
@@ -1093,4 +1093,30 @@ test("Birim halka aynı kesiti yeniden kullanır, farklı üsleri ve dikişleri 
   assert.equal(sample(6, 1, 1).length, 7);
   assert.deepEqual(sample(8, 1, 2), b);
   assert.equal(calls, 22);
+});
+
+test("Oyuncu modelinin doğrudan yazılan tamponu tüm saç ve kalite seçeneklerinde aynı köşeleri taşır", () => {
+  for (const q of [0.7, 1]) for (const keeper of [false, true]) {
+    for (const hair of ["short","bob","curly","bun","spiky","long","buzz"]) {
+      const opts = model(keeper,hair,q);
+      for (const key of ["micro","distant","far","replay","near"]) {
+        const raw = athGeo(opts,key), packed = athGeo(opts,key,undefined,true);
+        assert.ok(packed.v instanceof Float32Array);
+        assert.deepEqual(packed.v, new Float32Array(raw.v));
+        assert.deepEqual(packed.ix, raw.ix);
+        assert.deepEqual(packed.slots, raw.slots);
+      }
+    }
+  }
+});
+
+test("Köşe tamponu büyüdüğünde önceki köşeler ve renk sırası korunur", () => {
+  const raw = new SkinMB(), packed = new FloatSkinMB(1);
+  for (let i = 0; i < 5; i++) {
+    const color = Object.assign([0.25,0.3,1,-0.1], {slot:i});
+    const args = [[i,0.1,-1],[0,1,0],color,[0.2,0.7],[0,1,0.5]];
+    assert.equal(packed.add(...args), raw.add(...args));
+  }
+  assert.deepEqual(packed.v.subarray(0,packed.n*15), new Float32Array(raw.v));
+  assert.deepEqual(packed.slots, raw.slots);
 });
