@@ -2571,7 +2571,7 @@ const STYLE_HS = `
 #ky.hs .hs-controls header{display:flex;align-items:center;justify-content:space-between;font-weight:900;font-size:18px;margin-bottom:10px}
 #ky.hs .hs-controls button{padding:9px 14px;font-size:14px;font-weight:800;border-radius:12px;background:#ffda5a;color:#101c30}
 #ky.hs .hs-controls label{display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:700;font-size:14px;border-top:1px solid #ffffff26;padding:5px 0}
-#ky.hs .hs-controls select{background:#263750;color:#fff;font:inherit;border-radius:10px;padding:8px;min-width:44%}
+#ky.hs .hs-controls select{color-scheme:dark;background:#263750;color:#fff;font:inherit;border-radius:10px;padding:8px;min-width:44%}
 #ky.hs .hs-controls p{font-size:13px;line-height:1.45;color:#cfdbea;margin:8px 0 0}
 #ky.hs .hs-controls b{color:#ffda5a}
 #ky.hs .hs-perf{margin:5px 0;background:#071323;border-radius:12px;padding:0 10px;font-size:14px}
