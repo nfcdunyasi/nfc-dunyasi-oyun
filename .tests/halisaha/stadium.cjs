@@ -1972,3 +1972,52 @@ test("Küçük sahada darbe ve tekrar tam fileye döner, süresi dolan dalga kü
     check(true);
   }
 });
+
+test("Beyaz ve turuncu top tek indis tamponunda aynı dış yüzleri kullanır", () => {
+  const { ballGrid, buildBalls } = Function("MB", [
+    part("const hexRGB =", "\n", engine), part("const C = (h,", "\n", engine),
+    part("function buildIndexed(", "function bindSurface("),
+    part("const ICO =", "/* ============================ ses"),
+    "return {ballGrid,buildBalls}"
+  ].join("\n"))(MB);
+  const uploads = [];
+  const X = { gl:{createBuffer:()=>({}), bindBuffer(){}, bufferData(_,data){ uploads.push(data); }} };
+  const [normal,snow] = buildBalls(X);
+  assert.equal(uploads.length,1);
+  assert.ok(normal.ib);
+  assert.equal(normal.ib,snow.ib);
+  assert.notDeepEqual(normal.b,snow.b);
+  for (const [variant,mesh] of [[false,normal],[true,snow]]) {
+    const {mb,ix} = ballGrid(variant);
+    assert.equal(mesh.count,ix.length);
+    assert.deepEqual(mesh.b,mb.d);
+    assert.deepEqual(uploads[0],ix);
+    for (let i=0; i<ix.length; i+=3) {
+      const [a,b,c] = [0,1,2].map(j=>mesh.b.slice(ix[i+j]*10,ix[i+j]*10+3));
+      const [x,y,z] = b.map((v,j)=>v-a[j]), [u,v,w] = c.map((n,j)=>n-a[j]);
+      assert.ok(a[0]*(y*w-z*v)+a[1]*(z*u-x*w)+a[2]*(x*v-y*u)>0, "ters yüz " + i/3);
+    }
+  }
+});
+
+test("Geniş çekimde topun arka yüzleri elenir, sonraki çizime sızmaz", () => {
+  const gl = {CULL_FACE:1, enable(k){this.active=k;}, disable(){this.active=0;}, active:0};
+  const X = {gl}, mesh = {}, model = {};
+  let fail = false;
+  const seen = [];
+  const draw = Function("drawIndexed",part("function drawBall(", "// top: klasik") + "return drawBall;")(
+    (ctx,m,pose) => {
+      assert.equal(ctx,X);
+      assert.equal(m,mesh);
+      assert.equal(pose,model);
+      seen.push(gl.active);
+      if (fail) throw Error("kesinti");
+    });
+  draw(X,mesh,model,false);
+  draw(X,mesh,model,true);
+  draw(X,mesh,model,false);
+  assert.deepEqual(seen,[0,1,0]);
+  fail = true;
+  assert.throws(()=>draw(X,mesh,model,true), /kesinti/);
+  assert.equal(gl.active,0);
+});

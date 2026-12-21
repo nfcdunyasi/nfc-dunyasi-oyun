@@ -1868,6 +1868,23 @@ function ballGrid(snow) {
   ballModel(mb, snow);
   return { mb, ix: new Uint16Array(mb.indices) };
 }
+function buildBalls(X) {
+  // Kar yalnızca renkleri değiştirir. İki top aynı yüzleri kullanır.
+  const normal = buildIndexed(X, ballGrid(false));
+  const snow = ballGrid(true).mb.build(X);
+  snow.ib = normal.ib;
+  snow.count = normal.count;
+  return [normal, snow];
+}
+function drawBall(X, mesh, model, wide) {
+  // Geniş kamerada top kapalı bir küre. Kaleye ve fileye geçerken
+  // yüz elemeyi açık bırakma. Yakın çekim ve gölge iki tarafı da çizer.
+  if (!wide) return drawIndexed(X, mesh, model);
+  const gl = X.gl;
+  gl.enable(gl.CULL_FACE);
+  try { drawIndexed(X, mesh, model); }
+  finally { gl.disable(gl.CULL_FACE); }
+}
 // top: klasik beyaz-siyah; karda turuncu (karlı zeminde görünsün)
 function ballModel(mb, snow = false) {
   const Wt = C(snow ? '#ff7417' : '#f7f7f3', -0.55), Bk = C(snow ? '#1a1b22' : '#16171c', -0.55), Sm = C(snow ? '#d9561a' : '#b9bcc4', -0.4);
@@ -7845,8 +7862,7 @@ Object.assign(Game.prototype, {
     this.makeAds();
     this.W = null;
     this.sh = null;
-    this.ballM = buildIndexed(X, ballGrid(false));
-    this.ballMS = buildIndexed(X, ballGrid(true));
+    [this.ballM, this.ballMS] = buildBalls(X);
   },
   makeAds() {
     const X = this.X;
@@ -8987,7 +9003,7 @@ Object.assign(Game.prototype, {
       drawPitchLines(X, W.lines, mt.VP);
       drawEnvironment(X, W.env, mt.VP, false, F);
     }
-    drawIndexed(X, snow ? this.ballMS : this.ballM, this.ballMat(mt.c, replay?.ball));
+    drawBall(X, snow ? this.ballMS : this.ballM, this.ballMat(mt.c, replay?.ball), this.athR.fieldView);
     if (X.shdOff && this.arenaProg) {
       useProg(X, this.arenaProg, F, tod);
       gl.uniform2f(this.arenaProg.u.uFogR, fogA, fogB);
@@ -9972,10 +9988,9 @@ Object.assign(Game.prototype, {
         this.freeWorld();
         this.ents.forEach((e) => this.freeEnt(e));
         if (this.sh) [this.sh.upper, this.sh.fore, this.sh.lids, ...this.sh.all()].forEach((mm) => freeMesh(this.X, mm));
-        for (const mesh of [this.ballM, this.ballMS]) {
-          freeMesh(this.X, mesh);
-          if (mesh?.ib) this.X.gl.deleteBuffer(mesh.ib);
-        }
+        freeMesh(this.X, this.ballM);
+        freeMesh(this.X, this.ballMS);
+        if (this.ballM?.ib) this.X.gl.deleteBuffer(this.ballM.ib);
         Object.values(this.tex || {}).forEach((t) => t && this.X.gl.deleteTexture(t));
         if (this.X.weatherMesh) {
           this.X.gl.deleteBuffer(this.X.weatherMesh.b);
