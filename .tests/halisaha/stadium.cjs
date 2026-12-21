@@ -2016,3 +2016,22 @@ test("İki top için küre ve desen yalnız bir kez hesaplanır", () => {
   assert.equal(grid.mb.d.length,grid.mb.snow.d.length);
   assert.notDeepEqual(grid.mb.d,grid.mb.snow.d);
 });
+
+test("Küçük saha tamponunda yağmur aynı tohumların ilk yarısını çizer", () => {
+  const {drawRain} = Function("bindWeather", "return ({" +
+    part("  drawRain(F,", "  // kar taneleri") + "})")(() => {});
+  const calls = [];
+  const gl = new Proxy({drawElements:(_,n,t,offset)=>calls.push([n/6,offset])},
+    {get:(o,k)=>o[k] ?? (()=>{})});
+  const g = {X:{gl},rainProg:{u:{}},splProg:{u:{}},q:{lv:6},athR:{fieldView:true}};
+  for (const [lv,field,pixels,rain,splash] of [
+    [6,true,464*214,350,80], [6,true,540*260,350,80],
+    [6,true,540*260+1,700,160], [6,false,464*214,700,160],
+    [5,true,464*214,700,160], [2,false,464*214,1500,360],
+    [6,true,367*206,350,80]
+  ]) {
+    g.q.lv=lv; g.athR.fieldView=field;
+    drawRain.call(g,{},{},{},pixels);
+    assert.deepEqual(calls.splice(0),[[splash,1500*6*2],[rain,0]]);
+  }
+});

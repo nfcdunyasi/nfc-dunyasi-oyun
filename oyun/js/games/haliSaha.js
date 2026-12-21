@@ -9293,7 +9293,7 @@ Object.assign(Game.prototype, {
     drawDynamic(X, X.dyn, this.pB, nb, true);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     drawDynamic(X, X.dyn2, this.pA, na, false);
-    if (rain) this.drawRain(F, tod, c);
+    if (rain) this.drawRain(F, tod, c, Wp * Hp);
     else if (snow) this.drawSnow(F, tod, c);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
@@ -9343,7 +9343,7 @@ Object.assign(Game.prototype, {
     }
   },
   // yağmur çizgileri + zemin halkaları (alfa harmanlı, derinlik yazmaz)
-  drawRain(F, tod, c) {
+  drawRain(F, tod, c, pixels) {
     const X = this.X, gl = X.gl, lv = Math.max(this.eco ? 4 : 0, this.q?.lv || 0);
     bindWeather(X);
     const tt = this.time % 600, lt = this.ltK || 0;
@@ -9357,8 +9357,11 @@ Object.assign(Game.prototype, {
       gl.uniform3f(u.uC, c.lx, 0, c.lz); gl.uniform1f(u.uT, tt); gl.uniform3fv(u.uCol, col);
       gl.drawElements(gl.TRIANGLES, count * 6, gl.UNSIGNED_SHORT, first * 6 * Uint16Array.BYTES_PER_ELEMENT);
     };
-    draw(this.splProg, 1500, lv >= 3 ? 160 : 360);
-    draw(this.rainProg, 0, lv >= 3 ? 700 : 1500);
+    // Küçük tamponun geniş açısında aynı tohum dizisini kısalt.
+    // Yakın kamera ve tekrarlar bütün damlaları korur.
+    const sparse = lv === 6 && this.athR.fieldView && pixels <= 540 * 260;
+    draw(this.splProg, 1500, sparse ? 80 : lv >= 3 ? 160 : 360);
+    draw(this.rainProg, 0, sparse ? 350 : lv >= 3 ? 700 : 1500);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
     X.lastBuf = null; X.cur = null;
   },
