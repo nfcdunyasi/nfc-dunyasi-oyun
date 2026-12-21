@@ -3121,3 +3121,80 @@ test("İki ayrı takılma yoksa veya yükseliş kesilirse 760 piksel denemesini 
     assert.equal(q.frames,times.length,mode);
   }
 });
+
+test("WebGL geri geldiğinde yalnızca önceki tek örnekli sahayı yeni bağlamda kurar", () => {
+  const begin = src.slice(src.indexOf("  beginSurface(w, h) {"),src.indexOf("  initGL() {"));
+  const restore = src.slice(src.indexOf("  restore() {"),src.indexOf("  dispose() {",src.indexOf("  restore() {")));
+  class Surface {
+    begin(w,h) { this.fb = [w,h]; return true; }
+    release() { this.fb = null; }
+  }
+  const make = () => ({gl:{getContextAttributes:()=>({antialias:true}),bindFramebuffer(){}},shdOff:true,postOff:true});
+  const methods = Function("MatchSurface","makeGL","Res","return ({"+begin+restore+"})")(Surface,make,class {});
+  for (const mode of ["etkin","boş","kalite","kenar"]) {
+    const g = {...methods, X:make(), q:{lv:6}, el:{}, ents:[], initGL(){}, syncInterruption(){},
+      vw:844, pitchDensity:{level:2}};
+    if (mode!=="boş") assert.equal(g.beginSurface(675,312),true);
+    const old = g.X.surface;
+    g.pitchDensity.level = 1;
+    g.restore();
+    assert.equal(g.lost,false);
+    if (mode==="kalite") g.q.lv=0;
+    if (mode==="kenar") g.X.gl.getContextAttributes=()=>({antialias:false});
+    assert.equal(g.beginSurface(760,351),mode==="etkin",mode);
+    if (mode==="etkin") {
+      assert.notEqual(g.X.surface,old);
+      assert.deepEqual(g.X.surface.fb,[760,351]);
+    }
+    g.q.lv=0;
+    assert.equal(g.beginSurface(760,351),false);
+    g.q.lv=6;
+    assert.equal(g.beginSurface(760,351),false);
+  }
+});
+
+// Yağmurlu maçta 763–820. kare aralıkları. Uzun karelerin sayısı
+// son iki yarım saniyede baskın, ilk dilimde 22 aralıktan yalnızca 9'u uzun.
+const boxFinish = [
+  16.7,16.7,33.2,16.8,16.6,16.7,33.3,33.3,16.7,16.7,33.3,16.6,33.4,16.6,16.7,33.4,33.3,16.7,16.6,33.4,33.2,16.7,
+  50,33.4,33.3,16.6,33.4,33.4,16.6,33.3,16.7,33.3,16.6,33.5,33.2,16.7,33.4,33.3,16.7,
+  33.3,16.6,33.3,16.7,33.4,33.3,33.3,33.4,33.3,33.4,16.6,33.3,33.3,16.7,33.4,16.6,33.3,33.4
+];
+
+test("760 pikselde kale önünde son iki dilimde yoğunlaşan yükü ilk ölçümde karşılar", () => {
+  for (const side of [-1,1]) {
+    const {q,width,feed} = steadyPitch();
+    for (const [i,ms] of boxFinish.entries()) {
+      assert.equal(width(),760);
+      q.step(ms,true,true,side*(i<10 ? 9 : 13));
+    }
+    assert.equal(width(),675);
+    assert.equal(q.waitForStable,true);
+    assert.equal(q.frames,0);
+    feed(168,18);
+    assert.equal(width(),675);
+    feed(84,18);
+    assert.equal(width(),760);
+  }
+});
+
+test("Kale önünde geçici yük, yuvarlama ve kamera değişikliği ayrıntıyı düşürmez", () => {
+  for (const mode of ["orta","karşı kale","kamera yok","yeni giriş","takılmasız","seyrek","başta","mola","dar","sabit"]) {
+    const {q,width} = steadyPitch();
+    const times = [...boxFinish];
+    if (mode==="takılmasız") times.splice(22,1,33.4,16.6);
+    if (mode==="seyrek") for (const i of [23,26,27,43]) times[i]=33.3;
+    if (mode==="başta") times.reverse();
+    if (mode==="sabit") times.fill(33.4);
+    for (const [i,ms] of times.entries()) {
+      if (mode==="mola" && i===32) q.step(17,false,true);
+      if (mode==="dar" && i===32) q.fit(1.1,640,280);
+      let x=13;
+      if (mode==="orta" || (mode==="yeni giriş" && i<44)) x=7;
+      if (mode==="karşı kale" && i>=44) x=-13;
+      if (mode==="kamera yok") x=null;
+      q.step(ms,true,true,x);
+    }
+    assert.equal(width(),760,mode);
+  }
+});

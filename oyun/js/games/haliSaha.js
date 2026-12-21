@@ -4518,7 +4518,7 @@ class PitchDensity {
     if (this.holdDetail && !this.riseChecks) {
       this.sliceBalance += ms > 25 && ms <= 42 ? 1 : -1;
       if (Math.floor((this.elapsed - ms + 1e-6) / 500) < Math.floor((this.elapsed + 1e-6) / 500)) {
-        if (this.sliceBalance > 0) this.busySlices++;
+        this.busySlices = this.sliceBalance > 0 ? this.busySlices + 1 : 0;
         this.sliceBalance = 0;
       }
     }
@@ -4667,9 +4667,13 @@ class PitchDensity {
     const fieldPressure = this.holdDetail && !this.riseChecks && underLoad && spread && this.drops > 0;
     const repeatedField = this.fieldPressure && fieldPressure && this.drops >= 2;
     this.fieldPressure = fieldPressure;
-    // Tekrar sonrasında üç dilimde de iki yenileme süren kareler baskınsa
-    // ve gerçek bir takılma da varsa kale önünde bir ölçüm daha bekleme.
-    const persistentLoad = this.holdDetail && (sustained || (this.busySlices === 3 && this.drops > 0 && spread));
+    // Kale önüne girerken ilk dilim daha hafif olabilir. Son iki dilimde
+    // uzun kareler baskınsa, aynı kalede ve en az %20 aşımda bekleme.
+    const crowdedFinish = this.busySlices === 2 && saturated && this.overBudget * 5 >= this.frames &&
+      Number.isFinite(this.approachX) && Math.abs(this.approachX) >= 10 &&
+      Number.isFinite(cameraX) && Math.sign(this.approachX) * cameraX >= 10;
+    const persistentLoad = this.holdDetail && (sustained ||
+      ((this.busySlices === 3 || crowdedFinish) && this.drops > 0 && spread));
     const returnToMid = (this.fieldStall || persistentLoad || repeatedField) && fieldStall && this.slow < 2 && mean <= 37.5;
     // Ara boyutta ilk ölçümde uzun kareler dörtte birin hemen altında
     // kalabilir. Altı yarım saniyeye de yayılan aşım, ikinci ölçümde
@@ -7693,7 +7697,9 @@ Object.assign(Game.prototype, {
     // ayrıntısı yeni kademeyi izlesin, yakın çekimler kendi ayarında kalsın.
     const smallField = lv === 5 && this.view?.phase === 'play' && !this.rpOn &&
       (this.view.sub === 'live' || this.view.sub === 'ko') && w <= Math.round(this.vw * 0.72);
-    const low = X.shdOff && (smallField || this.compactPitch(w) || (lv === 6 && X.surface?.fb));
+    const keepSurface = lv === 6 && (X.surface?.fb || X.resumeSurface);
+    X.resumeSurface = false;
+    const low = X.shdOff && (smallField || this.compactPitch(w) || keepSurface);
     if ((!low && !heavy) || !X.postOff) {
       if (X.surface?.fb) X.surface.release();
       return false;
@@ -9851,7 +9857,11 @@ Object.assign(Game.prototype, {
   },
   restore() {
     try {
+      // Eski WebGL nesneleri kullanılamaz. İlk çizimde yalnızca önceki
+      // tek örnekli saha seçimini koru ve tamponu yeni bağlamda oluştur.
+      const resumeSurface = !!(this.X?.surface?.fb || this.X?.resumeSurface);
       this.X = makeGL(this.el.cv);
+      this.X.resumeSurface = resumeSurface;
       this.res = new Res(this.X, this.brand);
       this.lost = false;
       this.W = null; this.sh = null;
