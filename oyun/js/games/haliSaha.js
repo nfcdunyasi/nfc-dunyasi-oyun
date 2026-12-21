@@ -901,10 +901,18 @@ function goalNetModel(mb, s) {
     if (v) vertex(back(z, GH * 0.82), GH * 0.82, z, z, 0);
     else vertex(0.02, GH, z, z, GD);
   });
-  for (const side of [-1, 1]) panel(1, N, (u, v) => {
-    const y = v * GH, x = GD * (1 - Math.max(0, (y - GH * 0.82) / (GH * 0.18)) * 0.99);
-    vertex(u ? x : 0.02, y, side * GW / 2, u * GD, y);
-  });
+  // Yan file sabit bir düzlem. Arka yüzün bittiği yükseklikte
+  // tavanla birleşsin, eğimde de file gözleri aynı ölçüde kalsın.
+  for (const side of [-1, 1]) {
+    const k = mb.d.length / 8, z = side * GW / 2;
+    const front = 0.02, shoulder = GH * 0.82;
+    vertex(front, 0, z, 0, 0);
+    vertex(GD, 0, z, GD - front, 0);
+    vertex(GD, shoulder, z, GD - front, shoulder);
+    vertex(front, shoulder, z, 0, shoulder);
+    vertex(front, GH, z, 0, GH);
+    ix.push(k, k + 1, k + 2, k, k + 2, k + 3, k + 3, k + 2, k + 4);
+  }
   return { mb, ix: new Uint16Array(ix), backCount };
 }
 // projektör direği: köşelerde, sahaya dönük lamba bankı (parlayan lambalar)
@@ -1252,7 +1260,7 @@ function drawNet(X, mesh, alpha, tint) {
 const FENCE_TINT = [0.85, 1, 0.9];
 function visibleGoalNet(net, vp, k, moving) {
   if (!boxInFrame(GOAL_NET_BOUNDS[k], vp)) return false;
-  // Duran filede 12 arka sütun, tavan ve iki yan yüz ayrı sınanır.
+  // Duran filede 12 arka sütun, tavan ve yan yüz çifti ayrı sınanır.
   // Darbe boyunca köşeler yer değiştirir. Tekrarda da tam ağı kullan.
   if (!moving) return visibleQuads(net, vp);
   net.range.o = 0;

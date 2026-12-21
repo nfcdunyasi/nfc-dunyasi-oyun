@@ -405,13 +405,13 @@ test("İki kalenin ağı en sert darbenin salınımında bile çizim sınırınd
   for (const side of [-1,1]) {
     const net=new MB("tex");
     const { ix } = goalNetModel(net,side);
-    assert.equal(net.d.length / 8, 13 * 13 + 3 * 2 * 13);
+    assert.equal(net.d.length / 8, 13 * 13 + 2 * 13 + 2 * 5);
     assert.ok(net.d.every(Number.isFinite));
-    assert.equal(ix.length, (12 * 12 + 3 * 12) * 6);
+    assert.equal(ix.length, (12 * 12 + 12) * 6 + 2 * 9);
     assert.equal(new Set(ix).size, net.d.length / 8);
     // Dört yüz birbirine UV ile yapışmamalı. Köşe sırası ve doku yönü sabit.
     let offset = 0, base = 0;
-    for (const [cols, rows] of [[12,12],[12,1],[1,12],[1,12]]) {
+    for (const [cols, rows] of [[12,12],[12,1]]) {
       for (let i=0; i<cols; i++) for (let j=0; j<rows; j++) {
         const a = base + i * (rows + 1) + j, b = a + rows + 1;
         assert.deepEqual([...ix.subarray(offset,offset+6)], [a,b,b+1,a,b+1,a+1]);
@@ -420,6 +420,23 @@ test("İki kalenin ağı en sert darbenin salınımında bile çizim sınırınd
         offset += 6;
       }
       base += (rows + 1) * (cols + 1);
+    }
+    const xyz = i => net.d.slice(i*8,i*8+3);
+    for (const j of [0,1]) {
+      const roof = 169 + j*24, back = j*156;
+      const [a,b,c,d,e] = Array.from({length:5},(_,i)=>base+i);
+      assert.deepEqual([...ix.slice(offset,offset+9)], [a,b,c,a,c,d,d,c,e]);
+      assert.deepEqual(xyz(b),xyz(back));
+      assert.deepEqual(xyz(c),xyz(back+12));
+      assert.deepEqual(xyz(c),xyz(roof+1));
+      assert.deepEqual(xyz(e),xyz(roof));
+      for (const i of [a,b,c,d,e]) {
+        const [x,y,z] = xyz(i);
+        assert.equal(z, (j ? 1 : -1)*HS.GW/2);
+        assert.ok(Math.abs(net.d[i*8+6]*0.64 - (Math.abs(x)-HS.HX-0.02)) < 1e-6);
+        assert.ok(Math.abs(net.d[i*8+7]*0.64 - y) < 1e-6);
+      }
+      base+=5; offset+=9;
     }
     const {lo,hi}=GOAL_NET_BOUNDS[side>0?1:0];
     for (let i=0;i<net.d.length;i+=8) for (let k=0;k<3;k++) {
@@ -1804,7 +1821,7 @@ test("Duran file kadraj sınırında indeks sırasını korur, darbe ve tekrar t
     const X = stadiumContext(false), k = side < 0 ? 0 : 1;
     const net = buildNet(X, goalNetModel(new MB("tex"), side), 12);
     const data = net.b.data, ix = net.ib.data;
-    assert.equal(net.parts.length,15);
+    assert.equal(net.parts.length,14);
     let seen = 0, clipped = 0;
     for (let i = -15; i <= 15; i++) {
       M.look(V, side * 14, 1.8, 0, side * 21, 1, i / 2);
@@ -1910,8 +1927,8 @@ test("Küçük saha filesi aynı tamponlarda yalnız arka sıraları azaltır, t
     assert.ok(small);
     assert.equal(small.b, net.b);
     assert.equal(small.ib, net.ib);
-    assert.equal(net.count, 360 * 3);
-    assert.equal(small.range.n, 168 * 3);
+    assert.equal(net.count, 318 * 3);
+    assert.equal(small.range.n, 126 * 3);
     assert.deepEqual(ix.slice(0, net.count), model.ix);
     let next = net.count;
     for (const [i, part] of net.parts.entries()) {
@@ -1948,7 +1965,7 @@ test("Küçük sahada darbe ve tekrar tam fileye döner, süresi dolan dalga kü
     const check = (small, power=0) => {
       X.calls.length=0;
       game.render({VP}, {},48,160,1);
-      assert.deepEqual(X.calls, small ? [[1080,504]] : [[0,1080]]);
+      assert.deepEqual(X.calls, small ? [[954,378]] : [[0,954]]);
       assert.equal(X.hits.at(-1)[3], power);
     };
     game.time=10;
