@@ -3777,3 +3777,52 @@ test("760 denemesinde kaleye vardıktan sonra yük ve yeni takılma birlikte sü
     assert.equal(width(),mode==="sağ" || mode==="sol" ? 675 : 760,mode);
   }
 });
+
+// Yağmurlu 5'e 5, santradan sonraki ilk ölçüm. Üç yarım saniyede
+// sırasıyla 9/21, 7/24 ve 7/23 uzun aralık, toplam sekiz aşım.
+const restartTimes = [
+  16.6,33.3,16.7,33.3,16.7,16.7,16.6,33.3,33.3,16.7,33.4,33.3,16.7,16.6,16.7,33.4,16.6,
+  16.6,33.4,33.3,16.8,16.6,16.6,16.7,33.3,16.7,16.7,16.7,33.2,16.7,16.7,16.7,33.3,16.7,
+  16.7,33.2,16.8,16.6,33.4,16.6,33.3,16.7,33.4,16.6,16.7,33.3,16.7,16.6,16.7,16.6,33.4,
+  16.7,16.6,33.4,16.6,16.7,33.3,16.6,16.7,33.4,16.7,33.3,16.6,16.7,16.7,33.3,16.7,16.6
+];
+
+test("Santra sonrası 675 pikselde yük üç dilimde de sürüyorsa ilk ölçümde geri döner", () => {
+  for (const side of [-1,1]) {
+    const {q,width,feed,recover} = measuredPitch();
+    recover();
+    feed(9,17);
+    q.step(17,false,true);
+    assert.equal(q.riseChecks,0);
+    for (const [i,ms] of restartTimes.entries()) {
+      assert.equal(width(),675);
+      q.step(ms,true,true,side*(7-i/10));
+    }
+    assert.equal(width(),608);
+    assert.equal(q.waitForStable,true);
+    feed(168,18);
+    assert.equal(width(),608);
+    feed(84,18);
+    assert.equal(width(),760);
+  }
+});
+
+test("Santra yükünü yalnız ilk tam ölçümde ara, toparlanma ve tek kümeyi ayır", () => {
+  for (const mode of ["yük","hafif","toparlanma","küme","seyrek","mola","30 Hz","sonraki","kayıp","kale"]) {
+    const {q,width,recover} = measuredPitch();
+    recover();
+    q.step(17,false,true);
+    let x = 0;
+    const feed = (n,ms) => { for (let i=0; i<n; i++) q.step(ms,true,true,x); };
+    if (mode==="sonraki") for (const n of [2,2,2]) midInterval(feed,5,n);
+    const longs = mode==="toparlanma" ? [11,8,5] : mode==="hafif" ? [7,7,7] : [8,8,8];
+    const misses = mode==="küme" ? [0,8,0] : mode==="seyrek" ? [2,2,2] : [3,3,3];
+    if (mode==="30 Hz") feed(45,1000/30);
+    else for (const [i,long] of longs.entries()) {
+      if (mode==="mola" && i===2) q.step(17,false,true);
+      x = i!==1 ? 0 : mode==="kayıp" ? null : mode==="kale" ? -11 : 0;
+      midInterval(feed,long,misses[i]);
+    }
+    assert.equal(width(),mode==="yük" ? 608 : 675,mode);
+  }
+});

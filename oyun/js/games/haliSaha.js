@@ -4436,6 +4436,7 @@ class PitchDensity {
     this.missPeriods = this.riseMisses = 0;
     this.firstSliceFrames = this.firstSliceLong = 0;
     this.sliceBalance = this.busySlices = 0;
+    this.resumedMid = false;
     this.steady30 = true;
   }
   // Küçük sahada 6 → 5 geçişinde önce çözünürlük artsın. Üç yarım
@@ -4505,10 +4506,13 @@ class PitchDensity {
     if (!lowest) { this.level = 0; this.midStep = this.waitForStable = this.holdDetail = false; }
     if (!lowest || !active || ms <= 0 || ms > 500) {
       this.resetSamples();
+      this.resumedMid = this.midStep;
       return;
     }
     this.elapsed += ms;
     this.frames++;
+    // Santrayı izleyen ölçüm yalnız kamera orta sahada kaldıkça geçerli.
+    if (this.resumedMid && (!Number.isFinite(cameraX) || Math.abs(cameraX) >= 10)) this.resumedMid = false;
     // Son girişi izle. Eksik kamera veya karşı kaleye sıçrama bu ölçümü geçersiz kılar.
     const testingRise = this.holdDetail && this.riseChecks === 2;
     const testingField = this.holdDetail && this.riseChecks === 1 && this.fieldGoalSide !== 0;
@@ -4539,10 +4543,10 @@ class PitchDensity {
       this.firstSliceFrames = this.frames;
       this.firstSliceLong = this.nearLimit;
     }
-    // Hafif süzmede her yarım saniyeyi ayrı değerlendir. Tek takılma
-    // çoğunluğu değiştirmesin, yalnız 25–42 ms aralıklarını say.
-    if (this.holdDetail && !this.riseChecks) {
-      this.sliceBalance += ms > 25 && ms <= 42 ? 1 : -1;
+    // Her yarım saniyede 25–42 ms aralıkların payını ölç. Hafif süzmede
+    // yarıyı, santra sonrası ara boyutta dörtte biri geçmesi gerekir.
+    if ((this.holdDetail || this.resumedMid) && !this.riseChecks) {
+      this.sliceBalance += ms > 25 && ms <= 42 ? (this.resumedMid ? 3 : 1) : -1;
       if (Math.floor((this.elapsed - ms + 1e-6) / 500) < Math.floor((this.elapsed + 1e-6) / 500)) {
         this.busySlices = this.sliceBalance > 0 ? this.busySlices + 1 : 0;
         this.sliceBalance = 0;
@@ -4782,8 +4786,13 @@ class PitchDensity {
     // Kale önünde ara boyut denemesi bittikten sonra da üç dilime yayılan
     // sık gecikmelere hemen yanıt ver. Tek küme ve sabit 30 Hz sayılmaz.
     const goalLoad = midBusy && frequentMiss && spread && Math.abs(cameraX) >= 10;
+    // Santra veya tekrar denemeyi kesince ikinci ölçümü beklemeden
+    // inmek için ilk 1,5 sn boyunca her dilimde yük ara. Son dilimde
+    // toparlanan sahayı veya tek takılmayı bu karara katma.
+    const restartLoad = this.resumedMid && midBusy && frequentMiss && spread && !this.drops &&
+      this.busySlices === 3 && this.nearLimit * 3 > this.frames;
     this.midGoalSide = this.midStep && over && busy && spread && Math.abs(cameraX) >= 10 ? Math.sign(cameraX) : 0;
-    const leaveMid = midStall || recoveryGoal || goalLoad || (this.midStep && (sustained || growingMidLoad));
+    const leaveMid = midStall || recoveryGoal || goalLoad || restartLoad || (this.midStep && (sustained || growingMidLoad));
     // 0,72'de ağır yük ölçümün tamamına yayılıyorsa 1,5 sn daha bekleme.
     // İlk ve son takılmanın kendi sürelerini aralığa katma. Sabit düşük
     // FPS ile karıştırmamak için en az %10 hızlı kare de arıyoruz.
