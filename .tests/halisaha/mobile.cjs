@@ -2291,3 +2291,28 @@ test("480 Hz kesintisiz yön değişiminde 125 ms boyunca her adım kendi örne�
   assert.equal(g.joyUsed, 0);
   assert.deepEqual(frame(1250), Array(8).fill(0));
 });
+
+test("Geri sayım değişirse yağış tahmini bir kez yenilenir, son saniyede hazırlık yapılmaz", () => {
+  const g = field(), calls = [];
+  g.el.settings = {open:false};
+  Object.assign(g, {X:{}, pitchDensity:{opening:false}, ents:[], q:{lv:4},
+    view:{phase:"ready", opt:{wx:0}, startAt:26000}, primePrecipitation:wx => calls.push(wx)});
+  const tick = now => { g.srvNow = () => now; g.prepareRoster(); };
+  tick(22000);
+  assert.deepEqual(calls, []);
+  tick(22500);
+  tick(23000);
+  assert.deepEqual(calls, [2]);
+  g.view.startAt = 24000;
+  tick(23000);
+  assert.deepEqual(calls, [2]);
+  g.view.startAt = 44000;
+  tick(41000);
+  g.view.startAt = 49000;
+  tick(46000);
+  g.view.opt.wx = 1;
+  g.view.startAt = 66000;
+  tick(63000);
+  assert.deepEqual(calls, [2, 1]);
+  assert.equal(g.view.phase, "ready");
+});

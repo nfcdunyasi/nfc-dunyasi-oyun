@@ -2453,6 +2453,10 @@ test("Rastgele yağış maç saatiyle hazırlanır, yağmur ve kar aynı tamponu
     prepareWeather(wx) { calls.push(wx); if (wx===2) this.snowProg={}; else this.rainProg=this.splProg={}; }};
   g.primeWeather();
   assert.deepEqual(calls,[]);
+  g.primePrecipitation(1);
+  assert.equal(g.weather(),0);
+  assert.equal(g.view.opt.wx,0);
+  const predictedMesh=g.X.weatherMesh;
   g.view.phase="play";
   g.view.startAt=6000;
   g.primeWeather();
@@ -2461,7 +2465,8 @@ test("Rastgele yağış maç saatiyle hazırlanır, yağmur ve kar aynı tamponu
   g.view.opt.wx=2;
   g.primeWeather();
   assert.equal(g.X.weatherMesh,mesh);
-  assert.deepEqual(calls,[2,"mesh",[1,null],[2,null],1]);
+  assert.equal(mesh,predictedMesh);
+  assert.deepEqual(calls,[1,"mesh",[1,null],[2,null],2,1]);
 });
 
 test("Kar altında yalnızca uzak ve düşük çözünürlüklü maçta çevre dokusu sadeleşir", () => {

@@ -8167,7 +8167,9 @@ Object.assign(Game.prototype, {
   // Lobi açılırken kullanılmayan yağış programlarını derleme. Başarısız
   // bir sürücüde aynı programı her karede yeniden deneme.
   primeWeather() {
-    const wx = this.weather();
+    this.primePrecipitation(this.weather());
+  },
+  primePrecipitation(wx) {
     if (!wx) return;
     this.prepareWeather(wx);
     // İlk yağış karesinde 2600 tanenin köşe ve indislerini üretme.
@@ -8511,6 +8513,17 @@ Object.assign(Game.prototype, {
       const actor = this.entMesh(e);
       this.athR.prepare(actor, e.lowQ && this.pitchDensity.level >= 2 ? 'distant' : 'far');
       return;
+    }
+    // Geri sayım sonradan kısalabilir. Tahmin sadece çizim kaynaklarını
+    // hazırlar, maçın zeminini ve hava durumunu başlangıç paketi belirler.
+    const start = this.view.startAt;
+    if (start && this.view.opt?.wx === 0 && this.X.forecastAt !== start) {
+      const left = start - this.srvNow();
+      if (left > 1000 && left <= 3500) {
+        this.X.forecastAt = start;
+        const wx = HS.surfaceOf(0, start) - 1;
+        if (wx) { this.primePrecipitation(wx); return; }
+      }
     }
     // En düşük kademede açılışta yalnızca uzak modeller görünür. İlk golde
     // yakın plan için tüm takımı aynı anda yüklemek yerine geri sayıma yay.
