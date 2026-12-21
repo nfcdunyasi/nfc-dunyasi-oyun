@@ -4187,6 +4187,7 @@ class FrameStats {
   reset() {
     this.bins.fill(0);
     this.count = this.total = this.onTime = 0;
+    this.goalCount = this.goalOnTime = 0;
     this.firstPeriod = this.lastPeriod = null;
     this.periodTime = this.periodCount = 0;
     this.nextPeriod = 30000;
@@ -4195,6 +4196,7 @@ class FrameStats {
   }
   pause() {
     this.last = null;
+    this.lastAtGoal = false;
     this.pending = this.stamps = this.delivery = 0;
     this.earliest = Infinity;
   }
@@ -4209,7 +4211,7 @@ class FrameStats {
     this.pending++;
     this.stamps += e.timeStamp;
   }
-  sample(now, active) {
+  sample(now, active, cameraX) {
     if (!active) { this.pause(); return; }
     if (this.pending) {
       this.touchCount += this.pending;
@@ -4220,8 +4222,10 @@ class FrameStats {
       this.earliest = Infinity;
       this.pending = this.stamps = this.delivery = 0;
     }
-    const last = this.last;
+    // Ölçülen aralık, ekranda o süre boyunca kalan önceki kareye aittir.
+    const last = this.last, atGoal = this.lastAtGoal;
     this.last = now;
+    this.lastAtGoal = Number.isFinite(cameraX) && Math.abs(cameraX) >= 10;
     if (last == null || now <= last) return;
     const ms = now - last;
     this.count++;
@@ -4237,8 +4241,23 @@ class FrameStats {
       this.periodTime = this.total;
       this.nextPeriod = (end + 30) * 1000;
     }
-    if (ms <= 33.3 + 1e-6) this.onTime++;
+    const onTime = ms <= 33.3 + 1e-6;
+    if (onTime) this.onTime++;
+    if (atGoal) {
+      this.goalCount++;
+      if (onTime) this.goalOnTime++;
+    }
     this.bins[Math.min(this.bins.length - 1, Math.round(ms * 10))]++;
+  }
+  rateText(pct) {
+    // Sınırın hemen altındaki oran iki basamakta bile %95'e yuvarlanabilir.
+    const rounded = pct.toFixed(2);
+    return pct < 95 && rounded === '95.00' ? '%95’in altında' : '%' + rounded.replace('.', ',');
+  }
+  goalText() {
+    if (!this.goalCount) return '';
+    const rate = this.rateText(this.goalOnTime * 100 / this.goalCount);
+    return 'Kale önü · 33,3 ms içinde ' + rate + ' (' + this.goalOnTime + '/' + this.goalCount + ')';
   }
   targetText() {
     const missing = Math.ceil(this.count * 0.95) - this.onTime;
@@ -4368,6 +4387,7 @@ class PitchDensity {
     this.elapsed = this.frames = this.shortFrames = this.nearLimit = this.overBudget = this.drops = 0;
     this.firstMissEnd = this.firstDropEnd = this.lastDropStart = 0;
     this.missPeriods = 0;
+    this.firstSliceFrames = this.firstSliceLong = 0;
     this.sliceBalance = this.busySlices = 0;
     this.steady30 = true;
   }
@@ -4442,7 +4462,8 @@ class PitchDensity {
     this.elapsed += ms;
     this.frames++;
     // Son girişi izle. Eksik kamera veya karşı kaleye sıçrama bu ölçümü geçersiz kılar.
-    if (this.waitForStable && this.level === 2 && !this.midStep && this.windowGoalSide !== null) {
+    const testingMid = this.midStep && this.riseChecks === 2 && !this.waitForStable;
+    if ((testingMid || (this.waitForStable && this.level === 2 && !this.midStep)) && this.windowGoalSide !== null) {
       const distance = Math.abs(cameraX);
       if (!Number.isFinite(cameraX) || (distance > 10 && this.windowGoalSide * cameraX < 0)) {
         this.windowGoalSide = null;
@@ -4461,6 +4482,11 @@ class PitchDensity {
     if (ms < 33.1 || ms > 33.6) this.steady30 = false;
     if (ms <= 20) this.shortFrames++;
     else if (ms > 25) this.nearLimit++;
+    // Sınırı geçen aralık, başladığı dilime aittir.
+    if (testingMid && !this.firstSliceFrames && this.elapsed + 1e-6 >= 500) {
+      this.firstSliceFrames = this.frames;
+      this.firstSliceLong = this.nearLimit;
+    }
     // Hafif süzmede her yarım saniyeyi ayrı değerlendir. Tek takılma
     // çoğunluğu değiştirmesin, yalnız 25–42 ms aralıklarını say.
     if (this.holdDetail && !this.riseChecks) {
@@ -4503,9 +4529,16 @@ class PitchDensity {
     // aşıyor ve karelerin çoğu uzunsa süre dolmadan 608'e dön.
     // Tampon değişiminin ilk 100 ms'sindeki takılmayı sayma.
     const trialLoad = this.waitForStable ? saturated : this.nearLimit * 3 > this.frames;
-    const failedTrial = midLoad && this.riseChecks === 2 && trialLoad &&
-      this.drops > 0 && this.lastDropStart >= 100 &&
+    const stalledTrial = this.drops > 0 && this.lastDropStart >= 100 &&
       (halfway ? this.firstMissEnd <= 250 : ms > 42 && this.firstMissEnd <= 500);
+    // 608 → 675 denemesinde kamera baştan beri aynı kale önündeyse
+    // 42 ms'lik takılmayı beklemeden de dön. Her iki dilimde dörtte
+    // birden fazla uzun kare ve toplamda en az %20 aşım olmalı.
+    const crowdedTrial = testingMid && halfway && !this.drops && this.goalRunMs === this.elapsed &&
+      this.firstMissEnd <= 250 && this.overBudget * 5 >= this.frames &&
+      this.firstSliceLong * 4 > this.firstSliceFrames &&
+      (this.nearLimit - this.firstSliceLong) * 4 > this.frames - this.firstSliceFrames;
+    const failedTrial = midLoad && this.riseChecks === 2 && trialLoad && (stalledTrial || crowdedTrial);
     // Önceki ölçümde de takılma varsa ikinci denemede daha hafif yük yeter.
     const midOverload = midLoad && this.riseChecks === 1 && this.midRecovery &&
       halfway && this.firstMissEnd <= 250 && this.nearLimit * 4 > this.frames;
@@ -4979,12 +5012,11 @@ class Game {
         const { firstPeriod: first, lastPeriod: last } = this.perf;
         const period = p => matchTime(p.start) + '–' + matchTime(p.end) + ' ' + num(p.fps) + ' FPS';
         const trend = first && first !== last ? '\n' + period(first) + ' · ' + period(last) : '';
-        // Sınırın hemen altındaki oran iki basamakta bile %95'e yuvarlanabilir.
-        const pct = r.pct.toFixed(2);
-        const rate = r.pct < 95 && pct === '95.00' ? '%95’in altında' : '%' + pct.replace('.', ',');
+        const rate = this.perf.rateText(r.pct);
+        const goal = this.perf.goalText();
         line.textContent = matchTime(r.seconds) + ' · ' + num(r.fps) +
           ' FPS · P95 ' + p95 + ' ms\n33,3 ms içinde ' + rate + '\n' + this.perf.targetText() +
-          trend + '\nDokunma → çizim komutu ort. ' + latency;
+          (goal ? '\n' + goal : '') + trend + '\nDokunma → çizim komutu ort. ' + latency;
       } else line.textContent = 'Ölçüm maçta top oyuna girince başlar.';
       perf.querySelector('button').disabled = !r;
     };
@@ -9751,7 +9783,7 @@ Object.assign(Game.prototype, {
           this.pitchDensity.lowerResolution(this, now);
         }
         this.pitchDensity.goalSample(raw * 1000, lowest && match && v.sub === 'goal');
-        this.perf.sample(now, active);
+        this.perf.sample(now, active, this.cam?.lx);
         this.lastDraw = now; this.drawWidth = this.vw; this.drawHeight = this.vh;
       } else if (!window.__hsNoDraw && this.view?.phase === 'ready') this.prepareRoster();
       // Balon çizimi ekran boyutunu okur. Etiketleri oynatmadan önce,

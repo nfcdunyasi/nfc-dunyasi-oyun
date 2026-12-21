@@ -2938,3 +2938,89 @@ test("Geçmiş yük, kale önü ve yaygın gecikme birlikte değilse 760 pikseli
     assert.equal(q.frames,times.length,mode);
   }
 });
+
+// 5'e 5 yağmurlu maçta 608 → 675 denemesi. 766,7 ms boyunca kamera aynı
+// kale önünde. İlk 22 aralıkta sekiz, son 11 aralıkta beş uzun kare var.
+const goalTrialTimes = [
+  16.7,33.4,16.6,16.7,33.3,16.7,16.6,16.7,33.4,16.6,33.4,16.5,16.8,33.3,16.7,16.6,
+  33.4,16.7,33.3,16.6,33.4,16.6,33.4,16.6,16.7,16.7,16.6,33.3,16.7,33.3,33.4,16.7,33.3
+];
+
+test("Kale önünde iki dilime yayılan ağır yükseliş denemesi 750 ms dolunca 608'e döner", () => {
+  for (const side of [-1,1]) {
+    const {q, recover, width, feed} = measuredPitch();
+    recover();
+    for (const dt of goalTrialTimes.slice(0,-1)) q.step(dt,true,true,side*12);
+    assert.equal(width(),675);
+    assert.equal(q.drops,0);
+    assert.equal(q.overBudget,7);
+    q.step(goalTrialTimes.at(-1),true,true,side*12);
+    assert.equal(width(),608);
+    assert.equal(q.frames,0);
+    assert.equal(q.waitForStable,true);
+    feed(168,18);
+    assert.equal(width(),608);
+    feed(84,18);
+    assert.equal(width(),760);
+  }
+});
+
+test("Kesintili kamera, tek küme, geçici yük ve sabit 30 Hz erken düşüş yapmaz", () => {
+  for (const mode of ["orta","geç giriş","dönüş","eksik","ters","ara","sabit","seyrek","küme","ilk hafif","son hafif","iniş"]) {
+    const {q, recover, width} = mode==="iniş" ? fallbackPitch() : measuredPitch();
+    if (mode!=="iniş") recover();
+    const times = goalTrialTimes.slice();
+    if (mode==="sabit") times.splice(0,times.length,...Array.from({length:23},(_,i)=>i%2 ? 33.3 : 33.4));
+    if (mode==="seyrek") times[8]=33.3;
+    if (mode==="küme") {
+      // Aşımlar yalnız 500 ms sınırının yakınında.
+      times.splice(0,times.length,...Array(8).fill(33.3),...Array(10).fill(33.4),...Array(9).fill(16.7));
+    }
+    if (mode==="ilk hafif") times.splice(0,times.length,...Array(5).fill(33.4),...Array(20).fill(16.7),...Array(8).fill(33.4));
+    if (mode==="son hafif") times.splice(0,times.length,...Array(11).fill(33.4),...Array(8).fill(16.7),33.4,...Array(13).fill(16.7));
+    for (const [i,dt] of times.entries()) {
+      let x=12;
+      if (mode==="orta" || (mode==="geç giriş" && !i) || (mode==="dönüş" && i===15)) x=9;
+      if (mode==="eksik" && i===12) x=null;
+      if (mode==="ters" && i>17) x=-12;
+      q.step(dt,mode!=="ara" || i!==10,true,x);
+    }
+    assert.equal(width(),675,mode);
+    if (mode!=="ara") assert.ok(q.elapsed >= 750, mode);
+  }
+});
+
+test("Kale önü aralığı önceki kareye yazılır, iki kale de sayılır ve duraklama atlanır", () => {
+  const s = new FrameStats();
+  s.sample(0,true,0);
+  s.sample(50,true,-10);
+  assert.equal(s.goalText(),"");
+  s.sample(83.3,true,9.9);
+  s.sample(99,true,11);
+  s.sample(132.4,true,14);
+  s.sample(140,false,14);
+  s.sample(3000,true,13);
+  s.pause();
+  s.sample(5000,true,NaN);
+  s.sample(5016,true,null);
+  s.sample(5032,true,Infinity);
+  s.sample(5048,true,10);
+  s.sample(5064,true,0);
+  assert.equal(s.goalText(),"Kale önü · 33,3 ms içinde %66,67 (2/3)");
+  assert.deepEqual([s.count,s.onTime],[8,6]);
+  s.reset();
+  assert.equal(s.goalText(),"");
+  s.sample(6000,true,0);
+  s.sample(6016,true,0);
+  assert.equal(s.goalCount,0);
+});
+
+test("Kale önü yüzdesi hedefin altındayken %95'e yuvarlanmaz", () => {
+  const s = new FrameStats();
+  let now = 0;
+  s.sample(now,true,13);
+  for (let i=0; i<21000; i++) s.sample(now += i<19949 ? 16 : 40,true,13);
+  assert.equal(s.goalText(),"Kale önü · 33,3 ms içinde %95’in altında (19949/21000)");
+  for (let i=0; i<20; i++) s.sample(now+=16,true,13);
+  assert.equal(s.goalText(),"Kale önü · 33,3 ms içinde %95,00 (19969/21020)");
+});
