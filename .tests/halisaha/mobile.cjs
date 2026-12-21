@@ -2317,6 +2317,30 @@ test("Geri sayım değişirse yağış tahmini bir kez yenilenir, son saniyede h
   assert.equal(g.view.phase, "ready");
 });
 
+test("Boş zaman gecikirse golcü kamera yaklaşırken bir kez yüklenir", () => {
+  const g = field(), calls = [], pending = [];
+  Object.assign(g, {
+    q:{lv:6}, pitchDensity:{level:3}, cam:{ce:0.08},
+    view:{phase:"play",sub:"goal",cel:{i:1}}, rp:{frames:null},
+    ents:[0,1].map(i=>({lowQ:true,mm:{i}})),
+    athR:{prepare(actor,key){calls.push([actor.i,key]); actor[key]={};}}
+  });
+  g.el.cv = {width:464};
+  viewport.requestIdleCallback = fn => pending.push(fn);
+  try {
+    g.prepareReplay();
+    assert.equal(pending.length, 1);
+    assert.deepEqual(calls, []);
+    g.cam.ce = 0.5;
+    g.prepareReplay();
+    assert.deepEqual(calls, [[1,"near"]]);
+    g.prepareReplay();
+    assert.equal(pending.length, 1);
+    pending.shift()({timeRemaining:()=>20});
+    assert.deepEqual(calls, [[1,"near"]]);
+  } finally { delete viewport.requestIdleCallback; }
+});
+
 test("Geri sayımda doğrudan çizilen küçük saha, eksik uzak ve mikro modelleri ayrı karelerde hazırlar", () => {
   for (const directPitch of [true, false]) {
     const g = field(), log = [];
