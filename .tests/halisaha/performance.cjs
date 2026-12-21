@@ -4052,3 +4052,25 @@ test("760'ta iki ölçüm boyunca süren yükte kamera kaleye gelmeden 675'e dö
     assert.equal(width(),mode==="süren" ? 675 : 760,mode);
   }
 });
+
+test("675 denemesinde kaleye girerken iki dilimde artan yükü bir saniyede keser", () => {
+  for (const side of [-1,1]) for (const mode of ["yük","hafif","geç giriş","orta saha","toparlandı","kesinti","ters kale"]) {
+    const {q,recover,width,feed} = measuredPitch();
+    recover();
+    assert.equal(width(),675);
+    fieldIntervals(feed,[2,2,0],0,[5,6,6]);
+    assert.equal(q.riseChecks,1);
+    if (mode==="kesinti") q.step(16,false,true);
+    const group = [];
+    fieldIntervals((n,ms)=>{for(let i=0;i<n;i++) group.push(ms);},
+      [3,mode==="hafif" ? 2 : 4],0,[6,6]);
+    // Gecikmeler her dilimin başında kümelenmesin.
+    if (mode!=="toparlandı") group.push(group.splice(24,1)[0]);
+    group.forEach((ms,i)=>{
+      const x = mode==="orta saha" || i<(mode==="geç giriş" ? 25 : 8) ? 8 :
+        mode==="ters kale" && i<24 ? -12 : 12;
+      q.step(ms,true,true,x*side);
+    });
+    assert.equal(width(),mode==="yük" ? 608 : 675,mode);
+  }
+});

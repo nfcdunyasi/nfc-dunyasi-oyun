@@ -4656,7 +4656,14 @@ class PitchDensity {
       this.lowGoalSide === this.windowGoalSide && this.goalRunMs === this.elapsed &&
       halfway && trialPressure && this.drops > 0 && this.firstMissEnd <= 250 &&
       this.nearLimit * 4 > this.frames && this.overBudget * 20 >= this.frames * 3;
-    if (this.elapsed + 1e-6 < 1500 && !early && !earlyField && !failedTrial && !repeatedTrial &&
+    // 608 → 675 denemesinin ikinci ölçümünde kamera kaleye girdiyse
+    // iki dilime yayılan ve hâlâ süren yükte son yarım saniyeyi bekleme.
+    const enteringGoal = testingMid && this.riseChecks === 1 && this.wasBusy &&
+      this.infieldFrames >= 2 && this.goalRunMs >= 600 && trialPressure && !this.drops &&
+      this.elapsed + 1e-6 >= 1000 && start < 1000 && this.firstMissEnd <= 250 &&
+      this.lastMissStart >= 900 && this.nearLimit * 4 >= this.frames &&
+      this.overBudget * 8 > this.frames;
+    if (this.elapsed + 1e-6 < 1500 && !enteringGoal && !early && !earlyField && !failedTrial && !repeatedTrial &&
         !recoveryGoal && !midStall && !fieldGoalStall && !lowGoalStall) return;
     // Bütün ölçüm 30 Hz çevresindeyse yalnız zaman damgası yuvarlaması
     // nedeniyle çözünürlüğü düşürme. Süre istatistikleri ham değerleri kullanır.
@@ -4706,8 +4713,8 @@ class PitchDensity {
     const stillBusy = midBusy && (this.waitForStable || (frequentMiss && (this.drops >= 2 || spread)));
     // İlk ölçümde de yük varsa dört kareden birinin uzaması ikinci
     // uyarı için yeterli. Tek bir yığılmada veya sabit hızda geri dönme.
-    const repeatedMid = this.midStep && this.riseChecks === 1 && this.wasBusy &&
-      this.nearLimit * 4 >= this.frames && frequentMiss && spread;
+    const repeatedMid = enteringGoal || (this.midStep && this.riseChecks === 1 && this.wasBusy &&
+      this.nearLimit * 4 >= this.frames && frequentMiss && spread);
     // 675 → 760 geçişinde ilk 100 ms dışındaki aşımlar üç dilime
     // yayılıyorsa ve karelerin beşte birinden fazlası 25–42 ms ise izle.
     // Sonraki ölçümde uzun kareler üçte biri, iki ölçümün ortalama
