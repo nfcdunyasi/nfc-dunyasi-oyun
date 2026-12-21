@@ -2325,7 +2325,7 @@ test("Geri sayımda doğrudan çizilen küçük saha, eksik uzak ve mikro modell
     Object.assign(g, {
       X:{directPitch, surface:null}, pitchDensity:{opening:false,level:3},
       q:{lv:6}, view:{phase:"ready",startAt:8000},
-      ents:[{lowQ:true, mm:{id:1,far:{}}}, {lowQ:true, mm:{id:2,distant:{}}}],
+      ents:[{lowQ:true, mm:{id:1,far:{}}}, {kp:true, lowQ:true, mm:{id:2,distant:{}}}],
       ref:{mm:{id:3,distant:{}}},
       athR:{prepare(actor,key){log.push(actor.id+key); actor[key]={};}}
     });
@@ -2335,7 +2335,14 @@ test("Geri sayımda doğrudan çizilen küçük saha, eksik uzak ve mikro modell
       assert.ok(log.length <= n + 1);
     }
     assert.deepEqual(log, ["1distant", ...(directPitch ? ["1micro","2micro","3micro"] : []),
-      "2far","3far","1near","2near","3near"]);
+      "2far","3far",...(directPitch ? [] : ["1near"]),"2near","3near"]);
+    if (directPitch) {
+      g.view = {phase:"play",sub:"goal",cel:{i:0}};
+      g.rp = {frames:null};
+      g.prepareReplay();
+      g.prepareReplay();
+      assert.deepEqual(log.slice(-2), ["3near","1near"]);
+    }
   }
 });
 

@@ -8557,7 +8557,10 @@ Object.assign(Game.prototype, {
     const warmSmall = this.el.cv?.width <= 540 && this.compactPitch() &&
       (this.X.directPitch || this.X.surface !== null);
     for (const key of warmSmall ? ['distant', 'micro', 'far', 'near'] : ['distant', 'far', 'near']) {
-      const next = this.ents.find(p => p.lowQ && !p.mm[key]);
+      // Küçük sahada kutlama kamerası saha oyuncularından yalnızca
+      // golcüyü izler. Kaleciler ve hakem arka planda da yakın ağ kullanır.
+      const keepersOnly = warmSmall && key === 'near';
+      const next = this.ents.find(p => p.lowQ && (!keepersOnly || p.kp) && !p.mm[key]);
       if (next) { this.athR.prepare(next.mm, key); return; }
       if (!this.ref.mm[key]) { this.athR.prepare(this.ref.mm, key); return; }
     }
@@ -8615,8 +8618,17 @@ Object.assign(Game.prototype, {
   // kalan oyuncuları yeni tampon boyutuna göre yeniden değerlendir.
   prepareReplay() {
     const rp = this.rp;
-    if (!rp?.frames || this.rpOn || !this.compactPitch()) return;
+    if (!rp || this.rpOn || !this.compactPitch()) return;
     const { width, height } = this.el.cv;
+    // Kamera yaklaşmadan golcüyü hazırla. O karede tekrar ağını beklet.
+    if (width <= 540 && this.view?.sub === 'goal' && this.view.cel) {
+      const scorer = this.ents[this.view.cel.i];
+      if (scorer?.lowQ && scorer.mm && !scorer.mm.near) {
+        this.athR.prepare(scorer.mm, 'near');
+        return;
+      }
+    }
+    if (!rp.frames) return;
     if (rp.warm?.width !== width || rp.warm?.height !== height) {
       rp.warm = this.replayCandidates(rp, width, height);
     }
