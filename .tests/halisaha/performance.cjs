@@ -4097,3 +4097,29 @@ test("Küçük dokunmatik ekranda doğrudan çizim yalnız düşük piksel yoğu
   for (const getContext of [()=>null,()=>{throw Error("WebGL")},()=>({getContextAttributes:()=>({antialias:true})})])
     assert.equal(create({getContext},phone),false);
 });
+
+test("Kontroller açıkken saha ve etiketler seyrek çizilir, ağ ve maç kesilmez", () => {
+  const body = src.slice(src.indexOf("  frame(now) {"),src.indexOf("  restore() {"));
+  const noop = () => {};
+  let draws = 0, labels = 0, packets = 0, updates = 0, quality = 0;
+  const frame = Function("window","document","requestAnimationFrame","autoRes",
+    "return ({" + body + "}).frame")({}, {}, noop, () => quality++);
+  const g = {
+    frame, sizeObserver:true, X:{}, q:{lv:4,act:0}, view:{phase:"play",sub:"live"},
+    vw:844,vh:390,drawWidth:844,drawHeight:390,el:{settings:{open:true}},
+    lastT:500, lastDraw:500, perf:new FrameStats(), pitchDensity:new PitchDensity(),
+    emo:{},rpOn:false,stepReplay(){return false;},
+    draw(){draws++;}, labels(){labels++;}, net(){packets++;}, stepMe(){updates++;}
+  };
+  for (const name of ["checkLink","stepPred","stepContact","stepCam","stepAvs","stepRef",
+    "stepFx","stepFans","stepRain","crowdMood","recFrame","hud"]) g[name] = noop;
+  for (let now=520; now<=1500; now+=20) g.frame(now);
+  assert.deepEqual([draws,labels,packets,updates,quality],[10,10,50,50,0]);
+  assert.equal(g.perf.count,0);
+  g.vw=390; g.vh=844; g.frame(1520);
+  assert.deepEqual([draws,labels],[11,11]);
+  g.el.settings.open=false;
+  g.frame(1540); g.frame(1560);
+  assert.deepEqual([draws,labels,packets,g.perf.count],[13,13,53,1]);
+  assert.ok(!g.errLogged);
+});
