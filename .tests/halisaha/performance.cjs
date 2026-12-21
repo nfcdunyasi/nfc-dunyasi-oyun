@@ -3198,3 +3198,59 @@ test("Kale önünde geçici yük, yuvarlama ve kamera değişikliği ayrıntıy�
     assert.equal(width(),760,mode);
   }
 });
+
+// Yağmurlu 5'e 5 maçta aynı kalenin önündeki 1,5 s ve sonraki 750 ms.
+// İlk ölçümde ortalama 20,83 ms olsa da 72 karenin beşi sınırı aşıyor.
+const lowGoalStart = [
+  16.7,33.3,16.6,16.7,16.7,33.3,33.4,16.7,16.6,16.7,16.7,33.3,
+  16.7,16.6,16.6,16.7,33.4,16.7,16.7,16.6,33.4,16.5,16.7,16.7,
+  16.7,16.6,33.3,16.7,16.7,16.7,33.3,16.7,16.6,16.6,16.8,33.3,
+  16.7,16.6,16.6,16.8,33.3,16.6,16.7,16.7,16.7,16.6,16.7,16.6,
+  16.7,16.7,16.6,16.7,16.7,16.6,16.7,16.6,33.5,33.3,16.6,16.7,
+  33.3,33.3,16.7,16.7,16.7,66.6,16.7,16.7,33.2,16.8,16.6,16.7
+];
+const lowGoalFinish = [
+  33.3,16.7,33.3,16.6,33.4,16.6,33.4,16.7,33.3,16.7,33.3,
+  16.7,16.6,33.4,49.9,33.4,16.7,16.6,33.3,16.7,16.7,16.7,
+  16.6,16.6,16.8,16.6,33.4,16.6,16.6,16.7,16.7,16.6,16.8
+];
+
+test("Aynı kalede takılma tekrarlanırsa 608'den 519'a iner, yük bitince geri çıkar", () => {
+  for (const x of [-14,14]) {
+    const {q,width,feed} = measuredPitch();
+    width();
+    for (const ms of lowGoalStart) q.step(ms,true,true,x);
+    assert.equal(q.frames,0);
+    assert.equal(width(),608);
+    for (const ms of lowGoalFinish.slice(0,-1)) q.step(ms,true,true,x);
+    assert.equal(width(),608);
+    q.step(lowGoalFinish.at(-1),true,true,x);
+    assert.equal(width(),519);
+    assert.equal(q.frames,0);
+    feed(75,20);
+    assert.equal(width(),608);
+  }
+});
+
+test("Kısa yük, kamera değişimi, kopma ve 30 Hz sahayı son kademeye indirmez", () => {
+  for (const mode of ["yeni","tek","geçici","küme","seyrek","dönüş","orta","karşı","eksik","durdu","30Hz","taban"]) {
+    const {q,width,feed} = mode==="taban" ? measuredPitch(568,320) : measuredPitch();
+    const before = width();
+    if (mode!=="yeni") for (const ms of lowGoalStart) {
+      if (mode==="tek" && ms>42) { for (let k=0; k<4; k++) q.step(16.65,true,true,14); }
+      else q.step(ms,true,true,14);
+    }
+    if (mode==="durdu") q.step(16,false,true,14);
+    if (mode==="30Hz") feed(45,33.4);
+    const xs = {dönüş:-14, orta:0, eksik:null};
+    for (const [i,ms] of lowGoalFinish.entries()) {
+      const x = mode==="karşı" ? -14 : i===4 && Object.hasOwn(xs,mode) ? xs[mode] : 14;
+      if (mode==="geçici" && ms>42) { for (let k=0; k<3; k++) q.step(49.9/3,true,true,x); }
+      else if (mode==="küme" && i===26) q.step(33.3,true,true,x);
+      else if (mode==="seyrek" && (i===4 || i===6)) q.step(33.3,true,true,x);
+      else q.step(ms,true,true,x);
+    }
+    q.step(17,true,true,14);
+    assert.equal(width(),before,mode);
+  }
+});

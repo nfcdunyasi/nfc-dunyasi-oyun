@@ -4401,7 +4401,7 @@ class PitchDensity {
     this.midDeferred = false;
     this.riseStall = this.fieldStall = this.midRecovery = this.wasBusy = this.detailTrial = false;
     this.fieldPressure = this.midOverBudget = this.lowPressure = false;
-    this.midGoalSide = 0;
+    this.midGoalSide = this.lowGoalSide = 0;
     this.slow = this.fast = 0;
     this.resetWindow();
   }
@@ -4489,7 +4489,8 @@ class PitchDensity {
     this.frames++;
     // Son girişi izle. Eksik kamera veya karşı kaleye sıçrama bu ölçümü geçersiz kılar.
     const testingMid = this.midStep && this.riseChecks === 2 && !this.waitForStable;
-    if ((testingMid || (this.waitForStable && this.level === 2 && !this.midStep)) && this.windowGoalSide !== null) {
+    const testingLow = this.waitForStable && this.level === 2 && !this.midStep;
+    if ((testingMid || testingLow) && this.windowGoalSide !== null) {
       const distance = Math.abs(cameraX);
       if (!Number.isFinite(cameraX) || (distance > 10 && this.windowGoalSide * cameraX < 0)) {
         this.windowGoalSide = null;
@@ -4586,7 +4587,13 @@ class PitchDensity {
       this.canStep && !this.slow && Number.isFinite(cameraX) && Math.abs(cameraX) >= 10 && ms > 42 && stalling && mean <= 37.5 &&
       this.shortFrames * 4 > this.frames && this.elapsed + 1e-6 >= 750 &&
       this.missPeriods === 0b11 && this.firstMissEnd <= 250;
-    if (!early && !failedTrial && !repeatedTrial && !midStall && !fieldGoalStall && this.elapsed + 1e-6 < 1500) return;
+    // Aynı kalede iki ölçümde de takılma varsa artan yükü yarıda denetle.
+    // Tek küme veya 30 Hz yuvarlaması son kademeyi açmasın.
+    const lowGoalStall = testingLow && this.canReduceLow && this.lowGoalSide !== 0 &&
+      this.lowGoalSide === this.windowGoalSide && this.goalRunMs === this.elapsed &&
+      halfway && trialPressure && this.drops > 0 && this.firstMissEnd <= 250 &&
+      this.nearLimit * 4 > this.frames && this.overBudget * 20 >= this.frames * 3;
+    if (!early && !failedTrial && !repeatedTrial && !midStall && !fieldGoalStall && !lowGoalStall && this.elapsed + 1e-6 < 1500) return;
     // Bütün ölçüm 30 Hz çevresindeyse yalnız zaman damgası yuvarlaması
     // nedeniyle çözünürlüğü düşürme. Süre istatistikleri ham değerleri kullanır.
     if (this.steady30) {
@@ -4699,8 +4706,12 @@ class PitchDensity {
     // takılma ara. İkinci ölçümde tek takılma çözünürlüğü düşürmesin.
     const lowPressure = this.level === 2 && !this.midStep && this.waitForStable && this.canReduceLow &&
       underLoad && frequentMiss && spread && this.drops > 0;
-    const repeatedLow = this.lowPressure && lowPressure && this.drops >= 2;
+    const repeatedLow = lowGoalStall || (this.lowPressure && lowPressure && this.drops >= 2);
     this.lowPressure = lowPressure;
+    // İlk ölçümün başı ve sonu ağırsa kale yönünü bir ölçüm sakla.
+    this.lowGoalSide = testingLow && this.canReduceLow && this.goalRunMs === this.elapsed &&
+      over && this.nearLimit * 5 > this.frames && this.drops > 0 && (this.missPeriods & 0b101) === 0b101
+      ? this.windowGoalSide : 0;
     this.riseChecks = headroom ? 0 : Math.max(0, this.riseChecks - 1);
     // 760 pikselde yük bir ölçüm boyunca ağırsa 928 için ikinci
     // iyi ölçümü bekle. Tek hızlı aralık boyutun gidip gelmesine yetmesin.
@@ -4727,6 +4738,7 @@ class PitchDensity {
     if (this.level < 3 && (returnToMid || leaveMid || rollback || sustainedDrops || repeatedLow || mean > (this.level < 2 ? 42 : 50) || this.slow >= 2)) {
       this.fieldStall = this.fieldPressure = false;
       this.lowPressure = false;
+      this.lowGoalSide = 0;
       this.waitForStable = returnToMid || rollback || this.midStep;
       this.holdDetail = false;
       if (!this.midStep) this.level++;
