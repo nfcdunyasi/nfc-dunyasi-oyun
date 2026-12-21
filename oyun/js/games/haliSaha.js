@@ -1844,6 +1844,13 @@ const ICO = (() => {
   for (const a of [-1, 1]) for (const b of [-1, 1]) { L.push([0, a, b * p], [a, b * p, 0], [b * p, 0, a]); }
   return L.map((v) => { const l = Math.hypot(...v); return v.map((x) => x / l); });
 })();
+function ballColors(snow) {
+  return [
+    C(snow ? '#ff7417' : '#f7f7f3', -0.55),
+    C(snow ? '#1a1b22' : '#16171c', -0.55),
+    C(snow ? '#d9561a' : '#b9bcc4', -0.4)
+  ];
+}
 // Küre üreticisi aynı noktayı komşu üçgenlere aynı nesneyle verir.
 // Konuma göre yuvarlama yapma, kutupların ve dikişlerin sırası korunsun.
 class BallGrid extends MB {
@@ -1851,43 +1858,38 @@ class BallGrid extends MB {
     super('lit');
     this.ids = new Map();
     this.indices = [];
+    this.snow = new MB('lit');
+    this.normalColors = ballColors(false);
+    this.snowColors = ballColors(true);
   }
-  vtx(p, normal, color) {
+  vtx(p, normal, panel) {
     let id = this.ids.get(p);
     if (id === undefined) {
       id = this.ids.size;
       this.ids.set(p, id);
-      super.vtx(p, normal, color);
+      super.vtx(p, normal, this.normalColors[panel]);
+      this.snow.vtx(p, normal, this.snowColors[panel]);
     }
     this.indices.push(id);
     return this;
   }
 }
-function ballGrid(snow) {
+function ballGrid() {
   const mb = new BallGrid();
-  ballModel(mb, snow);
+  // Yüz, beşgen ve dikiş için renk seçimini iki topa birden uygula.
+  ballModel(mb, [0, 1, 2]);
   return { mb, ix: new Uint16Array(mb.indices) };
 }
 function buildBalls(X) {
-  // Kar yalnızca renkleri değiştirir. İki top aynı yüzleri kullanır.
-  const normal = buildIndexed(X, ballGrid(false));
-  const snow = ballGrid(true).mb.build(X);
+  const grid = ballGrid();
+  const normal = buildIndexed(X, grid);
+  const snow = grid.mb.snow.build(X);
   snow.ib = normal.ib;
   snow.count = normal.count;
   return [normal, snow];
 }
-function drawBall(X, mesh, model, wide) {
-  // Geniş kamerada top kapalı bir küre. Kaleye ve fileye geçerken
-  // yüz elemeyi açık bırakma. Yakın çekim ve gölge iki tarafı da çizer.
-  if (!wide) return drawIndexed(X, mesh, model);
-  const gl = X.gl;
-  gl.enable(gl.CULL_FACE);
-  try { drawIndexed(X, mesh, model); }
-  finally { gl.disable(gl.CULL_FACE); }
-}
 // top: klasik beyaz-siyah; karda turuncu (karlı zeminde görünsün)
-function ballModel(mb, snow = false) {
-  const Wt = C(snow ? '#ff7417' : '#f7f7f3', -0.55), Bk = C(snow ? '#1a1b22' : '#16171c', -0.55), Sm = C(snow ? '#d9561a' : '#b9bcc4', -0.4);
+function ballModel(mb, [Wt, Bk, Sm]) {
   mb.sphereS(0, 0, 0, 1, 1, 1, Wt, 34, 22, (x, y, z) => {
     let best = -1;
     for (const v of ICO) { const d = x * v[0] + y * v[1] + z * v[2]; if (d > best) best = d; }
@@ -9003,7 +9005,7 @@ Object.assign(Game.prototype, {
       drawPitchLines(X, W.lines, mt.VP);
       drawEnvironment(X, W.env, mt.VP, false, F);
     }
-    drawBall(X, snow ? this.ballMS : this.ballM, this.ballMat(mt.c, replay?.ball), this.athR.fieldView);
+    drawIndexed(X, snow ? this.ballMS : this.ballM, this.ballMat(mt.c, replay?.ball));
     if (X.shdOff && this.arenaProg) {
       useProg(X, this.arenaProg, F, tod);
       gl.uniform2f(this.arenaProg.u.uFogR, fogA, fogB);

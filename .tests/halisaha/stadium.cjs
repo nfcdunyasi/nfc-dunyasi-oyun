@@ -556,15 +556,16 @@ test("Yağışta kalite geçişi tohumları ve üçgen sırasını değiştirmez
 });
 
 test("İndisli top normal ve karlı zeminde bütün üçgenleri, renkleri ve normalleri korur", () => {
-  const { ballModel, ballGrid } = Function("MB", [
+  const { ballModel, ballGrid, ballColors } = Function("MB", [
     part("const hexRGB =", "\n", engine), part("const C = (h,", "\n", engine),
     part("const ICO =", "/* ============================ ses"),
-    "return {ballModel,ballGrid}"
+    "return {ballModel,ballGrid,ballColors}"
   ].join("\n"))(MB);
   for (const snow of [false,true]) {
     const flat = new MB();
-    ballModel(flat,snow);
-    const {mb,ix} = ballGrid(snow);
+    ballModel(flat,ballColors(snow));
+    const grid = ballGrid(), ix = grid.ix;
+    const mb = snow ? grid.mb.snow : grid.mb;
     assert.ok(ix instanceof Uint16Array);
     assert.equal(ix.length,4284);
     assert.equal(flat.d.length,ix.length*10);
@@ -1988,7 +1989,8 @@ test("Beyaz ve turuncu top tek indis tamponunda aynı dış yüzleri kullanır",
   assert.equal(normal.ib,snow.ib);
   assert.notDeepEqual(normal.b,snow.b);
   for (const [variant,mesh] of [[false,normal],[true,snow]]) {
-    const {mb,ix} = ballGrid(variant);
+    const {mb:normalGrid,ix} = ballGrid();
+    const mb = variant ? normalGrid.snow : normalGrid;
     assert.equal(mesh.count,ix.length);
     assert.deepEqual(mesh.b,mb.d);
     assert.deepEqual(uploads[0],ix);
@@ -2000,24 +2002,17 @@ test("Beyaz ve turuncu top tek indis tamponunda aynı dış yüzleri kullanır",
   }
 });
 
-test("Geniş çekimde topun arka yüzleri elenir, sonraki çizime sızmaz", () => {
-  const gl = {CULL_FACE:1, enable(k){this.active=k;}, disable(){this.active=0;}, active:0};
-  const X = {gl}, mesh = {}, model = {};
-  let fail = false;
-  const seen = [];
-  const draw = Function("drawIndexed",part("function drawBall(", "// top: klasik") + "return drawBall;")(
-    (ctx,m,pose) => {
-      assert.equal(ctx,X);
-      assert.equal(m,mesh);
-      assert.equal(pose,model);
-      seen.push(gl.active);
-      if (fail) throw Error("kesinti");
-    });
-  draw(X,mesh,model,false);
-  draw(X,mesh,model,true);
-  draw(X,mesh,model,false);
-  assert.deepEqual(seen,[0,1,0]);
-  fail = true;
-  assert.throws(()=>draw(X,mesh,model,true), /kesinti/);
-  assert.equal(gl.active,0);
+test("İki top için küre ve desen yalnız bir kez hesaplanır", () => {
+  let builds = 0;
+  class CountedMB extends MB {
+    sphereS(...args) { builds++; return super.sphereS(...args); }
+  }
+  const grid = Function("MB", [
+    part("const hexRGB =", "\n", engine), part("const C = (h,", "\n", engine),
+    part("const ICO =", "/* ============================ ses"),
+    "return ballGrid()"
+  ].join("\n"))(CountedMB);
+  assert.equal(builds,1);
+  assert.equal(grid.mb.d.length,grid.mb.snow.d.length);
+  assert.notDeepEqual(grid.mb.d,grid.mb.snow.d);
 });
