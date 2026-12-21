@@ -4074,3 +4074,26 @@ test("675 denemesinde kaleye girerken iki dilimde artan yükü bir saniyede kese
     assert.equal(width(),mode==="yük" ? 608 : 675,mode);
   }
 });
+
+test("Küçük dokunmatik ekranda doğrudan çizim yalnız düşük piksel yoğunluğunda seçilir", () => {
+  const create = Function(src.slice(src.indexOf("function preparePitchCanvas("),src.indexOf("class Game {")) +
+    "\nreturn preparePitchCanvas;")();
+  const requests = [];
+  const canvas = {getContext(type,options) {
+    requests.push([type,options]);
+    return {getContextAttributes:()=>options};
+  }};
+  const phone={navigator:{maxTouchPoints:1},innerWidth:844,innerHeight:390,devicePixelRatio:1};
+  for (const change of [{devicePixelRatio:2},{navigator:{maxTouchPoints:0}},{innerHeight:768},{innerWidth:0}])
+    assert.equal(create(canvas,{...phone,...change}),false);
+  assert.equal(requests.length,0);
+  for (const [innerWidth,innerHeight] of [[844,390],[375,667]])
+    assert.equal(create(canvas,{...phone,innerWidth,innerHeight}),true);
+  for (const [type,options] of requests) {
+    assert.equal(type,"webgl");
+    assert.equal(options.antialias,false);
+    assert.ok(options.depth && options.stencil && !options.alpha);
+  }
+  for (const getContext of [()=>null,()=>{throw Error("WebGL")},()=>({getContextAttributes:()=>({antialias:true})})])
+    assert.equal(create({getContext},phone),false);
+});

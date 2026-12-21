@@ -3500,7 +3500,7 @@ class AthR {
     try {
       if (!layout || first) this.bind(m, depth);
       // Doğrudan çoklu örneklenen ekranda kol kenarlarının iki yüzünü koru.
-      const range = this.X.surface?.fb ? m.cullCount : m.lowerCount;
+      const range = (this.X.directPitch || this.X.surface?.fb) ? m.cullCount : m.lowerCount;
       const culled = this.fieldView && !depth ? range || 0 : 0;
       if (culled) {
         gl.enable(gl.CULL_FACE);
@@ -4943,6 +4943,22 @@ const LINK_TIMEOUT = 1200;
 const SYNC_DELAYS = [LINK_TIMEOUT, 2 * LINK_TIMEOUT, 4 * LINK_TIMEOUT, LINK_TIMEOUT];
 const REPLAY_RATE = 0.6;
 const KICKS = { shot: 1, pass: 0.45, lob: 0.7, clear: 0.8, parry: 0, catch: 0 };
+// İlk getContext çağrısı tuvalin örnekleme biçimini belirler. Küçük
+// dokunmatik ekranda sahayı doğrudan çiz, son kopyayı ve MSAA'yı atla.
+// Bağlam açılamazsa makeGL kendi uyumluluk seçeneklerini deneyecek.
+function preparePitchCanvas(canvas, viewport) {
+  const shortSide = Math.min(viewport.innerWidth, viewport.innerHeight);
+  if (!(viewport.navigator?.maxTouchPoints > 0 && shortSide > 0 && shortSide <= 540 &&
+        viewport.devicePixelRatio > 0 && viewport.devicePixelRatio <= 1)) return false;
+  try {
+    const gl = canvas.getContext('webgl', {
+      antialias: false, alpha: false, depth: true, stencil: true,
+      premultipliedAlpha: false, preserveDrawingBuffer: false, powerPreference: 'high-performance'
+    });
+    return gl?.getContextAttributes()?.antialias === false;
+  } catch { return false; }
+}
+
 class Game {
   constructor(ctx) {
     injectStyle();
@@ -5000,6 +5016,7 @@ class Game {
     try { this.snd.crowd(true); } catch { /* yok say */ }
     this.emo = new EmoteUI(this.el.wrap, (e) => { const c = this.ctx; try { c.sendQuiet ? c.sendQuiet('emote', { e }) : c.send('emote', { e }); } catch { /* yok say */ } }, () => this.snd && this.snd.fx('emote'));
     this.X = null;
+    this.directPitch = preparePitchCanvas(this.el.cv, window);
     try { this.X = makeGL(this.el.cv); } catch (e) { console.warn('[halisaha] WebGL açılamadı', e); this.X = null; }
     if (this.X) {
       try { this.res = new Res(this.X, this.brand); this.initGL(); } catch (e) {
@@ -7906,6 +7923,7 @@ Object.assign(Game.prototype, {
   },
   initGL() {
     const X = this.X;
+    X.directPitch = this.directPitch && X.gl.getContextAttributes()?.antialias === false;
     X.surfaceDraw = surfaceDrawExtension(X.gl);
     const mk = (fn, kind = 'lit') => { const mb = new MB(kind); fn(mb); return mb.build(X); };
     this.mk = mk;
@@ -9064,7 +9082,7 @@ Object.assign(Game.prototype, {
     // Ara tampon oluşturulamadıysa doğrudan çizim tüm ekranı kaplasın.
     const cv = this.el.cv;
     if (!surface && (cv.width !== Wp || cv.height !== Hp)) this.fitCanvas(Wp, Hp);
-    const compactSurface = surface && this.athR.fieldView && (this.measureField || this.compactPitch(Wp));
+    const compactSurface = (surface || X.directPitch) && this.athR.fieldView && (this.measureField || this.compactPitch(Wp));
     this.athR.microField = compactSurface && Wp <= 540;
     if (shadowBegin(X, sun, c.tx, 0, c.tz, 25, 25 * 2.2 + 10, 0.55)) this.casters(replay);
     shadowEnd(X, Wp, Hp);
