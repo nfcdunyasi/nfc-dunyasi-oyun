@@ -3872,3 +3872,43 @@ test("Doğrudan yükselişte tampon değişimi, tek küme ve toparlanma yük say
     assert.equal(width(),mode==="süren" ? 608 : 760,mode);
   }
 });
+
+// Yağmurlu 5'e 5 maçta kesintiden sonra 760 piksel. İlk ölçümde
+// 12/68 aşım ve bir takılma, ikinci ölçümde 6/72 aşım görüldü.
+test("Hafif süzmede takılma geçse de gecikmeler altı dilime yayılırsa 675'e döner", () => {
+  const {q,width,feed} = riseFromMid();
+  q.step(17,false,true);
+  fieldIntervals(feed,[5,3,4],1,[8,6,8]);
+  assert.equal(width(),760);
+  assert.equal(q.fieldStall,true);
+  assert.equal(q.fieldPressure,true);
+  midInterval(feed,8,2);
+  midInterval(feed,6,1);
+  assert.equal(width(),760);
+  midInterval(feed,5,3);
+  assert.equal(width(),675);
+  assert.equal(q.waitForStable,true);
+  assert.equal(q.holdDetail,false);
+  feed(168,18);
+  assert.equal(width(),675);
+  feed(84,18);
+  assert.equal(width(),760);
+});
+
+test("760 pikselde ilk takılmayı tek küme, kesinti veya toparlanma izlerse boyutu korur", () => {
+  for (const mode of ["hafif","ilk küme","takılmasız","mola","dönüş","30 Hz","seyrek","küme","toparlandı","kısa","tam"]) {
+    const {q,width,feed} = mode==="tam" ? fullDetailPitch() : steadyPitch();
+    const first = mode==="hafif" ? [2,2,2] : mode==="ilk küme" ? [6,4,0] : [5,3,4];
+    fieldIntervals(feed,first,mode==="takılmasız" ? 0 : 1,[8,6,8]);
+    assert.equal(width(),760,mode);
+    if (mode==="mola") q.step(17,false,true);
+    if (mode==="dönüş") { q.fit(1.1,640,280); width(); }
+    if (mode==="30 Hz") feed(45,1000/30);
+    else {
+      const misses = mode==="küme" ? [2,4,0] : mode==="seyrek" ? [1,1,1] : mode==="kısa" ? [3,2,1] : [2,1,3];
+      fieldIntervals(feed,misses,0,mode==="toparlandı" ? [7,6,4] : [8,6,5]);
+    }
+    assert.equal(width(),760,mode);
+    assert.equal(q.waitForStable,false,mode);
+  }
+});

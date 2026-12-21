@@ -4745,9 +4745,14 @@ class PitchDensity {
     // 30 FPS'teki yuvarlama farklarını ve tek ağır ölçümü dışarıda tut.
     // Ara boyuttan sonra süzme hâlâ hafifse ikinci ölçümdeki yükü
     // kaybetme. İlk ölçümü atla, boyut değişiminin maliyetini sayma.
+    // Önceki tam ölçümde hem takılma hem üç dilime yayılan sık aşım
+    // varsa ikinci ölçümde %5 sınırını kullan. Yeni aşımlar da üç
+    // dilime yayılmalı ve ilkinden sonuncusuna en az bir saniye kalmalı.
+    const lingeringLoad = this.holdDetail && !this.riseChecks && this.fieldStall && this.fieldPressure &&
+      spread && this.lastMissStart - this.firstMissEnd >= 1000;
     const fieldStall = this.level === 1 && this.canStep &&
       (!this.riseChecks || (this.holdDetail && this.riseChecks === 1)) &&
-      frequentMiss && underLoad && this.nearLimit * 10 <= this.frames * 9 &&
+      (frequentMiss || lingeringLoad) && underLoad && this.nearLimit * 10 <= this.frames * 9 &&
       (this.drops > 0 || this.shortFrames * 4 > this.frames);
     // Tekrar ve santra yükseliş denemesini sıfırlar. Sonraki tam ölçümde
     // üç dilime yayılan sık gecikmeler ve yoğun takılma birlikteyse bir
