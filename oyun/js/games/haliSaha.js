@@ -10044,6 +10044,9 @@ Object.assign(Game.prototype, {
       const automatic = this.X && !this.lost && window.__qKilit == null && !document.hidden && !this.el.settings.open;
       // Görünür pano, üst saat ve son beş saniye sesi aynı zaman örneğini kullanır.
       this.boardSeconds = null;
+      // Kontroller açıkken maç ve ağ işlemeye devam eder. Örtülü
+      // sahayı lobi hızında, dönüşte ve boyut değişiminde hemen çiz.
+      const covered = this.view?.phase === 'play' && this.el.settings?.open;
       let pauseRecovery = false;
       if (automatic && this.view?.phase === 'ready' && this.q?.lv < 6) {
         this.pitchDensity.countdown(this.view.startAt, this.srvNow());
@@ -10054,7 +10057,7 @@ Object.assign(Game.prototype, {
       const lineupOnly = this.lineupPending && automatic && this.q?.lv === 6 && this.view?.sub === 'intro' &&
         this.lastDraw && now - this.lastDraw < 180 && this.drawWidth === this.vw && this.drawHeight === this.vh;
       this.lineupPending = false;
-      if (!lineupOnly && !window.__hsNoDraw && (probe || this.view?.phase === 'play' || !this.lastDraw || now - this.lastDraw >= 100 ||
+      if (!lineupOnly && !window.__hsNoDraw && (probe || (this.view?.phase === 'play' && !covered) || !this.lastDraw || now - this.lastDraw >= 100 ||
           this.drawWidth !== this.vw || this.drawHeight !== this.vh)) {
         if (probe) this.lastProbe = now;
         const sameSize = this.drawWidth === this.vw && this.drawHeight === this.vh;
@@ -10093,14 +10096,14 @@ Object.assign(Game.prototype, {
       // Balon çizimi ekran boyutunu okur. Etiketleri oynatmadan önce,
       // yalnızca görünür veya süresi dolmak üzere olan tepki varsa çalıştır.
       if (this.emo.live?.length) this.emo.frame((pid) => this.emoAnchor(pid), (pid) => this.emoName(pid));
-      this.labels();
+      if (!covered || this.lastDraw === now) this.labels();
       this.hud(dt);
       // Uzun bir duraklama sekme değişimi olabilir. Sürekli 250 ms'yi aşan
       // çizimler ise kalite ayarından tümüyle kaçmasın.
       this.slowFrames = !document.hidden && raw > 0.25 && raw < 1.5 ? (this.slowFrames || 0) + 1 : 0;
       // Son kademede yalnız ardışık oyun kareleri yükseltmeye kanıt olsun.
       // Santra, tekrar veya kesinti önceki düşüşün maliyetiyle kıyaslanamaz.
-      if (pauseRecovery) {
+      if (pauseRecovery || (covered && this.q)) {
         this.fastFor = this.slowFor = this.frameAvg = 0;
         this.q.act = 0;
       } else if (!this.q || this.view?.phase === 'play' || window.__qKilit != null) {
