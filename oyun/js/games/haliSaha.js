@@ -1352,7 +1352,15 @@ function markerStrip(mb) {
   }
 }
 
-function drawMarker(X, ring, matrix, color, alpha) {
+function ballGlowFan(mb) {
+  mb.d.push(0, 0, 0, 1, 1, 1, 0.5);
+  for (let i = 0; i <= 28; i++) {
+    const a = i / 28 * TAU;
+    mb.d.push(Math.cos(a), 0, Math.sin(a), 1, 1, 1, 0);
+  }
+}
+
+function drawMarker(X, ring, matrix, color, alpha, mode = X.gl.TRIANGLE_STRIP) {
   const gl = X.gl, u = X.cur.u;
   if (X.lastBuf !== ring.b) {
     gl.bindBuffer(gl.ARRAY_BUFFER, ring.b);
@@ -1364,7 +1372,7 @@ function drawMarker(X, ring, matrix, color, alpha) {
   gl.uniformMatrix4fv(u.uM, false, matrix);
   gl.uniform3fv(u.uTint, color);
   gl.uniform1f(u.uAlpha, alpha);
-  gl.drawArrays(gl.TRIANGLE_STRIP, 0, ring.n);
+  gl.drawArrays(mode, 0, ring.n);
 }
 
 function surfaceDrawExtension(gl) {
@@ -8176,7 +8184,7 @@ Object.assign(Game.prototype, {
     W.wideCones = mk(mb => floodBeams(mb, glow, true), 'un');
     // işaretler
     W.ring = mk(markerStrip, 'un');
-    W.disk = mk((mb) => mb.disc(0, 0, 0, 1, 1, 28, [1, 1, 1, 0.5], [1, 1, 1, 0]), 'un');
+    W.disk = mk(ballGlowFan, 'un');
     W.ballHint = mk(mb => {
       // Açık ve koyu formalar için iki ince, iç içe kenar.
       mb.disc(0, 0, 0, 0.68, 0.68, 24, [1, 1, 0.9, 0.34], [1, 1, 0.9, 0.14]);
@@ -9401,8 +9409,10 @@ Object.assign(Game.prototype, {
         M.set(m, B.x, 0.014, B.z, 0, 0, 0, radius, 1, radius);
         drawMesh(X, this.res.shadow, m, ONE3, opacity);
       }
-      M.set(m, B.x, 0.016, B.z, 0, 0, 0, 0.6, 1, 0.6);
-      drawMesh(X, W.disk, m, [1, 1, 0.85], 0.13 * close);
+      if (close > 0) {
+        M.set(m, B.x, 0.016, B.z, 0, 0, 0, 0.6, 1, 0.6);
+        drawMarker(X, W.disk, m, [1, 1, 0.85], 0.13 * close, gl.TRIANGLE_FAN);
+      }
       if (replay) this.replayBallHint(replay);
     }
     // oyuncu halkaları: insanlar takım renginde; sen parlak ve büyük

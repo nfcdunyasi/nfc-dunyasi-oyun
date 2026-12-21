@@ -2215,3 +2215,27 @@ test("Ardışık şut işaretleri aynı tamponla ayrı konum, renk ve saydamlık
   assert.deepEqual(binds, [ring.b]);
   assert.deepEqual(calls, [[5,0,82,1,[1,1,1],.85],[5,0,82,2,[1,.3,.25],.95]]);
 });
+
+test("Top parıltısı 30 köşeyle aynı 28 üçgeni ve saydamlık geçişini korur", () => {
+  const fan = new MB("un"), original = new MB("un");
+  Function("TAU", "mb", part("function ballGlowFan(", "function drawMarker(") +
+    "ballGlowFan(mb);")(Math.PI * 2, fan);
+  original.disc(0, 0, 0, 1, 1, 28, [1,1,1,.5], [1,1,1,0]);
+  assert.equal(fan.d.length, 30 * 7);
+  const expanded = [];
+  for (let i = 1; i <= 28; i++) {
+    expanded.push(...fan.d.slice(0, 7), ...fan.d.slice(i * 7, (i + 2) * 7));
+  }
+  assert.deepEqual(expanded, original.d);
+});
+
+test("Top yükselince parıltı söner, görünmezken çizim gönderilmez", () => {
+  const calls = [];
+  const paint = Function("M", "m", "B", "drawMarker", "X", "W", "gl", "close",
+    part("if (close > 0) {\n        M.set(m, B.x", "if (replay) this.replayBallHint"));
+  for (const close of [1, .5, 0]) {
+    paint({set(){}}, {}, {x:2,z:3}, (_,disk,m,color,alpha,mode) =>
+      calls.push([disk,color,alpha,mode]), {}, {disk:1}, {TRIANGLE_FAN:6}, close);
+  }
+  assert.deepEqual(calls, [[1,[1,1,.85],.13,6],[1,[1,1,.85],.065,6]]);
+});
