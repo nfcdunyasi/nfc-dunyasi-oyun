@@ -3912,3 +3912,37 @@ test("760 pikselde ilk takılmayı tek küme, kesinti veya toparlanma izlerse bo
     assert.equal(q.waitForStable,false,mode);
   }
 });
+
+// 5'e 5 yağmurda 675 → 760. Tampon geçişini saymadan iki ölçümde
+// 8/69 ve 8/68 aşım. İkinci ölçümde 22 uzun aralık, yeni takılma yok.
+test("760 denemesinde iki ölçümde de sık aşım sürerse bir takılma daha beklemez", () => {
+  const {q,width,feed} = riseFromMid();
+  mixedRiseStart(feed,[3,3,2],7);
+  assert.equal(q.frames,0);
+  assert.equal(q.riseMissRate,8/69);
+  midInterval(feed,9,2);
+  midInterval(feed,9,5);
+  assert.equal(width(),760);
+  midInterval(feed,4,1);
+  assert.equal(width(),675);
+  assert.equal(q.waitForStable,true);
+  feed(168,18);
+  assert.equal(width(),675);
+  feed(84,18);
+  assert.equal(width(),760);
+});
+
+test("760 denemesinde tampon gecikmesi, seyrek yük ve kesinti iki yoğun ölçüm sayılmaz", () => {
+  for (const mode of ["tampon","ilk seyrek","son seyrek","ilk küme","son küme","az uzun","mola","dönüş","30 Hz"]) {
+    const {q,width,feed} = riseFromMid();
+    if (mode==="tampon") fieldIntervals(feed,[4,2,2],1,[7,7,7]);
+    else mixedRiseStart(feed,mode==="ilk seyrek" ? [2,2,2] : mode==="ilk küme" ? [4,4,0] : [3,3,2],7);
+    assert.equal(width(),760,mode);
+    if (mode==="mola") q.step(16,false,true);
+    if (mode==="dönüş") { q.fit(1.1,640,280); width(); }
+    if (mode==="30 Hz") feed(45,1000/30);
+    else fieldIntervals(feed,mode==="son seyrek" ? [2,2,2] : mode==="son küme" ? [4,4,0] : [2,5,1],
+      0,mode==="az uzun" ? [6,6,6] : [9,9,4]);
+    assert.equal(width(),760,mode);
+  }
+});

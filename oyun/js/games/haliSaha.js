@@ -4717,7 +4717,11 @@ class PitchDensity {
     // ve kameranın aynı yarıda kalması gerekir.
     const goalStalls = this.riseStall && this.drops > 0 && (this.nearLimit - this.drops) * 5 >= this.frames &&
       (this.approachingGoal(cameraX, 1500) || (Number.isFinite(cameraX) && Math.sign(this.approachX) * cameraX >= 10));
-    const mixedRise = earlyField || (mixedLoad && spread && over && (this.nearLimit * 3 > this.frames || goalStalls));
+    // İki ölçüm de ayrı ayrı %10'u aştıysa ikinci ölçümde dörtte
+    // birden fazla 25–42 ms aralık yeter. İlk 100 ms riseMissRate'e girmez.
+    const repeatedMisses = this.riseMissRate > 0.1 && frequentMiss && (this.nearLimit - this.drops) * 4 > this.frames;
+    const mixedRise = earlyField || (mixedLoad && spread && over &&
+      (this.nearLimit * 3 > this.frames || goalStalls || repeatedMisses));
     this.riseStall = this.level === 1 && this.riseChecks === 2 && underLoad && this.drops > 0 &&
       (!testingRise || this.lastDropStart >= 100);
     this.riseMissRate = testingRise && spread && (this.nearLimit - this.drops) * 5 > this.frames
