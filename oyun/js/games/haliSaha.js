@@ -4545,11 +4545,13 @@ class PitchDensity {
       this.firstSliceLong = this.nearLimit;
     }
     // Her yarım saniyede 25–42 ms aralıkların payını ölç. Eşik hafif
-    // süzmede 1/2, doğrudan yükselişte 1/3, santra sonrası ara boyutta 1/4.
-    if (directRise || ((this.holdDetail || this.resumedMid) && !this.riseChecks)) {
-      const divisor = directRise ? 3 : this.resumedMid ? 4 : 2;
+    // süzmede 1/2, yükselişte 1/3, santra sonrası ara boyutta 1/4.
+    const testingBuffer = testingRise || directRise;
+    const start = this.elapsed - ms + 1e-6;
+    if (directRise || (testingRise && start >= 100) || ((this.holdDetail || this.resumedMid) && !this.riseChecks)) {
+      const divisor = testingBuffer ? 3 : this.resumedMid ? 4 : 2;
       this.sliceBalance += ms > 25 && ms <= 42 ? divisor - 1 : -1;
-      if (Math.floor((this.elapsed - ms + 1e-6) / 500) < Math.floor((this.elapsed + 1e-6) / 500)) {
+      if (Math.floor(start / 500) < Math.floor((this.elapsed + 1e-6) / 500)) {
         this.busySlices = this.sliceBalance > 0 ? this.busySlices + 1 : 0;
         this.sliceBalance = 0;
       }
@@ -4560,8 +4562,6 @@ class PitchDensity {
       // ki tek gecikme iki dilime yazılmasın.
       // 760 denemesinde ilk 100 ms tampon değişimine ait olabilir.
       // Ham istatistikleri koru, yayılımı ve sonraki aşımları ayrı say.
-      const start = this.elapsed - ms + 1e-6;
-      const testingBuffer = testingRise || directRise;
       if ((this.level === 1 || this.level === 2) && (!testingBuffer || start >= 100)) {
         if (!this.missPeriods) this.firstMissEnd = this.elapsed;
         this.lastMissStart = start;
@@ -4737,12 +4737,15 @@ class PitchDensity {
     const risePressure = spread && this.riseMisses * 10 > this.frames;
     const approachBusy = testingRise && this.canStep && underLoad && risePressure && this.lastDropStart >= 100 &&
       (this.approachingGoal(cameraX, 1500) || (this.goalRunMs >= 500 && this.lastDropStart >= 1000));
-    // 608 → 760 geçişinde son iki dilim de yoğunsa ikinci ölçümü bekleme.
-    // Tek küme veya son dilimde toparlanma çözünürlüğü düşürmesin.
-    const directBusy = directRise && risePressure && this.busySlices >= 2;
+    // 608 → 760 geçişinde son iki yoğun dilim yeter. 675'ten çıkarken
+    // ilk 100 ms hariç üç yoğun dilim ve en az %15 aşım ara. İlk ve
+    // son aşım arasında bir saniye bırak, tek kümeyi yük sayma.
+    const busyTrial = risePressure && (directRise ? this.busySlices >= 2 :
+      testingRise && this.canStep && this.busySlices === 3 &&
+      this.riseMisses * 20 >= this.frames * 3 && this.lastMissStart - this.firstMissEnd >= 1000);
     this.detailTrial = false;
     const rollback = this.riseChecks > 0 &&
-      (uneven || saturated || failedTrial || stillBusy || repeatedMid || mixedRise || worsening || detailBusy || approachBusy || directBusy);
+      (uneven || saturated || failedTrial || stillBusy || repeatedMid || mixedRise || worsening || detailBusy || approachBusy || busyTrial);
     // Santradan sonra 16,7 ve 33,4 ms aralıkları ortalamayı 25 ms altında
     // tutabilir. İki tam ölçümde de sık bütçe aşımıyla birlikte takılma
     // veya belirgin hız farkı ara boyutu denemek için yeterli. Sabit
@@ -4789,7 +4792,7 @@ class PitchDensity {
     // uzun kareler baskınsa, aynı kalede ve en az %20 aşımda bekleme.
     const crowdedFinish = goalSide && this.busySlices === 2 && saturated && this.overBudget * 5 >= this.frames;
     const persistentLoad = this.holdDetail && (sustained || stalledFinish ||
-      ((this.busySlices === 3 || crowdedFinish) && this.drops > 0 && spread));
+      (!this.riseChecks && (this.busySlices === 3 || crowdedFinish) && this.drops > 0 && spread));
     const returnToMid = (this.fieldStall || persistentLoad || repeatedField) && fieldStall && this.slow < 2 && mean <= 37.5;
     // Ara boyutta ilk ölçümde uzun kareler dörtte birin hemen altında
     // kalabilir. Altı yarım saniyeye de yayılan aşım, ikinci ölçümde

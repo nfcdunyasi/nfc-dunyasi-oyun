@@ -3946,3 +3946,44 @@ test("760 denemesinde tampon gecikmesi, seyrek yük ve kesinti iki yoğun ölç�
     assert.equal(width(),760,mode);
   }
 });
+
+// 5'e 5 yağmur, 2416–2477. İlk 100 ms dışında 12/62 aşım var.
+// Tek takılma tampon değişiminde, sonraki üç dilimde de yük sürüyor.
+test("675'ten 760'a çıkınca üç yoğun dilim sürerse ikinci ölçümü beklemez", () => {
+  const times = [
+    16.6,50,33.3,16.7,16.6,33.4,16.6,16.7,33.4,16.6,33.4,16.7,16.6,33.3,16.7,33.4,
+    16.5,16.7,33.4,33.3,16.7,33.3,16.6,16.8,33.2,16.7,16.7,33.4,16.6,33.4,16.6,33.4,
+    16.6,33.4,16.6,33.3,16.7,33.3,16.7,33.3,16.7,33.3,16.7,33.3,16.7,33.3,16.7,33.3,
+    16.7,33.4,16.6,33.3,16.7,16.6,16.7,33.4,33.3,16.6,16.7,33.4,33.3,16.7
+  ];
+  const {q,width,feed} = riseFromMid();
+  for (const ms of times) {
+    assert.equal(width(),760);
+    q.step(ms,true,true,-6);
+  }
+  assert.equal(width(),675);
+  assert.equal(q.waitForStable,true);
+  feed(168,18);
+  assert.equal(width(),675);
+  feed(84,18);
+  assert.equal(width(),760);
+});
+
+test("Ara boyuttan yükselişte üç dilim de yüklü olmalı, tampon geçişi sayılmaz", () => {
+  for (const mode of ["süren","tampon","hafif","küme","ara","son","mola","dönüş"]) {
+    const {q,width,feed} = riseFromMid();
+    // İlk üç uzun aralık 100,2 ms sürüyor. Kalan altı uzun aralık
+    // 18 karenin tam üçte biri ise ilk dilim yoğun sayılmamalı.
+    midInterval(feed,mode==="tampon" ? 9 : 10,mode==="küme" ? 3 : 7);
+    if (mode==="mola") q.step(17,false,true);
+    if (mode==="dönüş") { q.fit(1.1,640,280); width(); }
+    // İlk 750 ms tek başına yoğun olmasın. Uzun kareleri sona bırak.
+    for (const [i,long] of [mode==="ara" ? 7 : 9,mode==="son" ? 7 : 9].entries()) {
+      const groups = [];
+      midInterval((n,ms) => groups.push([n,ms]),long,mode==="hafif" ? 2+i : 5-i);
+      for (const [n,ms] of groups.reverse()) feed(n,ms);
+      if (!i) assert.equal(width(),760,mode);
+    }
+    assert.equal(width(),mode==="süren" ? 675 : 760,mode);
+  }
+});
