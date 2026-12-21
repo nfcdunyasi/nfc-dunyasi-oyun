@@ -2846,11 +2846,28 @@ function gridN(G, cen) {
   }));
 }
 // halka: θ = π − 2πk/S → k = 0: −x yanı, S/4: ön (+z), S/2: +x yanı, 3S/4: arka (−z). Önden de arkadan da doku soldan sağa okunur.
+// Dairesel kesitlerde açıları oyuncular arasında paylaş. Konumlar ve
+// kapanış noktası her halka için ayrı kalır.
+const ringProfiles = [];
 function ringPts(S, e, f) {
   const out = [];
-  for (let k = 0; k <= S; k++) {
-    const th = Math.PI - (TAU * k) / S, c = Math.cos(th), s = Math.sin(th);
-    out.push(f(Math.sign(c) * Math.pow(Math.abs(c), e), Math.sign(s) * Math.pow(Math.abs(s), e), k));
+  if (e === 1) {
+    let unit = ringProfiles[S];
+    if (!unit) {
+      unit = new Float64Array(2 * S);
+      for (let k = 0; k < S; k++) {
+        const th = Math.PI - (TAU * k) / S;
+        unit[2 * k] = Math.cos(th);
+        unit[2 * k + 1] = Math.sin(th);
+      }
+      ringProfiles[S] = unit;
+    }
+    for (let k = 0; k < S; k++) out.push(f(unit[2 * k], unit[2 * k + 1], k));
+  } else {
+    for (let k = 0; k < S; k++) {
+      const th = Math.PI - (TAU * k) / S, c = Math.cos(th), s = Math.sin(th);
+      out.push(f(Math.sign(c) * Math.pow(Math.abs(c), e), Math.sign(s) * Math.pow(Math.abs(s), e), k));
+    }
   }
   out[S] = out[0].slice();
   return out;

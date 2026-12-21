@@ -1074,3 +1074,23 @@ test("Saç yansıması ters ışıktaki negatif açılarda da sonlu kalır", () 
     assert.deepEqual(reflect(h, -h, Math.sqrt, Math.max), [expected, expected]);
   }
 });
+
+test("Birim halka aynı kesiti yeniden kullanır, farklı üsleri ve dikişleri ayırır", () => {
+  let calls = 0;
+  const math = Object.create(Math);
+  math.cos = x => { calls++; return Math.cos(x); };
+  const ring = Function("Math", "TAU", part("const ringProfiles =", "function loftY(") +
+    "return ringPts;")(math, 2 * Math.PI);
+  const sample = (n, e, scale) => ring(n, e, (x, y) => [scale * x, scale * y]);
+  const a = sample(8, 1, 1);
+  assert.notEqual(a[0], a[8]);
+  a[0][0] = 100;
+  const b = sample(8, 1, 2);
+  assert.deepEqual(b[0], b[8]);
+  assert.equal(b[0][0], -2);
+  assert.equal(calls, 8);
+  assert.notDeepEqual(sample(8, 0.9, 2)[1], b[1]);
+  assert.equal(sample(6, 1, 1).length, 7);
+  assert.deepEqual(sample(8, 1, 2), b);
+  assert.equal(calls, 22);
+});
