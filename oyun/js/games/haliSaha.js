@@ -4546,10 +4546,11 @@ class PitchDensity {
     // Doğrudan yükselişte tampon değişiminin tek seferlik maliyetini ayır.
     const directStall = this.level === 1 && !this.fromMid && this.canStep && this.drops >= 2;
     const early = (this.holdDetail || directStall) && this.riseChecks > 0 && stalling && this.elapsed + 1e-6 >= 500;
-    // Ara boyutta ilk iki yarım saniyeye yayılan yükü ayır. Tek küme
+    // İlk iki yarım saniyeye yayılan yükü ayır. Tek küme
     // iki dilime taşsa bile aşımlar arasında en az 250 ms olmalı.
-    const midLoad = this.midStep && this.elapsed + 1e-6 >= 750 && this.missPeriods === 0b11 &&
+    const trialPressure = this.elapsed + 1e-6 >= 750 && this.missPeriods === 0b11 &&
       frequentMiss && this.shortFrames * 4 > this.frames;
+    const midLoad = this.midStep && trialPressure;
     const halfway = this.elapsed - ms + 1e-6 < 750;
     // 760'tan inerken toparlanmaya fırsat ver. Ancak ortalama 25 ms'yi
     // aşıyor ve karelerin çoğu uzunsa süre dolmadan 608'e dön.
@@ -4565,9 +4566,13 @@ class PitchDensity {
       this.firstSliceLong * 4 > this.firstSliceFrames &&
       (this.nearLimit - this.firstSliceLong) * 4 > this.frames - this.firstSliceFrames;
     const failedTrial = midLoad && this.riseChecks === 2 && trialLoad && (stalledTrial || crowdedTrial);
-    // Önceki ölçümde de takılma varsa ikinci denemede daha hafif yük yeter.
-    const midOverload = midLoad && this.riseChecks === 1 && this.midRecovery &&
-      halfway && this.firstMissEnd <= 250 && this.nearLimit * 4 > this.frames;
+    // 675'te ilk ölçümdeki takılmadan sonra yaygın yük yeter. 675 → 760
+    // denemesinde ikinci ölçümde de gerçek bir takılma ara. İlk 100 ms
+    // içindeki tek takılmayı ve ara boyutu kaybeden ekranı dışarıda tut.
+    const repeatedTrial = this.riseChecks === 1 && trialPressure && halfway &&
+      this.firstMissEnd <= 250 && this.nearLimit * 4 > this.frames &&
+      ((this.midStep && this.midRecovery) ||
+       (this.holdDetail && this.canStep && this.riseStall && this.lastDropStart >= 100));
     // Aynı kale önünde önceki ölçümün üç dilimi de zorlandıysa, yeni
     // ölçümde yaygın gecikmeye gerçek bir takılma eklendiğinde yarıda dön.
     const goalStall = halfway && midLoad && this.midGoalSide * cameraX >= 10 &&
@@ -4579,7 +4584,7 @@ class PitchDensity {
       this.canStep && !this.slow && Number.isFinite(cameraX) && Math.abs(cameraX) >= 10 && ms > 42 && stalling && mean <= 37.5 &&
       this.shortFrames * 4 > this.frames && this.elapsed + 1e-6 >= 750 &&
       this.missPeriods === 0b11 && this.firstMissEnd <= 250;
-    if (!early && !failedTrial && !midOverload && !goalStall && !fieldGoalStall && this.elapsed + 1e-6 < 1500) return;
+    if (!early && !failedTrial && !repeatedTrial && !goalStall && !fieldGoalStall && this.elapsed + 1e-6 < 1500) return;
     // Bütün ölçüm 30 Hz çevresindeyse yalnız zaman damgası yuvarlaması
     // nedeniyle çözünürlüğü düşürme. Süre istatistikleri ham değerleri kullanır.
     if (this.steady30) {

@@ -3024,3 +3024,50 @@ test("Kale önü yüzdesi hedefin altındayken %95'e yuvarlanmaz", () => {
   for (let i=0; i<20; i++) s.sample(now+=16,true,13);
   assert.equal(s.goalText(),"Kale önü · 33,3 ms içinde %95,00 (19969/21020)");
 });
+
+// 5'e 5 yağmurda ara boyuttan yükselişin ikinci ölçümü. İlk 750,1 ms
+// içinde 34 aralıktan 10'u uzun, dördü bütçe dışında, biri 50 ms.
+const fieldRetry = [
+  16.8,16.6,16.6,33.4,16.7,16.7,16.6,16.7,16.6,16.7,33.3,16.7,
+  16.6,16.7,16.7,33.3,16.7,16.7,33.2,16.7,16.7,33.4,16.6,16.7,
+  16.7,33.3,16.7,33.3,33.3,16.7,50,16.6,33.4,16.7
+];
+
+test("760 piksele yükselince ikinci ölçümde de takılma ve yaygın yük varsa 750 ms'de 675'e döner", () => {
+  const {q,width,feed} = riseFromMid();
+  fieldIntervals(feed,[3,3,3]);
+  assert.equal(q.riseChecks,1);
+  assert.equal(q.riseStall,true);
+  for (const ms of fieldRetry) {
+    assert.equal(width(),760);
+    q.step(ms,true,true,3);
+  }
+  assert.equal(width(),675);
+  assert.equal(q.frames,0);
+  assert.equal(q.holdDetail,false);
+  assert.equal(q.waitForStable,true);
+  feed(168,18);
+  assert.equal(width(),675);
+  feed(84,18);
+  assert.equal(width(),760);
+});
+
+test("İki ayrı takılma yoksa veya yükseliş kesilirse 760 piksel denemesini erken bitirmez", () => {
+  for (const mode of ["ilk temiz","son temiz","tek küme","ilk 100 ms","az aşım","mola","ekran"]) {
+    const {q,width,feed} = riseFromMid();
+    fieldIntervals(feed,[3,3,3],mode==="ilk temiz" ? 0 : 2);
+    if (mode==="mola") q.step(17,false,true);
+    if (mode==="ekran") { q.fit(1.1,640,280); width(); }
+    const times = [...fieldRetry];
+    if (mode==="son temiz") times.splice(30,1,33.4,16.6);
+    if (mode==="tek küme") {
+      [times[10],times[30]] = [times[30],times[10]];
+      [times[15],times[32]] = [times[32],times[15]];
+    }
+    if (mode==="ilk 100 ms") [times[1],times[30]] = [times[30],times[1]];
+    if (mode==="az aşım") times[21]=33.3;
+    for (const ms of times) q.step(ms,true,true,3);
+    assert.equal(width(),760,mode);
+    assert.equal(q.frames,times.length,mode);
+  }
+});
