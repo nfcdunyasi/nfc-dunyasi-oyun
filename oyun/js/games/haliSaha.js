@@ -4412,7 +4412,7 @@ class PitchDensity {
     this.goalRunMs = this.infieldFrames = 0;
     this.elapsed = this.frames = this.shortFrames = this.nearLimit = this.overBudget = this.drops = 0;
     this.firstMissEnd = this.firstDropEnd = this.lastDropStart = 0;
-    this.missPeriods = 0;
+    this.missPeriods = this.riseMisses = 0;
     this.firstSliceFrames = this.firstSliceLong = 0;
     this.sliceBalance = this.busySlices = 0;
     this.steady30 = true;
@@ -4488,6 +4488,7 @@ class PitchDensity {
     this.elapsed += ms;
     this.frames++;
     // Son girişi izle. Eksik kamera veya karşı kaleye sıçrama bu ölçümü geçersiz kılar.
+    const testingRise = this.holdDetail && this.riseChecks === 2;
     const testingMid = this.midStep && this.riseChecks === 2 && !this.waitForStable;
     const testingLow = this.waitForStable && this.level === 2 && !this.midStep;
     if ((testingMid || testingLow) && this.windowGoalSide !== null) {
@@ -4528,8 +4529,12 @@ class PitchDensity {
       this.overBudget++;
       // Her yarım saniye için bir bit. Aralığın başladığı dilimi say
       // ki tek gecikme iki dilime yazılmasın.
-      if (this.level === 1 || this.level === 2) {
-        this.missPeriods |= 1 << Math.floor((this.elapsed - ms + 1e-6) / 500);
+      // 675 → 760 denemesinde ilk 100 ms tampon değişimine ait olabilir.
+      // Ham istatistikleri koru, yayılımı ve sonraki aşımları ayrı say.
+      const start = this.elapsed - ms + 1e-6;
+      if ((this.level === 1 || this.level === 2) && (!testingRise || start >= 100)) {
+        this.missPeriods |= 1 << Math.floor(start / 500);
+        if (testingRise) this.riseMisses++;
       }
     }
     if (ms > 42) {
@@ -4649,8 +4654,13 @@ class PitchDensity {
     // Süzmeyi geri açtığımız ilk ölçümde, üç dilime de yayılan yükle
     // birlikte gerçek bir takılma varsa son akıcı ara boyuta dön.
     const detailBusy = this.detailTrial && underLoad && frequentMiss && spread && this.drops > 0;
+    // Kale önüne yaklaşırken yeni boyutta üç dilimde de yük sürüyorsa
+    // ikinci ölçümü bekleme. İlk 100 ms sonrasında da bir takılma ara.
+    const approachBusy = testingRise && this.canStep && underLoad && spread &&
+      this.riseMisses * 10 > this.frames && this.lastDropStart >= 100 && this.approachingGoal(cameraX);
     this.detailTrial = false;
-    const rollback = this.riseChecks > 0 && (uneven || saturated || failedTrial || stillBusy || repeatedMid || worsening || detailBusy);
+    const rollback = this.riseChecks > 0 &&
+      (uneven || saturated || failedTrial || stillBusy || repeatedMid || worsening || detailBusy || approachBusy);
     // Santradan sonra 16,7 ve 33,4 ms aralıkları ortalamayı 25 ms altında
     // tutabilir. İki tam ölçümde de sık bütçe aşımıyla birlikte takılma
     // veya belirgin hız farkı ara boyutu denemek için yeterli. Sabit
@@ -6316,11 +6326,20 @@ class Game {
       if (e && pl?.t1 === B.t0 && pl.seg === prev?.id) e.savePlan = pl;
     }
     this.seg = B;
+    this.controlSoundAt = 0;
     // Sekme anı 300 ms geriye alınabilir. Sunucu yeniden kontrolü işlemi
     // yaptığı andan itibaren 280 ms kilitler. İlk paketi esas al, eski
     // bir sekmeyi yeniden bağlanınca baştan kilitleme.
     this.reclaimAt = B.k === 'defl' && B.by === this.meI
       ? Math.min(this.view.srv ?? B.t0, B.t0 + 300) + 280 : 0;
+    // Müdahalede top boşa çıkar. Sunucunun iki oyuncu için uyguladığı
+    // beklemeyi temas anından başlat. Arada paket kaybolduysa önceki
+    // sahibin topu kaybeden oyuncu olduğunu varsayma.
+    if (B.k === 'poke' || B.k === 'tackle') {
+      const slide = B.k === 'tackle';
+      if (B.by === this.meI) this.reclaimAt = B.t0 + (slide ? 150 : 120);
+      else if (prev?.own === this.meI && B.id === prev.id + 1) this.reclaimAt = B.t0 + (slide ? 750 : 350);
+    }
     if (B.s) this.trk.set(B, this.surface);
     if (B.s && B.by >= 0 && B.by !== this.meI && KICKS[B.k] > 0) {
       const e = this.ents[B.by];
@@ -6433,8 +6452,13 @@ class Game {
     } else if (type === 'tk' || type === 'pk') {
       const [i, j] = a;
       this.pitchFx(type === 'tk' ? 'tackle' : 'touch');
+      // Geç ulaşan müdahale ile ilk kontrol bir kareye sığarsa aynı
+      // temas sesini iki kez çalma. Topu alma isteğini geciktirme.
+      if (type === 'pk' && i === me && seg?.k === 'poke' && seg.by === me) {
+        this.controlSoundAt = this.srvNow() + 1000 / 30;
+      }
       if (j === me) { this.toastK(type === 'tk' ? '😵 Kayarak topu aldılar!' : '😬 Topu kaptırdın'); vibrate([20, 30, 20]); }
-      else if (i === me) { this.toastK('🦵 Topu kaptın!'); vibrate(15); }
+      else if (i === me) { this.toastK(this.seg?.own === me ? '🦵 Topu kaptın!' : '🦵 Müdahale başarılı!'); vibrate(15); }
     } else if (type === 'w') {
       const [k] = a;
       if (k === 'start') { this.snd.fx('whistle', 0.55); this.snd.fx('kickoff'); this.msg('BAŞLAMA VURUŞU', 'gold'); vibrate(30); }
@@ -6817,7 +6841,8 @@ class Game {
         this.sendQ('c', { g: sid, t: Math.round(now), x: HS.r4(m.x), z: HS.r4(m.z) });
         const sp = Math.hypot(b[3], b[4], b[5]);
         if (sp <= HS.CTRL_V) {
-          this.pred = { kind: 'own', base: sid, at: performance.now() }; this.pitchFx('touch');
+          this.pred = { kind: 'own', base: sid, at: performance.now() };
+          if (now >= (this.controlSoundAt || 0)) this.pitchFx('touch');
           // ilk dokunuş hareketi: topun yüksekliğine ve geldiği yana göre
           m.rcvAt = now; m.rcvH = b[1]; m.rcvS = Math.cos(m.f) * dz - Math.sin(m.f) * dx > 0 ? 1 : -1;
         }

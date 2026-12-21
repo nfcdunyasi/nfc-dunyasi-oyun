@@ -10,7 +10,7 @@ const part = (a, b) => src.slice(src.indexOf(a), src.indexOf(b, src.indexOf(a)))
 const tab = { hidden: false };
 const viewport = { __hsNoDraw: true };
 const Game = Function("window", "document", "clamp", "lerp", [
-  "const requestAnimationFrame = () => 0, autoRes = () => {};",
+  "const requestAnimationFrame = () => 0, autoRes = () => {}, vibrate = () => {};",
   part("const TAU =", "\n"), part("const INTERP =", "\n"),
   part("const angLerp =", "\n"), part("const sst =", "\n"),
   part("// ==HS==", "// ==/HS=="),
@@ -328,7 +328,7 @@ function runField(x, z, ix, iz) {
   return g;
 }
 
-function rebound(age, delay = 0, by = 0) {
+function rebound(age, delay = 0, by = 0, k = "defl", owner = 0, prevId = 7) {
   const g = runField(0, 0, 0, 0), sent = [];
   delete g.iOwn;
   g.me.noTouch = 0;
@@ -337,7 +337,8 @@ function rebound(age, delay = 0, by = 0) {
   g.sendQ = (k, p) => sent.push([k, p.g, p.t]);
   g.pitchFx = name => sent.push([name]);
   g.trk = { set() {}, at: () => [0.3, 0.17, 0, 4, 1, 0] };
-  g.onSeg({ id: 8, t0: 5000, k: "defl", by, own: -1, s: [0.3, 0.17, 0, 4, 1, 0, 0] });
+  g.seg = { id: prevId, own: owner };
+  g.onSeg({ id: 8, t0: 5000, k, by, own: -1, s: [0.3, 0.17, 0, 4, 1, 0, 0] });
   return { g, sent };
 }
 
@@ -369,6 +370,49 @@ test("Eski sekme yeniden kilitlenmez, rakipten seken top ve ilk vuruş beklemez"
   g.doFirst = p => sent.push(["volley", p]);
   g.stepMe(1 / 60);
   assert.deepEqual(sent, [["volley", 0.6]]);
+});
+
+test("Müdahale sonrası topu kazanma tahmini ve kontrol sesi sunucudaki süreyi bekler", () => {
+  for (const [kind, by, ms] of [["poke",0,120],["poke",1,350],["tackle",0,150],["tackle",1,750]]) {
+    const { g, sent } = rebound(ms-1, ms-1, by, kind, 1-by);
+    g.stepMe(1 / 60);
+    assert.equal(g.iOwn(),false);
+    assert.deepEqual(sent,[]);
+    g.srvNow = () => 5000 + ms;
+    g.stepMe(1 / 60);
+    assert.equal(g.iOwn(),true);
+    assert.deepEqual(sent,[["c",8,5000+ms],["touch"]]);
+  }
+});
+
+test("Üçüncü oyuncu, gecikmiş müdahale ve doğrudan vuruş topu alma süresine takılmaz", () => {
+  for (const [age, by, owner, prevId] of [[20,1,2,7],[240,0,1,7],[20,1,0,5]]) {
+    const { g, sent } = rebound(age,age,by,"poke",owner,prevId);
+    g.stepMe(1 / 60);
+    assert.deepEqual(sent,[["c",8,5000+age],["touch"]]);
+  }
+  const { g, sent } = rebound(60,60,0,"poke",1);
+  g.wantFirst = () => 0.6;
+  g.doFirst = p => sent.push(["volley",p]);
+  g.stepMe(1 / 60);
+  assert.deepEqual(sent,[["volley",0.6]]);
+});
+
+test("Geç gelen müdahalenin sesi aynı karede top kontrolüyle çift çalmaz", () => {
+  for (const delay of [0,65,110,145]) {
+    const {g,sent} = rebound(delay,delay,0,"poke",1);
+    const tips = [];
+    g.toastK = msg => tips.push(msg);
+    g.onEvent("pk",[0,1]);
+    assert.deepEqual(tips,["🦵 Müdahale başarılı!"]);
+    const age = Math.max(delay,120);
+    g.srvNow = () => 5000 + age;
+    g.stepMe(1 / 60);
+    const expected = [["touch"],["c",8,5000+age]];
+    if (delay <= 65) expected.push(["touch"]);
+    assert.deepEqual(sent,expected);
+    assert.equal(g.iOwn(),true);
+  }
 });
 
 test("Kafeste boşa depar dayanıklılığı tüketmez, yön değişince ilk adım içeri gider", () => {

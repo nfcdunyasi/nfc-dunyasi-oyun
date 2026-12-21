@@ -3254,3 +3254,45 @@ test("Kısa yük, kamera değişimi, kopma ve 30 Hz sahayı son kademeye indirme
     assert.equal(width(),before,mode);
   }
 });
+
+// Yağmurlu 5'e 5 maçta 675 → 760 sonrası 1.053–1.118. aralıklar.
+// İlk takılma tampon değişiminde, ikincisi 1.367 ms'de.
+const approachTrial = [
+  16.7,50.1,33.2,16.7,33.4,16.6,16.7,16.7,33.3,16.6,16.7,33.3,16.7,16.6,33.4,16.6,
+  16.8,33.2,16.7,16.7,33.4,16.6,16.6,16.7,33.4,16.6,16.7,16.6,16.7,33.3,16.7,33.4,
+  16.6,16.7,16.6,33.3,16.8,16.6,33.3,16.7,16.7,33.3,16.7,33.3,16.7,33.3,16.6,16.7,
+  16.7,16.7,16.6,33.4,33.3,16.7,33.3,16.6,33.4,16.6,33.4,16.6,50,16.8,16.6,33.3,16.6,33.4
+];
+
+test("Kaleye yaklaşırken 760 denemesinde takılma sürerse ilk ölçümde 675'e döner", () => {
+  for (const side of [-1,1]) {
+    const {q,width,feed} = riseFromMid();
+    for (const [i,ms] of approachTrial.entries()) {
+      assert.equal(width(),760);
+      q.step(ms,true,true,side * (i < 44 ? 5.3 : 7.69));
+    }
+    assert.equal(width(),675);
+    assert.equal(q.waitForStable,true);
+    feed(168,18);
+    assert.equal(width(),675);
+    feed(84,18);
+    assert.equal(width(),760);
+  }
+});
+
+test("760 denemesinde ilk 100 ms tek başına aşım sayısını, yayılımı veya takılmayı karşılamaz", () => {
+  for (const mode of ["sabit","uzaklaşma","kamerasız","ilk takılma","iki dilim","az aşım","mola","ekran","30 Hz"]) {
+    const {q,width} = riseFromMid();
+    const times = [...approachTrial];
+    if (mode==="ilk takılma") times.splice(60,1,33.4,16.6);
+    if (mode==="iki dilim") for (const i of [4,14,20]) times[i]=33.3;
+    if (mode==="az aşım") for (const i of [14,20,31,56]) times[i]=33.3;
+    if (mode==="ekran") { q.fit(1.1,640,280); width(); }
+    for (const [i,ms] of times.entries()) {
+      if (mode==="mola" && i===43) q.step(17,false,true);
+      const x = mode==="kamerasız" ? null : i < 44 || mode==="sabit" ? 5.3 : mode==="uzaklaşma" ? 3 : 7.69;
+      q.step(mode==="30 Hz" ? 1000/30 : ms,true,true,x);
+    }
+    assert.equal(width(),760,mode);
+  }
+});
