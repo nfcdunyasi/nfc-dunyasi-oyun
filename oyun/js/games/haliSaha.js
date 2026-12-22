@@ -3541,7 +3541,7 @@ class AthR {
     // kalan yüzleri yakın çekim ağıyla çizme. İki yönde ayrı eşikler
     // kullanarak kamera sınırda gezinirken modelin titremesini önle.
     const low = actor.model.q < 1 && this.X.shdOff;
-    const field = low && (this.fieldView || a.replayBackground === true);
+    const field = low && (this.fieldView || goalBackground || a.replayBackground === true);
     if (actor.field !== field) {
       actor.field = field;
       actor.small = actor.tiny = false;
@@ -3554,10 +3554,10 @@ class AthR {
     // gidip gelirken ağlar arasında sürekli geçiş yapma.
     actor.useReplay = low && this.compactReplay && !actor.small &&
       this.playerPixels < depth * replayDetailAt(actor.useReplay);
-    // Kutlamada yalnızca küçük takım arkadaşları ve rakiplerin geometrisini
-    // sadeleştir. Yakın plan ışığını ve tekrarın kendi geçiş eşiğini koru.
+    // Kutlamada arka plandaki saha oyuncularını tekrar eşikleriyle
+    // sadeleştir. Yakın plan ışığını ve ayrı geçiş durumunu koru.
     actor.goalLite = goalBackground && low && !actor.small &&
-      this.playerPixels < depth * (actor.goalLite ? 136 : 124);
+      this.playerPixels < depth * replayDetailAt(actor.goalLite);
     // Doğrudan çizilen küçük sahada kol ve bacak kesitlerini biraz
     // daha erken sadeleştir. Krampon ve eldiven temas yüzeyleri aynı.
     const microAt = this.X.directPitch ? 44 : 34;
