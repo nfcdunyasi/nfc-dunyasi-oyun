@@ -2777,3 +2777,36 @@ for (const side of [-1,1]) for (const last of ["turn","center","stale"]) {
     assert.equal(g.joy,null);
   });
 }
+
+test("Geciken bırakma ilk vuruş süresini uzatmaz, son kol yönü gücü değiştirmez", t => {
+  const {g,send,setNow}=timedControls(t);
+  Object.assign(g,{cam:{side:1},sensitivity:1});
+  Object.assign(g.el,{
+    ctlL:{getBoundingClientRect:()=>({left:0,top:0,width:390})},
+    joy:{style:{}},knob:{style:{}},joyh:{classList:{add(){}}}
+  });
+  g.seg.own=-1;
+  const finger={pointerId:8,target:{closest:()=>null},clientX:100,clientY:600};
+  send("wrap","pointerdown",950,950,finger);
+  send("wrap","pointermove",970,970,{...finger,clientX:45});
+  send("pb","pointerdown",1020,1000);
+  send("pb","pointerup",1800,1270);
+  send("wrap","pointerup",1810,1280,{...finger,clientY:655});
+  assert.equal(g.airQ.aim[1],1);
+  setNow(2569);
+  assert.equal(g.wantFirst(),0.3);
+  setNow(2570);
+  assert.equal(g.wantFirst(),null);
+});
+
+test("Süresi dolmuş bırakma bekleyen kafa hazırlığını yeniden başlatmaz", t => {
+  const {g,send}=timedControls(t);
+  g.cam={side:1};
+  g.seg.own=-1;
+  send("pb","pointerdown",1100,1000);
+  Object.assign(g.me,{airPending:true,airK:"hd",airAt:5100,contactPoint:[0,1.9,0]});
+  send("pb","pointerup",2600,1200);
+  assert.equal(g.airQ,null);
+  assert.equal(g.me.airK,null);
+  assert.equal(g.me.contactPoint,null);
+});

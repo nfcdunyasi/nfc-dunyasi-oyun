@@ -5950,19 +5950,21 @@ class Game {
   primaryUp(e) {
     const c = this.charge;
     if (!c) return;
-    const can = this.canAct();
-    // ŞUT bırakılınca gelen topa hazırlanmayı temas anına kadar sürdür.
-    const queue = can && !this.iOwn() && !(this.seg && this.seg.own >= 0);
+    const can = this.canAct(), own = can && this.iOwn();
+    // Güç ve ilk vuruş süresi aynı bırakma anından hesaplanır.
+    // Geciken dokunuş, topu bekleme süresini uzatmasın.
+    const released = this.pressTime(e, c.t0), until = released + 1300;
+    const queue = can && !own && !(this.seg && this.seg.own >= 0) && performance.now() < until;
     this.cancelShot(queue);
-    if (!can) return;
-    const held = this.pressTime(e, c.t0) - c.t0, p = clamp(held / 900, 0.12, 1);
+    if (!own && !queue) return;
+    const held = released - c.t0, p = clamp(held / 900, 0.12, 1);
     // dokunup bırakmak: plase (köşeye kavisli, isabetli); basılı tutmak: sert şut (halka)
-    if (this.iOwn()) { this.windUp('shot', p, held < 200 && !c.mode, c.mode); return; }
+    if (own) { this.windUp('shot', p, held < 200 && !c.mode, c.mode); return; }
     // top serbestse (gelen pas, orta, sekme): bırakınca da bekler; top ayağına / kafana gelince ilk dokunuşta vurur
     if (queue) {
       // ŞUT bırakıldıktan sonra kolu kaldırmak seçilen yönü silmesin.
       const aim = this.view.sub === 'live' && !this.view.drill ? this.manualAim() : null;
-      this.airQ = { p, until: performance.now() + 1300, aim, id: this.seg?.id };
+      this.airQ = { p, until, aim, id: this.seg?.id };
     }
   }
   // ilk dokunuşta vuruş isteği: ŞUT basılı ya da az önce bırakıldı (güç 0..1) — yoksa null
