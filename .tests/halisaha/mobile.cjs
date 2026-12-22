@@ -2756,3 +2756,24 @@ for (const side of [-1,1]) for (const end of ["pointerup","pointercancel","lostp
     else assert.ok(velocity[3]>0 && velocity[5]===0);
   });
 }
+
+for (const side of [-1,1]) for (const last of ["turn","center","stale"]) {
+  test(`İlk vuruşta son hareket yalnız bırakma olayında gelir · ${side} · ${last}`, t => {
+    const {g,touch}=timedStick(t);
+    g.seg.own=-1;
+    g.cam.side=side;
+    g.canAct=()=>true;
+    touch("pointermove",990,100-55*side);
+    g.primaryDown();
+    touch("pointermove",1240,100-55*side);
+    g.primaryUp();
+    const until=g.airQ.until;
+    touch("pointerup",1310,100,{clientY:last==="center"?600:600+55*side,
+      timeStamp:last==="stale"?1230:1310});
+    assert.equal(g.airQ.until,until);
+    if (last==="center") assert.equal(g.airQ.aim,null);
+    else if (last==="stale") assert.equal(g.airQ.aim[0],-1);
+    else assert.equal(g.airQ.aim[1],1);
+    assert.equal(g.joy,null);
+  });
+}
