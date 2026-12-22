@@ -6607,8 +6607,7 @@ class Game {
   // Sonuç kaybolduysa maç saati artık yeni paket üretmez. Otomatik
   // denemeler bitince dokunuş ve ağ dönüşü aynı bekleme süresini paylaşır.
   retrySync(now, resumed = false) {
-    if (!this.stalled || this.lost ||
-        document.hidden || this.dead || this.view?.phase !== 'play' || this.view.drill?.result) return;
+    if (!this.stalled || this.dead || this.view?.phase !== 'play' || this.view.drill?.result) return;
     // Ağ veya sekme geri geldiğinde uzun beklemeyi kısalt. Son otomatik
     // isteğin yanıt süresi dolmadıysa dönüşü bir kez hatırla. Yeni durum
     // gelirse setStalled(false) bu isteği gönderilmeden iptal eder.
@@ -6616,10 +6615,13 @@ class Game {
       this.syncNext = this.syncEarliest;
       this.syncWake = true;
     }
-    if (this.syncTries < SYNC_DELAYS.length || now < this.syncNext) return;
-    this.syncWake = false;
-    this.syncEarliest = 0;
+    // Ağ görüntüden önce dönebilir. Bekleyen isteği saha açılınca tüket.
+    if (this.lost || document.hidden || this.syncTries < SYNC_DELAYS.length || now < this.syncNext) return;
     this.syncNext = now + LINK_TIMEOUT;
+    // Elle gönderim çevrimdışı kalmışsa dönüşte bir şans daha ver.
+    // Aynı dönüşün ikinci bildirimi yeniden deneme zinciri başlatmasın.
+    this.syncEarliest = this.syncWake ? 0 : this.syncNext;
+    this.syncWake = false;
     this.el.retry.hidden = true;
     this.el.linkText.textContent = 'Maç bilgisi alınıyor…';
     this.sendQ('sync');

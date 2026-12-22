@@ -2555,3 +2555,39 @@ test("Beşinci kademede küçük doğrudan saha için uzak ve mikro modeller ayr
   g.prepareRoster();
   assert.deepEqual(calls.at(-1),[1,"micro"]);
 });
+
+test("Çevrimdışı elle yenileme sırasında ağ dönerse bekleme sonunda bir kez durum al", () => {
+  for (const response of [false,true]) {
+    const g = onlineField();
+    for (const now of [1300,2500,4900,9700,10900]) g.checkLink(now);
+    g.retrySync(11000);
+    g.retrySync(11100,true);
+    g.retrySync(11200,true);
+    g.checkLink(12199);
+    assert.equal(g.sent.length,5);
+    if (response) {
+      g.ingest({srv:17000,rs:5,ctl:1,P:[[6,-3,1,2,1,0]]});
+      g.lastStateAt = 12201;
+    }
+    g.checkLink(12200);
+    g.retrySync(12201,true);
+    g.checkLink(13400);
+    assert.equal(g.sent.length,response ? 5 : 6);
+  }
+});
+
+test("Saha görüntüsü kapalıyken ağ dönüşünü hatırla ve görüntü gelince tek durum iste", () => {
+  const g = onlineField();
+  for (const now of [1300,2500,4900,9700,10900]) g.checkLink(now);
+  g.lost = true;
+  g.syncInterruption();
+  g.retrySync(11000,true);
+  g.checkLink(11200);
+  assert.equal(g.sent.length,4);
+  g.lost = false;
+  g.syncInterruption();
+  g.checkLink(11500);
+  assert.deepEqual(g.sent.slice(4),[{action:"sync",payload:{}}]);
+  g.checkLink(13000);
+  assert.equal(g.sent.length,5);
+});
