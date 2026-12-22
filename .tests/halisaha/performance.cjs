@@ -4277,3 +4277,24 @@ test("Geri sayımda geniş kamera kale direklerini çimden önce hazırlar", () 
   assert.equal(run({...env,shdOff:false},ready),false);
   assert.equal(run({...env,directPitch:false},ready),false);
 });
+
+test("Ayrıntı dönüşünde 33,3 ve 33,4 ms karışımı yükü gizlemez", () => {
+  for (const scenario of ["retry", "mixed", "buffer", "steady", "gap", "initial", "isolated"]) {
+    const q = new PitchDensity();
+    const feed = ms => q.sampleField(ms, true, scenario !== "buffer");
+    if (scenario !== "initial") {
+      for (let i=0;i<20;i++) feed(50);
+      for (let i=0;i<75;i++) feed(20);
+    }
+    if (scenario === "gap") q.sampleField(0,false);
+    assert.equal(q.lightField,false);
+    for (let i=0;i<48;i++) {
+      if (scenario === "steady") feed(33.3);
+      else if (scenario === "isolated" && i>=23) feed(16.7);
+      else if (scenario === "mixed" && i%12===1) feed(33.4);
+      else feed([16.7,33.3,16.7,16.7,33.3][i%5]);
+      if (i===22) assert.equal(q.lightField,false);
+    }
+    assert.equal(q.lightField,scenario==="retry" || scenario==="mixed",scenario);
+  }
+});

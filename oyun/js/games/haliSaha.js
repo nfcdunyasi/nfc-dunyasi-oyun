@@ -4654,12 +4654,13 @@ class PitchDensity {
     if (!valid) {
       this.fieldBusy = false;
       this.fieldTrial = this.previousDrops = this.dropAge = 0;
-      this.fieldChecks = this.fieldTime = this.fieldFrames = this.fieldQuick = this.fieldLate = this.fieldDrops = 0;
+      this.fieldChecks = this.fieldTime = this.fieldFrames = this.fieldQuick = this.fieldLate = this.fieldSlow = this.fieldDrops = 0;
       return;
     }
     this.fieldTime += Math.min(ms, 80);
     this.fieldFrames++;
     if (ms <= 20) this.fieldQuick++;
+    if (ms >= 33) this.fieldSlow++;
     if (ms > 33.3 + 1e-6) this.fieldLate++;
     if (ms > 42) {
       if (!this.fieldDrops) this.firstFieldDrop = this.fieldTime;
@@ -4672,7 +4673,10 @@ class PitchDensity {
     // Hızlı kare koşulu, sabit 30 Hz ekranın yuvarlama payını dışarıda tutar.
     const mean = this.fieldTime / this.fieldFrames;
     const uneven = (direct || this.fieldTrial > 0) && mean > 20.5 && this.fieldQuick * 4 >= this.fieldFrames;
-    const busy = this.fieldLate * 10 > this.fieldFrames && (uneven || (mean > 23 && this.fieldDrops > 0));
+    // Tam ayrıntı yeniden denenirken 33,3 ve 33,4 ms aynı yenileme
+    // aralığı olabilir. Yalnız hızlı karelerle sık karışıyorsa yük say.
+    const retryLoad = this.fieldRetry > 0 && uneven && this.fieldSlow * 4 >= this.fieldFrames;
+    const busy = retryLoad || (this.fieldLate * 10 > this.fieldFrames && (uneven || (mean > 23 && this.fieldDrops > 0)));
     // Ayrıntı geri geldikten sonra da yük artabilir. Sabit yenileme
     // hızını ve iki ölçüme taşan tek takılma kümesini ayır.
     const pressure = busy && mean > 23 && this.fieldQuick >= 2 && this.fieldDrops > 0;
@@ -4701,7 +4705,7 @@ class PitchDensity {
     } else if (this.fieldRetry > 0) {
       this.fieldRetry--;
     }
-    this.fieldTime = this.fieldFrames = this.fieldQuick = this.fieldLate = this.fieldDrops = 0;
+    this.fieldTime = this.fieldFrames = this.fieldQuick = this.fieldLate = this.fieldSlow = this.fieldDrops = 0;
     return lower;
   }
   // Orta çizgi geçişinde iki yarıdaki kamera hızlarını birleştirme.
