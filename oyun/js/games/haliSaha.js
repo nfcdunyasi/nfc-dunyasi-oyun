@@ -2109,6 +2109,7 @@ class HSnd extends Snd {
     hsSesLoad(c);
     cr.buf = HS_SES.out;
     cr.timer = setInterval(() => this.crowdTick(), 100);
+    this.prepareDrum(cr);
   }
   crowdLoops() {
     const cr = this.cr, c = cr.c, B = cr.buf;
@@ -2131,6 +2132,7 @@ class HSnd extends Snd {
     if (!cr) return;
     this.cr = null;
     clearInterval(cr.timer);
+    clearTimeout(cr.drumTimer);
     try {
       const t = cr.c.currentTime;
       cr.out.gain.cancelScheduledValues(t); cr.out.gain.setValueAtTime(Math.max(0.0001, cr.out.gain.value), t);
@@ -2179,27 +2181,51 @@ class HSnd extends Snd {
     this.env(g, t, 0.03, 0.012 * v, d);
     os.connect(g).connect(o); os.start(t); os.stop(t + d + 0.1);
   }
-  // davul (tokmak): pes, kısa perdesi düşen gövde + deri şaklaması; anlık üretilen tampon
+  // Henüz tamamlanmamış bir tamponu çalma. Erken golde drumBuf kalanını
+  // aynı faz ve filtre durumuyla bitirir. Sesin başlama saati değişmez.
+  prepareDrum(cr) {
+    if (this.drum?.c === cr.c && this.drum.ready) return;
+    const step = () => {
+      if (this.cr !== cr || this.k?.ctx !== cr.c) return;
+      try {
+        if (!this.drumBuf(4096)) cr.drumTimer = setTimeout(step, 16);
+      } catch { /* Gerekirse ilk vuruşta tekrar dene. */ }
+    };
+    cr.drumTimer = setTimeout(step, 16);
+  }
+  normalizeBuffer(d) {
+    let pk = 0; for (let i = 0; i < d.length; i++) pk = Math.max(pk, Math.abs(d[i]));
+    if (pk > 0) for (let i = 0; i < d.length; i++) d[i] /= pk;
+  }
   bufOf(key, sec, fn) {
     const c = this.k.ctx;
     this.bufs = this.bufs && this.bufs.c === c ? this.bufs : { c };
     if (this.bufs[key]) return this.bufs[key];
     const sr = c.sampleRate, n = Math.floor(sr * sec), b = c.createBuffer(1, n, sr), d = b.getChannelData(0);
     fn(d, sr, n);
-    let pk = 0; for (let i = 0; i < n; i++) pk = Math.max(pk, Math.abs(d[i]));
-    if (pk > 0) for (let i = 0; i < n; i++) d[i] /= pk;
+    this.normalizeBuffer(d);
     return (this.bufs[key] = b);
   }
-  drumBuf() {
-    return this.bufOf('drum', 1.1, (d, sr, n) => {
-      let ph = 0, lp = 0;
-      for (let i = 0; i < n; i++) {
-        const t = i / sr, f = 54 + 62 * Math.exp(-t * 32);
-        ph += (TAU * f) / sr;
-        lp += 0.12 * ((Math.random() * 2 - 1) - lp);
-        d[i] = Math.sin(ph) * Math.exp(-t * 4.2) + 0.34 * Math.sin(ph * 1.59 + 0.4) * Math.exp(-t * 8) + 0.16 * Math.sin(ph * 2.14) * Math.exp(-t * 14) + lp * 1.6 * Math.exp(-t * 55);
-      }
-    });
+  drumBuf(limit = Infinity) {
+    const c = this.k.ctx, sr = c.sampleRate, n = Math.floor(sr * 1.1);
+    if (this.drum?.c !== c) {
+      this.drum = { c, b: c.createBuffer(1, n, sr), pos: 0, ph: 0, lp: 0, ready: false };
+    }
+    const drum = this.drum;
+    if (drum.ready) return drum.b;
+    const d = drum.b.getChannelData(0), end = Math.min(n, drum.pos + limit);
+    let { ph, lp } = drum;
+    for (let i = drum.pos; i < end; i++) {
+      const t = i / sr, f = 54 + 62 * Math.exp(-t * 32);
+      ph += (TAU * f) / sr;
+      lp += 0.12 * ((Math.random() * 2 - 1) - lp);
+      d[i] = Math.sin(ph) * Math.exp(-t * 4.2) + 0.34 * Math.sin(ph * 1.59 + 0.4) * Math.exp(-t * 8) + 0.16 * Math.sin(ph * 2.14) * Math.exp(-t * 14) + lp * 1.6 * Math.exp(-t * 55);
+    }
+    drum.ph = ph; drum.lp = lp; drum.pos = end;
+    if (end < n) return null;
+    this.normalizeBuffer(d);
+    drum.ready = true;
+    return drum.b;
   }
   clapBuf() {
     // 70 kişi aynı anda (±25 ms) el çırpar

@@ -2442,3 +2442,49 @@ test("Skor animasyonu yerleşim okumadan ardışık gollerde yeniden başlar", (
     assert.deepEqual([[...s0.names].join(),[...s1.names].join()],[a,b]);
   }
 });
+
+test("Davul hazırlığı erken golde aynı örneklerle tamamlanır, eski tribün işi durur", () => {
+  function sound(rate) {
+    let seed = 42;
+    const math = Object.create(Math);
+    math.random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+    const tasks = [];
+    const Drum = Function("Math","TAU","setTimeout","return class {" +
+      part("  prepareDrum(cr)", "  clapBuf()") + "}")(
+        math,2*Math.PI,fn => tasks.push(fn));
+    const g = new Drum();
+    const ctx = {sampleRate:rate,createBuffer(_,n) {
+      const data = new Float32Array(n);
+      return {getChannelData:()=>data};
+    }};
+    g.k = {ctx};
+    g.cr = {c:ctx};
+    return {g,tasks};
+  }
+  for (const rate of [44100,48000,96000]) {
+    const reference = sound(rate).g.drumBuf().getChannelData(0);
+    for (const early of [true,false]) {
+      const {g,tasks} = sound(rate);
+      g.prepareDrum(g.cr);
+      tasks.shift()();
+      assert.equal(g.drum.pos,4096);
+      assert.equal(g.drum.ready,false);
+      if (!early) while (tasks.length) tasks.shift()();
+      assert.equal(g.drum.ready,!early);
+      const b = g.drumBuf();
+      while (tasks.length) tasks.shift()();
+      assert.deepEqual(b.getChannelData(0),reference);
+      assert.equal(g.drumBuf(),b);
+      g.prepareDrum(g.cr);
+      assert.equal(tasks.length,0);
+      g.k.ctx = {...g.k.ctx};
+      assert.notEqual(g.drumBuf(),b);
+    }
+  }
+  const {g,tasks} = sound(48000);
+  g.prepareDrum(g.cr);
+  g.cr = null;
+  tasks.shift()();
+  assert.equal(g.drum,undefined);
+  assert.equal(tasks.length,0);
+});
