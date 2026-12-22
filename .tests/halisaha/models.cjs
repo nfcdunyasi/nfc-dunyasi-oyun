@@ -1124,3 +1124,29 @@ test("Köşe tamponu büyüdüğünde önceki köşeler ve renk sırası korunur
   assert.deepEqual(packed.v.subarray(0,packed.n*15), new Float32Array(raw.v));
   assert.deepEqual(packed.slots, raw.slots);
 });
+
+test("Hakemin yakın kalıbını paylaşan oyuncuların geometri ve renk eşlemesi değişmez", () => {
+  const cache = {};
+  athGeo(model(false,"bun"),"near",undefined,true,cache);
+  const body = cache.nearBody;
+  assert.ok(body);
+  for (const hair of ["short","bob","long","curly","bun","spiky","buzz"]) {
+    const opts = {...model(false,hair),skin:"#462914",hairC:"#ffcc11",kit:TEAM[1]};
+    const original = athGeo(opts,"near",undefined,true);
+    const shared = athGeo(opts,"near",undefined,true,cache);
+    assert.equal(cache.nearBody,body);
+    assert.deepEqual(shared.ix,original.ix);
+    assert.deepEqual(shared.slots,original.slots);
+    // Çizici renk kanallarını ayrı tampondan, diğer 11 değeri bu ağdan okur.
+    for (let j=0; j<original.v.length; j++) {
+      if (j%15 < 6 || j%15 >= 10) assert.equal(shared.v[j],original.v[j]);
+    }
+  }
+  for (const [opts,key] of [[model(true),"near"],[model(false,"short",1),"near"],
+      [{...model(false),casual:true},"near"],[model(false),"replay"],[model(false),"far"]]) {
+    const other = {};
+    athGeo(opts,key,undefined,true,other);
+    assert.equal(other.nearBody,undefined);
+    assert.deepEqual(athGeo(opts,key,undefined,true,cache),athGeo(opts,key,undefined,true));
+  }
+});

@@ -3044,7 +3044,7 @@ function athPaint(o) {
 }
 
 // o: { skin, hairS, hairC, kit: { hex, trim, short, shortT, sock, sockT }, keeper, glove, boot: [ana, şerit], q, casual }
-function athGeo(o, detail = 'near', paint = athPaint(o), direct = false) {
+function athGeo(o, detail = 'near', paint = athPaint(o), direct = false, cache = null) {
   const micro = detail === 'micro';
   const replay = detail === 'replay', distant = micro || detail === 'distant', far = distant || detail === 'far';
   const q = o.q || 1, ST = distant ? 8 : far ? 12 : replay ? 16 : q >= 1 ? 32 : 24, SL = far ? 8 : q >= 1 ? 16 : 12;
@@ -3053,6 +3053,17 @@ function athGeo(o, detail = 'near', paint = athPaint(o), direct = false) {
   const capacity = micro ? 540 : distant ? 620 : far ? 980 :
     replay ? (q >= 1 ? 2600 : 2200) : (q >= 1 ? 5500 : 3400);
   const mb = direct ? new FloatSkinMB(capacity) : new SkinMB();
+  // Düşük kalitedeki hakem ve saha oyuncularının saçtan önceki ağı aynı.
+  // Çizici başına tek kalıp tut. Forma ve ten renkleri prepare'da atanır.
+  const shared = cache && direct && detail === 'near' && q < 1 && !o.keeper && !o.casual;
+  if (shared && cache.nearBody) {
+    const body = cache.nearBody;
+    mb.v.set(body.v);
+    mb.n = body.slots.length;
+    mb.slots = body.slots.slice();
+    mb.ix = Array.from(body.ix);
+    return finishHair(mb, o, paint, far, body.hd, body.HN);
+  }
   // Küçük tekrar görüntüsünde tüm eklem halkalarını ve kramponu koru.
   // Yalnız kesit çevresindeki örnekleri seyrekleştir.
   const sides = distant ? 6 : replay ? 8 : SL;
@@ -3061,7 +3072,7 @@ function athGeo(o, detail = 'near', paint = athPaint(o), direct = false) {
   // Gövdenin UV dikişi, kramponun tabanı ve eldivenin ucu her ölçekte aynı yerde.
   const profile = (rings, indices) => far ? indices.map(i => rings[i]) : rings;
   const keeper = !!o.keeper;
-  const { K, K2, KW, KTIP, WT, J, JT, SH, SHT, SO, SOT, BO, BOT, SOLE, HA, GL, GLT, KN } = paint;
+  const { K, K2, KW, KTIP, WT, J, JT, SH, SHT, SO, SOT, BO, BOT, SOLE, GL, GLT, KN } = paint;
   // gövde (forma, dokulu): bel altı kalçaya, göğüs göğüs kemiğine bağlı
   const TOR = [[0.93, 0.206, 0.132, 0.138, 0.92, -0.004], [0.975, 0.19, 0.124, 0.128, 0.92, -0.003], [1.035, 0.174, 0.115, 0.116, 0.94, 0], [1.1, 0.166, 0.111, 0.109, 0.92, 0.002],
     [1.17, 0.172, 0.116, 0.108, 0.88, 0.004], [1.24, 0.183, 0.123, 0.11, 0.86, 0.004], [1.31, 0.19, 0.125, 0.11, 0.84, 0.002], [1.37, 0.193, 0.12, 0.106, 0.84, 0],
@@ -3185,6 +3196,16 @@ function athGeo(o, detail = 'near', paint = athPaint(o), direct = false) {
     const ns = loftY(NOSE, sides, (i, k) => { const th = Math.PI - (TAU * k) / sides, cu = Math.abs(Math.cos(th)), su = Math.sin(th); return { c: i >= 7 && su > 0 && cu > 0.2 && cu < 0.85 ? KN : i <= 1 ? K : KTIP, uv: UVW, b: b1(BN.head) }; });
     mb.grid(ns.G, ns.cen);
   }
+  if (shared) {
+    cache.nearBody = {
+      v: mb.v.slice(0, mb.n * 15), ix: new Uint16Array(mb.ix), slots: mb.slots.slice(),
+      hd: { G: hd.G.map(row => row.map(({ p }) => ({ p }))), cen: hd.cen }, HN
+    };
+  }
+  return finishHair(mb, o, paint, far, hd, HN);
+}
+function finishHair(mb, o, paint, far, hd, HN) {
+  const HST = hd.G[0].length - 1, rows = hd.G.length, HA = paint.HA;
   // saç: baş yüzeyinin dışa kaydırılmış kabuğu; saç çizgisinde derinin altına dalar (temiz sınır). Doku: tel tel (saç bölgesi)
   const hs = HAIR_MAP[o.hairS] || 'short';
   const nz = (i, k) => { const s = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return s - Math.floor(s); };
@@ -3194,8 +3215,8 @@ function athGeo(o, detail = 'near', paint = athPaint(o), direct = false) {
     if (hs === 'short' || hs === 'spiky' || hs === 'buzz') yl -= 0.03 * Math.exp(-Math.pow((f - 0.3) / 0.09, 2));   // favori
     let T;
     if (hs === 'bob') { yl = f > 0.55 ? lerp(1.66, 1.735, sst(0.55, 1, f)) : f > -0.5 ? 1.628 : lerp(1.628, 1.585, sst(-0.5, -1, f)); T = 0.013 + 0.01 * sst(1.7, 1.8, y) + 0.008 * sst(1.67, 1.62, y) * (1 - Math.max(0, f)); }
-    else if (hs === 'curly') { yl -= 0.004; T = 0.021 + 0.007 * sst(1.7, 1.8, y) + 0.0055 * Math.sin(k * 2.3 * 32 / HST + i * 1.7 * 14 / HR.length) * Math.sin(k * 1.1 * 32 / HST - i * 2.9 * 14 / HR.length); }
-    else if (hs === 'spiky') T = 0.008 + 0.03 * sst(1.735, 1.795, y) * (0.65 + 0.35 * Math.max(0, f)) + 0.006 * nz(Math.round(i * 14 / HR.length), Math.round(k * 32 / HST)) * sst(1.73, 1.79, y);
+    else if (hs === 'curly') { yl -= 0.004; T = 0.021 + 0.007 * sst(1.7, 1.8, y) + 0.0055 * Math.sin(k * 2.3 * 32 / HST + i * 1.7 * 14 / rows) * Math.sin(k * 1.1 * 32 / HST - i * 2.9 * 14 / rows); }
+    else if (hs === 'spiky') T = 0.008 + 0.03 * sst(1.735, 1.795, y) * (0.65 + 0.35 * Math.max(0, f)) + 0.006 * nz(Math.round(i * 14 / rows), Math.round(k * 32 / HST)) * sst(1.73, 1.79, y);
     else if (hs === 'bun' || hs === 'long') T = 0.0075 + 0.004 * sst(1.72, 1.8, y);
     else if (hs === 'buzz') T = 0.0035;
     else T = 0.0075 + 0.009 * sst(1.72, 1.8, y) - 0.0035 * (1 - f * f) * sst(1.76, 1.66, y);
@@ -3572,7 +3593,7 @@ class AthR {
   // Konum, normal, doku koordinatı ve kemik ağırlıkları kalıba ait.
   // Poz, forma dokusu, renk tamponu ve çizim dizileri her oyuncuda ayrı.
   makeShape(model, key, paint) {
-    const geo = athGeo(model, key, paint, true);
+    const geo = athGeo(model, key, paint, true, this);
     const gl = this.X.gl, source = geo.v instanceof Float32Array ? geo.v : new Float32Array(geo.v);
     const bounds = skinBounds(source);
     const vertices = new Float32Array(geo.n * 11);
