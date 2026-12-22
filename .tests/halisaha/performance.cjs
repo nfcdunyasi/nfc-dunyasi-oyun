@@ -4313,3 +4313,21 @@ test("Hızlı kamera takibinde tam ayrıntı dönüşü en fazla iki ölçüm be
     }
   }
 });
+
+test("Durgun kamerada ayrıntı dönüşüne yayılan yük ilk ölçümde hafifler", () => {
+  for (const mode of ["still","slow","pan","missing","buffer","burst","steady","first","gap"]) {
+    const q = new PitchDensity();
+    if (mode !== "first") {
+      for (let i=0;i<20;i++) q.sampleField(50,true,true,0);
+      for (let i=0;i<75;i++) q.sampleField(20,true,true,0);
+    }
+    assert.equal(q.lightField,false);
+    if (mode === "gap") q.sampleField(0,false);
+    for (let i=0;i<23;i++) {
+      const slow = mode === "burst" ? i<7 : mode === "steady" || i%3===1;
+      const x = mode === "missing" ? null : i*(mode === "pan" ? 0.1 : mode === "slow" ? -0.01 : 0);
+      assert.ok(!q.sampleField(slow ? 33.3 : 16.7,true,mode !== "buffer",x));
+    }
+    assert.equal(q.lightField,mode === "still" || mode === "slow",mode);
+  }
+});

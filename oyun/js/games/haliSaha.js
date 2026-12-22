@@ -4661,7 +4661,11 @@ class PitchDensity {
     this.fieldTime += Math.min(ms, 80);
     this.fieldFrames++;
     if (ms <= 20) this.fieldQuick++;
-    if (ms >= 33) this.fieldSlow++;
+    if (ms >= 33) {
+      if (!this.fieldSlow) this.firstSlowEnd = this.fieldTime;
+      this.lastSlowStart = this.fieldTime - Math.min(ms, 80);
+      this.fieldSlow++;
+    }
     if (ms > 33.3 + 1e-6) this.fieldLate++;
     if (ms > 42) {
       if (!this.fieldDrops) this.firstFieldDrop = this.fieldTime;
@@ -4696,10 +4700,14 @@ class PitchDensity {
     // 6 ve 12 saniye akıcı çizim bekle. İlk deneme 1,5 saniyede kalır.
     // Hızlı yatay takip sırasında tam ayrıntıyı açmak yerine kameranın
     // yavaşlamasını en fazla iki yarım saniyelik ölçüm daha bekle.
-    const fastPan = direct && this.fieldBusy && Number.isFinite(cameraX) &&
-      Number.isFinite(this.fieldStartX) && Math.abs(cameraX - this.fieldStartX) * 1000 >= 2 * this.fieldTime;
+    const tracked = direct && Number.isFinite(cameraX) && Number.isFinite(this.fieldStartX);
+    const fastPan = tracked && Math.abs(cameraX - this.fieldStartX) * 1000 >= 2 * this.fieldTime;
+    // Tam ayrıntıyı açar açmaz yavaş takipte yük geri dönerse ikinci
+    // ölçümü bekleme. Tek bir kısa takılma kümesini dışarıda tut.
+    const failedRetry = this.fieldRetry === 6 && retryLoad && tracked && !fastPan &&
+      this.lastSlowStart - this.firstSlowEnd >= 250;
     const recovered = this.fieldChecks >= this.fieldRecovery + (fastPan ? 2 : 0);
-    if (this.fieldBusy ? recovered : early || this.fieldChecks >= 2) {
+    if (this.fieldBusy ? recovered : early || failedRetry || this.fieldChecks >= 2) {
       if (this.fieldBusy) {
         this.fieldRetry = direct ? 6 : 0;
       } else {
