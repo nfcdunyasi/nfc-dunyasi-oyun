@@ -4239,3 +4239,25 @@ test("Beşinci kademede doğrudan çizim karışık kare sürelerine çözünür
     assert.equal(g.scale,0.64);
   }
 });
+
+test("Geniş kamerada tekrarlanan yükte toparlanma süresi sınırlı artar ve kesintide sıfırlanır", () => {
+  for (const reset of ["gap", "stable", "buffer"]) {
+    const q = new PitchDensity();
+    const clear = (windows, direct=true) => {
+      for (let i=0;i<windows*25;i++) q.sampleField(20,true,direct);
+    };
+    const cycle = windows => {
+      for (let i=0;i<20;i++) q.sampleField(50,true,true);
+      assert.equal(q.lightField,true);
+      clear(windows-1);
+      assert.equal(q.lightField,true);
+      clear(1);
+      assert.equal(q.lightField,false);
+    };
+    for (const windows of [3,12,24,24]) cycle(windows);
+    if (reset === "gap") q.sampleField(0,false);
+    if (reset === "stable") clear(6);
+    if (reset === "buffer") clear(1,false);
+    cycle(3);
+  }
+});

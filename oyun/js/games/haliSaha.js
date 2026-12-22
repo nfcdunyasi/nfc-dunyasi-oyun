@@ -4649,7 +4649,7 @@ class PitchDensity {
     const valid = enabled && ms > 0 && ms <= 500;
     if (!direct || !valid) {
       this.fieldRetry = 0;
-      this.fieldRelapse = false;
+      this.fieldRecovery = 3;
     }
     if (!valid) {
       this.fieldBusy = false;
@@ -4687,12 +4687,15 @@ class PitchDensity {
     // Aynı yarım saniyede birbirinden uzak iki takılma varsa önce
     // oyuncu ve çim ayrıntısını hafiflet. Boyut için ikinci ölçümü bekle.
     const early = pressure && this.lastFieldDrop - this.firstFieldDrop >= 200;
-    // Tam ayrıntı üç saniye içinde yeniden yük oluşturursa sonraki
-    // denemeden önce 1,5 yerine 6 saniye kesintisiz rahat çizim bekle.
-    const recovery = this.fieldRelapse ? 12 : 3;
-    if (this.fieldBusy ? this.fieldChecks >= recovery : early || this.fieldChecks >= 2) {
-      this.fieldRelapse = !this.fieldBusy && this.fieldRetry > 0;
-      this.fieldRetry = direct && this.fieldBusy ? 6 : 0;
+    // Tam ayrıntı üç saniye içinde tekrar yük oluşturuyorsa sırasıyla
+    // 6 ve 12 saniye akıcı çizim bekle. İlk deneme 1,5 saniyede kalır.
+    if (this.fieldBusy ? this.fieldChecks >= this.fieldRecovery : early || this.fieldChecks >= 2) {
+      if (this.fieldBusy) {
+        this.fieldRetry = direct ? 6 : 0;
+      } else {
+        this.fieldRecovery = this.fieldRetry > 0 ? (this.fieldRecovery === 3 ? 12 : 24) : 3;
+        this.fieldRetry = 0;
+      }
       this.fieldBusy = !this.fieldBusy;
       this.fieldChecks = 0;
     } else if (this.fieldRetry > 0) {
