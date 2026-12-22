@@ -1640,6 +1640,10 @@ test("Geç ulaşan şut parmak bırakılmadan otomatik vuruşa dönmez", t => {
   assert.equal(kicks[0][1],552 / 900);
   send("pb","pointerdown",3000,2700);
   advance(4151);
+  assert.equal(kicks.length, 1);
+  advance(4167);
+  assert.equal(kicks.length, 2);
+  send("pb","pointerup",4250,4250);
   assert.equal(kicks.length, 2);
   assert.equal(kicks[1][1],1);
 });
@@ -2827,3 +2831,29 @@ for (const delay of [1299, 1300, 1600]) {
     assert.deepEqual(kicks.at(-1).slice(0, 3), ["shot", 0.12, true]);
   });
 }
+
+for (const end of ["pointerup", "pointercancel", "expired"]) {
+  test(`Otomatik şut öncesi ilk karede gecikmiş dokunuşa öncelik verilir (${end})`, t => {
+    const {g, send, advance, kicks} = timedControls(t);
+    g.seg.own = -1;
+    send("pb", "pointerdown", 1000, 1000);
+    g.seg = {id: 2, own: g.meI};
+    const now = end === "expired" ? 2500 : 2160;
+    advance(now);
+    assert.equal(kicks.length, 0);
+    send("pb", end === "expired" ? "pointerup" : end, now + 2, 1090);
+    advance(now + 16);
+    assert.equal(g.charge, null);
+    assert.equal(kicks.length, end === "pointerup" ? 1 : 0);
+    if (kicks.length) assert.deepEqual(kicks[0].slice(0, 3), ["shot", 0.12, true]);
+  });
+}
+
+test("Fareyle uzun basış ilk uygun karede yalnız bir şut üretir", t => {
+  const {send, advance, kicks} = timedControls(t);
+  send("pb", "pointerdown", 1000, 1000, {pointerType:"mouse"});
+  advance(2151);
+  assert.equal(kicks.length, 1);
+  send("pb", "pointerup", 2200, 2200, {pointerType:"mouse"});
+  assert.equal(kicks.length, 1);
+});

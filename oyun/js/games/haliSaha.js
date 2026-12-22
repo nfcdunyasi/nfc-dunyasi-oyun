@@ -5937,7 +5937,10 @@ class Game {
     if (this.iOwn() || !(this.seg && this.seg.own >= 0)) {
       // Gücü dokunuş saatinden hesapla. Otomatik vuruşun bekleme süresi
       // ise geç gelen basma olayı işlenmeden başlamasın.
-      this.charge = { t0: this.pressTime(e), received: performance.now(), x: e?.clientX, y: e?.clientY };
+      this.charge = {
+        t0: this.pressTime(e), received: performance.now(), x: e?.clientX, y: e?.clientY,
+        waitForTouchEnd: e?.pointerType === 'touch'
+      };
       this.airQ = this.quickPass = null;
       this.el.zn.style.display = '';
       return;
@@ -5945,7 +5948,14 @@ class Game {
     this.doTackle();
   }
   releaseLongShot() {
-    if (this.charge && performance.now() - this.charge.received > 1150 && this.iOwn() && this.syncInputSize()) this.primaryUp();
+    const c = this.charge;
+    if (!c || performance.now() - c.received <= 1150 || !this.iOwn() || !this.syncInputSize()) return;
+    // Takılma sonrası ilk kare, sıradaki bırakma veya iptal olayından önce gelebilir.
+    if (c.waitForTouchEnd) {
+      c.waitForTouchEnd = false;
+      return;
+    }
+    this.primaryUp();
   }
   primaryUp(e) {
     const c = this.charge;
