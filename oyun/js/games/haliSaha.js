@@ -5938,7 +5938,11 @@ class Game {
     // dokunup bırakmak: plase (köşeye kavisli, isabetli); basılı tutmak: sert şut (halka)
     if (this.iOwn()) { this.windUp('shot', p, held < 200 && !c.mode, c.mode); return; }
     // top serbestse (gelen pas, orta, sekme): bırakınca da bekler; top ayağına / kafana gelince ilk dokunuşta vurur
-    if (!(this.seg && this.seg.own >= 0)) this.airQ = { p, until: performance.now() + 1300 };
+    if (!(this.seg && this.seg.own >= 0)) {
+      // ŞUT bırakıldıktan sonra kolu kaldırmak seçilen yönü silmesin.
+      const aim = this.view.sub === 'live' && !this.view.drill ? this.manualAim() : null;
+      this.airQ = { p, until: performance.now() + 1300, aim, id: this.seg?.id };
+    }
   }
   // ilk dokunuşta vuruş isteği: ŞUT basılı ya da az önce bırakıldı (güç 0..1) — yoksa null
   wantFirst() {
@@ -6111,10 +6115,14 @@ class Game {
     m.contactPoint = null;
     m.kickAt = now + W; m.kickK = chip ? 'lob' : kind === 'thru' ? 'pass' : kind; m.kickPw = chip ? 0.62 : kind === 'shot' ? (plase ? 0.6 : clamp(0.4 + p * 0.6, 0.45, 1)) : kind === 'lob' ? 0.7 : 0.45;
   }
-  aimDir(kind) {
-    const [x, z] = this.inputVec();
+  manualAim() {
+    const [x, z] = this.inputVec(), length = Math.hypot(x, z);
+    return length > 0.3 ? [x / length, z / length] : null;
+  }
+  aimDir(kind, fallback = null) {
+    const manual = this.manualAim();
+    if (manual || fallback) return manual || fallback;
     const m = this.me;
-    if (Math.hypot(x, z) > 0.3) { const l = Math.hypot(x, z); return [x / l, z / l]; }
     const fx = Math.cos(m.f);
     // Devralınan oyuncu kendi kalesine bakabilir. Yalnız yönsüz
     // şutta rakip kaleyi hedefle. Pas ve elle verilen yön değişmez.
@@ -6294,7 +6302,9 @@ class Game {
   doFirst(p, b) {
     const m = this.me, dir = HS.dirOf(this.myTeam), gx = dir * HX;
     const hy = b[1], head = hy > HS.REACH_Y, vol = !head && hy >= 0.45;
-    const [ax, az] = this.aimDir('shot');
+    const q = this.airQ;
+    const queued = q?.aim && q.id === this.seg?.id && q.until > performance.now() ? q.aim : null;
+    const [ax, az] = this.aimDir('shot', queued);
     const bx = b[0], bz = b[2], toGoal = Math.abs(gx - bx);
     const tg = Math.atan2(-bz, gx - bx), da = Math.abs(angLerp(0, tg - Math.atan2(az, ax), 1));
     const vin = Math.hypot(b[3], b[5]);

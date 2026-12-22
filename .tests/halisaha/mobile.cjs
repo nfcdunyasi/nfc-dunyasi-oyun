@@ -2672,3 +2672,31 @@ test("İlk dokunuşta yönsüz şut, vole ve kafa kendi kalene dönmez, elle ver
     }
   }
 });
+
+test("İlk vuruş beklerken şut bırakma yönü korunur, yeni yön ve yeni top önceliklidir", () => {
+  for (const team of [0,1]) for (const side of [-1,1]) {
+    for (const change of ["release","redirect","newBall","neutral"]) {
+      let sent;
+      const dir = team ? -1 : 1;
+      const g = Object.assign(field(), {
+        myTeam:team, cam:{side}, keys:new Set(), surface:0, canAct:()=>true,
+        charge:{t0:performance.now()-350}, ptrk:{set(){}},
+        pitchFx(){}, toastK(){}, sendQ:(_,data)=>{sent=data.s;}
+      });
+      g.seg.own = -1;
+      Object.assign(g.me,{x:-16*dir,z:0,f:team?0:Math.PI});
+      if (change!=="neutral") g.joy={x:0,y:side};
+      const guide = g.shotGuide();
+      g.primaryUp();
+      g.joy = change==="redirect" ? {x:-dir*side,y:0} : null;
+      if (change==="newBall") g.seg.id++;
+      if (change==="neutral") g.me.f = -Math.PI/2;
+      g.doFirst(g.wantFirst(),[g.me.x,0.8,0,-6*dir,0,0,0]);
+      if (change==="release") assert.equal(Math.sign(sent[5]),guide.aim[1]);
+      if (change==="neutral") assert.ok(sent[5]<0);
+      if (change==="redirect") assert.ok(sent[3]*dir<0);
+      if (change==="newBall") assert.ok(sent[3]*dir>0);
+      assert.equal(g.airQ,null);
+    }
+  }
+});
