@@ -2647,3 +2647,28 @@ test("Kol bırakılınca küçük açı farkı ve plaseden sert şuta geçiş iz
   assert.notEqual(hard.dots,released.dots);
   assert.ok(hard.dots.every(([,z])=>z===0));
 });
+
+test("İlk dokunuşta yönsüz şut, vole ve kafa kendi kalene dönmez, elle verilen yön korunur", () => {
+  for (const team of [0,1]) for (const side of [-1,1]) {
+    const dir = team ? -1 : 1;
+    for (const y of [0.17,0.8,1.9]) for (const input of [null,"back","side"]) {
+      let sent;
+      const g = Object.assign(field(), {
+        myTeam:team, cam:{side}, keys:new Set(), surface:0,
+        charge:{t0:performance.now()-350}, ptrk:{set(){}},
+        pitchFx(){}, toastK(){}, sendQ:(kind,data)=>{assert.equal(kind,"v"); sent=data.s;}
+      });
+      g.seg.own = -1;
+      Object.assign(g.me,{x:-16*dir,z:0,f:team?0:Math.PI});
+      if (input==="back") g.joy={x:-dir*side,y:0};
+      if (input==="side") g.joy={x:0,y:side};
+      const guide = g.shotGuide();
+      g.doFirst(0.4,[g.me.x,y,0,-6*dir,0,0,0]);
+      const axis = input==="side" ? 1 : 0;
+      const expected = input==="side" ? 1 : input==="back" ? -dir : dir;
+      assert.equal(guide.aim[axis],expected);
+      assert.equal(Math.sign(sent[3+2*axis]),expected);
+      assert.deepEqual(g.pred.seg.s,sent);
+    }
+  }
+});

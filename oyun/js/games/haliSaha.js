@@ -6294,7 +6294,7 @@ class Game {
   doFirst(p, b) {
     const m = this.me, dir = HS.dirOf(this.myTeam), gx = dir * HX;
     const hy = b[1], head = hy > HS.REACH_Y, vol = !head && hy >= 0.45;
-    const [ax, az] = this.aimDir();
+    const [ax, az] = this.aimDir('shot');
     const bx = b[0], bz = b[2], toGoal = Math.abs(gx - bx);
     const tg = Math.atan2(-bz, gx - bx), da = Math.abs(angLerp(0, tg - Math.atan2(az, ax), 1));
     const vin = Math.hypot(b[3], b[5]);
@@ -10075,7 +10075,7 @@ Object.assign(Game.prototype, {
     const own = this.iOwn();
     if (!own && this.seg && this.seg.own >= 0) return null;
     const now = performance.now(), power = clamp((now - c.t0) / 900, 0.12, 1);
-    const aim = this.aimDir(own ? 'shot' : undefined);
+    const aim = this.aimDir('shot');
     const color = power > 0.88 ? [1, 0.3, 0.25] : power > 0.55 ? [0.3, 1, 0.5] : [1, 1, 1];
     if (!own || c.mode === 'chip') return { power, aim, color };
     const plase = !c.mode && now - c.t0 < 200;
