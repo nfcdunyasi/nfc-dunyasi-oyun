@@ -5950,11 +5950,11 @@ class Game {
   primaryUp(e) {
     const c = this.charge;
     if (!c) return;
-    const can = this.canAct(), own = can && this.iOwn();
-    // Güç ve ilk vuruş süresi aynı bırakma anından hesaplanır.
-    // Geciken dokunuş, topu bekleme süresini uzatmasın.
+    // Top bu sırada ayağa gelse de eski bırakma yeni bir şuta dönüşmesin.
     const released = this.pressTime(e, c.t0), until = released + 1300;
-    const queue = can && !own && !(this.seg && this.seg.own >= 0) && performance.now() < until;
+    const can = performance.now() < until && this.canAct();
+    const own = can && this.iOwn();
+    const queue = can && !own && !(this.seg && this.seg.own >= 0);
     this.cancelShot(queue);
     if (!own && !queue) return;
     const held = released - c.t0, p = clamp(held / 900, 0.12, 1);

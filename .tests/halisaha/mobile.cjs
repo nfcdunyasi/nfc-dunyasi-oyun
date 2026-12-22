@@ -2810,3 +2810,20 @@ test("Süresi dolmuş bırakma bekleyen kafa hazırlığını yeniden başlatmaz
   assert.equal(g.me.airK,null);
   assert.equal(g.me.contactPoint,null);
 });
+
+for (const delay of [1299, 1300, 1600]) {
+  test(`Top gelirken bırakılan şut ${delay} ms gecikmede ilk vuruş süresine uyar`, t => {
+    const {g, send, kicks} = timedControls(t);
+    g.seg.own = -1;
+    send("pb", "pointerdown", 1010, 1000);
+    g.seg = {id: 2, own: g.meI};
+    send("pb", "pointerup", 1270 + delay, 1270);
+    assert.equal(g.charge, null);
+    assert.equal(g.airQ, null);
+    assert.equal(kicks.length, delay < 1300 ? 1 : 0);
+    if (delay < 1300) assert.deepEqual(kicks[0].slice(0, 3), ["shot", 0.3, false]);
+    send("pb", "pointerdown", 3000, 3000);
+    send("pb", "pointerup", 3090, 3090);
+    assert.deepEqual(kicks.at(-1).slice(0, 3), ["shot", 0.12, true]);
+  });
+}
