@@ -4261,3 +4261,19 @@ test("Geniş kamerada tekrarlanan yükte toparlanma süresi sınırlı artar ve 
     cycle(3);
   }
 });
+
+test("Geri sayımda geniş kamera kale direklerini çimden önce hazırlar", () => {
+  const select = Function("X","v","wide","snow","distance","Wp","mid",
+    src.slice(src.indexOf("    const distant = X.shdOff"),src.indexOf("    if (turf && !lateGrass)")) +
+    "return !!lateGrass;");
+  const game = {q:{lv:5},vw:844,wideTurf:{},fastTurf:{},envProg:{}};
+  const env = {shdOff:true,directPitch:true};
+  const ready = {phase:"ready"};
+  const run = (x,v,snow=false) => select.call(game,x,v,false,snow,18,540,null);
+  assert.equal(run(env,ready),true);
+  assert.equal(run(env,{phase:"play"}),false);
+  assert.equal(run(env,{...ready,drill:"pass"}),false);
+  assert.equal(run(env,ready,true),false);
+  assert.equal(run({...env,shdOff:false},ready),false);
+  assert.equal(run({...env,directPitch:false},ready),false);
+});

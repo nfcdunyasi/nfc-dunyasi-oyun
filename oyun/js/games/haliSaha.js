@@ -9645,7 +9645,9 @@ Object.assign(Game.prototype, {
     const env = X.shdOff && this.envProg;
     // Uzak kamerada kaleler ve oyuncular çimden önce derinlik yazsın.
     // Örtülen pikseller için lif ve projektör hesabı böylece atlanabilir.
-    const lateGrass = env && distant && this.wideTurf;
+    // Geri sayımda da aynı derinlik sırasını ve direklerin tek taraflı
+    // çizimini kullan. İlk geniş saha karesinde yeni çizim durumu açılmasın.
+    const lateGrass = env && (distant || warmWide) && this.wideTurf;
     if (turf && !lateGrass) this.drawGrass(turf, F, tod, fogA, fogB, c.side, snow, distant || warmWide, mid, warmWide);
     useProg(X, X.lit, F, tod);
     if (X.lit.u.uFogR) gl.uniform2f(X.lit.u.uFogR, fogA, fogB);
@@ -9670,7 +9672,7 @@ Object.assign(Game.prototype, {
     detailOn(X, 0);
     for (const f of W.fence) if (both || f.sd !== c.side) drawStatic(X, f.L, mt.VP);
     drawStatic(X, W.masts, mt.VP, 1.6);
-    for (const goal of W.goalF) drawGoalFrame(X, goal, mt.VP, this.athR.fieldView);
+    for (const goal of W.goalF) drawGoalFrame(X, goal, mt.VP, this.athR.fieldView || warmWide);
     // futbolcular: iskeletli tek ağ; dört projektör (biri gölgeli ana ışık, üçü dolgu) + soğuk kenar ışığı
     {
       const R = this.athR, sc = tod.sunC, sd = tod.sunD;
@@ -9740,7 +9742,7 @@ Object.assign(Game.prototype, {
     }
     // Önce opak yakın nesneler derinlik yazsın. Çevre, ağ ve yağmurdan önce tamamlanmalı.
     if (env) {
-      if (lateGrass) this.drawGrass(turf, F, tod, fogA, fogB, c.side, snow, distant, mid);
+      if (lateGrass) this.drawGrass(turf, F, tod, fogA, fogB, c.side, snow, distant || warmWide, mid, warmWide);
       // Karlı zeminin çizim sırası farklı olsa da uzaktaki çevre aynı sadelikte kalabilir.
       const snowField = snow && this.athR.fieldView && !replay && !both && !v.drill &&
         (v.sub === 'live' || v.sub === 'ko' || v.sub === 'fk') && this.compactPitch(Wp);
