@@ -2511,3 +2511,23 @@ test("Dar saha geri sayımında tekrar ağı güncel saha oyuncularına kare ba�
   g.prepareRoster();
   assert.deepEqual(calls, [[1,"replay"],[3,"replay"]]);
 });
+
+test("Dördüncü kademede uzak modeller geniş kamera açılmadan ayrı karelerde hazırlanır", () => {
+  const g = field(), calls = [];
+  g.el.settings = {open:false};
+  Object.assign(g, {
+    X:{directPitch:true}, pitchDensity:{opening:false, level:0}, vw:844, scale:.76,
+    q:{lv:4}, view:{phase:"ready",startAt:8000,drill:"pass"},
+    ents:[0,1,2].map(id => ({lowQ:true,mm:{id,far:{}}})),
+    athR:{prepare(actor,key){ calls.push([actor.id,key]); actor[key]={}; }}
+  });
+  g.prepareRoster();
+  assert.deepEqual(calls,[]);
+  g.view.drill=null;
+  g.prepareRoster();
+  assert.deepEqual(calls,[[0,"distant"]]);
+  g.ents.splice(1,1);
+  g.prepareRoster();
+  g.prepareRoster();
+  assert.deepEqual(calls,[[0,"distant"],[2,"distant"]]);
+});

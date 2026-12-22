@@ -4123,3 +4123,54 @@ test("Kontroller açıkken saha ve etiketler seyrek çizilir, ağ ve maç kesilm
   assert.deepEqual([draws,labels,packets,g.perf.count],[13,13,53,1]);
   assert.ok(!g.errLogged);
 });
+
+test("Dördüncü kademede geniş saha yükü geçici ayrıntı azaltır, çözünürlük korunur", () => {
+  const win = {};
+  const body = src.slice(src.indexOf("  compactPitch(width"),src.indexOf("  initGL() {"));
+  const start = src.indexOf("const v = this.view;", src.indexOf("const automatic = this.X"));
+  const sample = Function("window","document","training","automatic","sameSize","raw","now","rpOn",
+    src.slice(start,src.indexOf("this.lastDraw = now;",start)));
+  const g = {...Function("window","return ({" + body + "})")(win),
+    view:{phase:"play",sub:"live"},q:{lv:4},X:{directPitch:true},scale:0.76,
+    vw:844,vh:390,drawWidth:844,drawHeight:390,cam:{},el:{settings:{}},
+    pitchDensity:new PitchDensity(),perf:new FrameStats()};
+  let now = 5000;
+  g.perf.sample(now,true);
+  const can = () => g.canTrimField(641,15);
+  assert.equal(can(),true);
+  assert.equal(g.canTrimField(642,15),false);
+  assert.equal(g.canTrimField(641,12),false);
+  g.X.directPitch=false;
+  assert.equal(can(),false);
+  g.X.directPitch=true;
+  win.__qKilit=4;
+  assert.equal(can(),false);
+  delete win.__qKilit;
+  const feed = ms => {
+    g.measureField = can();
+    sample.call(g,win,{},false,true,true,ms/1000,now+=ms,false);
+  };
+  for(let i=0;i<60;i++) feed(33.4);
+  assert.equal(g.compactField(),false);
+  for(let i=0;i<3;i++) fieldLoad.forEach(feed);
+  assert.equal(g.compactField(),true);
+  assert.equal(g.q.lv,4);
+  assert.equal(g.scale,0.76);
+  for(let i=0;i<130;i++) feed(16.7);
+  assert.equal(g.compactField(),false);
+});
+
+test("Doğrudan çizimde geniş çim programı dördüncü kademede geri sayım sırasında hazırlanır", () => {
+  const select = Function("X","v","wide","snow","distance","Wp","mid",
+    src.slice(src.indexOf("    const distant = X.shdOff"),src.indexOf("    const env = X.shdOff"))+"return turf;");
+  const g = {q:{lv:4},vw:844,wideTurf:"wide",fastTurf:"fast"};
+  const choose = (phase,opts={},w=641,snow=false) => select.call(g,{directPitch:true,shdOff:true},
+    {phase,...opts},false,snow,20,w,null);
+  assert.equal(choose("ready"),"wide");
+  assert.equal(choose("ready",{drill:"pass"}),"fast");
+  assert.equal(choose("ready",{},642),"fast");
+  assert.equal(choose("ready",{},641,true),"fast");
+  assert.equal(choose("play"),"fast");
+  g.q.lv=3;
+  assert.equal(choose("ready"),"fast");
+});

@@ -8280,7 +8280,11 @@ Object.assign(Game.prototype, {
       (this.vw > 0 && width > 0 && width <= Math.round(this.vw * 0.72)));
   },
   canTrimField(width, distance) {
-    return this.q?.lv === 5 && window.__qKilit == null && width <= Math.round(this.vw * 0.72) &&
+    // Dördüncü kademede yalnız düşük piksel yoğunluklu doğrudan
+    // çizimde uzak ayrıntıları azalt. Ara tampon ve yakın çekim değişmez.
+    const fourth = this.q?.lv === 4 && this.X?.directPitch === true;
+    return (fourth || this.q?.lv === 5) && window.__qKilit == null &&
+      width <= Math.round(this.vw * (fourth ? 0.76 : 0.72)) &&
       this.view.phase === 'play' && this.view.sub === 'live' && !this.view.drill && !this.rpOn &&
       !this.stalled && this.perf.last != null && this.drawWidth === this.vw && this.drawHeight === this.vh &&
       !(this.cam.pk > 0.02 || this.cam.ce > 0.02) && distance >= 13;
@@ -8289,7 +8293,7 @@ Object.assign(Game.prototype, {
   // çim ve çevre süzmesini hafiflet. Tekrar ve yakın çekimi koru.
   compactField() {
     const density = this.pitchDensity;
-    if (this.q?.lv === 5) return !!this.measureField && density.lightField;
+    if (this.q?.lv === 4 || this.q?.lv === 5) return !!this.measureField && density.lightField;
     return this.compactPitch() || (this.q?.lv === 6 && !this.rpOn && this.view?.sub === 'live' &&
       (density?.holdDetail === true || density?.fieldStall === true));
   },
@@ -8655,6 +8659,14 @@ Object.assign(Game.prototype, {
         const wx = HS.surfaceOf(0, start) - 1;
         if (wx) { this.primePrecipitation(wx); return; }
       }
+    }
+    // İlk geniş kamera geçişinde tüm uzak modelleri aynı anda yükleme.
+    // Önce normal kadroyu tamamla, sonra boş kare başına bir model hazırla.
+    if (this.q?.lv === 4 && this.X.directPitch && (window.devicePixelRatio || 1) <= 1 &&
+        this.view.startAt && !this.view.drill) {
+      const next = this.ents.find(e => e.lowQ && !e.mm.distant);
+      if (next) this.athR.prepare(next.mm, 'distant');
+      return;
     }
     // En düşük kademede açılışta yalnızca uzak modeller görünür. İlk golde
     // yakın plan için tüm takımı aynı anda yüklemek yerine geri sayıma yay.
@@ -9602,7 +9614,11 @@ Object.assign(Game.prototype, {
     const fogA = rain ? 48 : snow ? 38 : 70, fogB = rain ? 160 : snow ? 150 : 210;
     const mid = !X.shdOff && this.q?.lv === 3 && this.midTurf;
     const distant = X.shdOff && !snow && !this.rpOn && wide && distance >= 13;
-    const turf = (distant && this.wideTurf) || (X.shdOff && this.fastTurf) || mid || this.turfProg;
+    // Sürücü ilk çizimde programı derleyebilir. Geniş çim programını
+    // maçın ortasında ilk kez kullanmak yerine geri sayımda çalıştır.
+    const warmWide = v.phase === 'ready' && !v.drill && !snow && this.q?.lv === 4 &&
+      X.directPitch && Wp <= Math.round(this.vw * 0.76);
+    const turf = ((distant || warmWide) && this.wideTurf) || (X.shdOff && this.fastTurf) || mid || this.turfProg;
     const env = X.shdOff && this.envProg;
     // Uzak kamerada kaleler ve oyuncular çimden önce derinlik yazsın.
     // Örtülen pikseller için lif ve projektör hesabı böylece atlanabilir.
@@ -10607,7 +10623,9 @@ Object.assign(Game.prototype, {
         pauseRecovery = lowest && !sample;
         this.lastDrillRun = drillRun;
         this.pitchDensity.step(raw * 1000, sample, lowest, active ? this.cam?.lx : null);
-        if (this.pitchDensity.sampleField(raw * 1000, automatic && sample && this.measureField)) {
+        // Dördüncü kademede çözünürlük kararını autoRes versin.
+        // Beşinci kademeyi atlayarak doğrudan en alta inme.
+        if (this.pitchDensity.sampleField(raw * 1000, automatic && sample && this.measureField) && this.q?.lv === 5) {
           this.pitchDensity.lowerResolution(this, now);
         }
         this.pitchDensity.goalSample(raw * 1000, lowest && match && v.sub === 'goal');
