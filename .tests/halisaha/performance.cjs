@@ -4298,3 +4298,18 @@ test("Ayrıntı dönüşünde 33,3 ve 33,4 ms karışımı yükü gizlemez", () 
     assert.equal(q.lightField,scenario==="retry" || scenario==="mixed",scenario);
   }
 });
+
+test("Hızlı kamera takibinde tam ayrıntı dönüşü en fazla iki ölçüm bekler", () => {
+  for (const speed of [-3, 3, 1, null]) {
+    for (const direct of [true, false]) {
+      const q = new PitchDensity();
+      for (let i=0;i<20;i++) q.sampleField(50,true,direct);
+      assert.equal(q.lightField,true);
+      const hold = direct && Math.abs(speed)>2;
+      for (let i=1;i<=125;i++) {
+        q.sampleField(20,true,direct,speed==null ? null : i*speed/50);
+        assert.equal(q.lightField,i<(hold?125:75));
+      }
+    }
+  }
+});

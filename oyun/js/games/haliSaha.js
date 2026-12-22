@@ -4645,7 +4645,7 @@ class PitchDensity {
   }
   // Geçiş süresi tek başına yük kanıtı sayılmaz. Süre bitiminde ancak
   // üst üste iki ağır ölçüm görüldüyse azaltılmış ayrıntıyı koru.
-  sampleField(ms, enabled, direct = false) {
+  sampleField(ms, enabled, direct = false, cameraX = null) {
     const valid = enabled && ms > 0 && ms <= 500;
     if (!direct || !valid) {
       this.fieldRetry = 0;
@@ -4657,6 +4657,7 @@ class PitchDensity {
       this.fieldChecks = this.fieldTime = this.fieldFrames = this.fieldQuick = this.fieldLate = this.fieldSlow = this.fieldDrops = 0;
       return;
     }
+    if (!this.fieldFrames) this.fieldStartX = cameraX;
     this.fieldTime += Math.min(ms, 80);
     this.fieldFrames++;
     if (ms <= 20) this.fieldQuick++;
@@ -4693,7 +4694,12 @@ class PitchDensity {
     const early = pressure && this.lastFieldDrop - this.firstFieldDrop >= 200;
     // Tam ayrıntı üç saniye içinde tekrar yük oluşturuyorsa sırasıyla
     // 6 ve 12 saniye akıcı çizim bekle. İlk deneme 1,5 saniyede kalır.
-    if (this.fieldBusy ? this.fieldChecks >= this.fieldRecovery : early || this.fieldChecks >= 2) {
+    // Hızlı yatay takip sırasında tam ayrıntıyı açmak yerine kameranın
+    // yavaşlamasını en fazla iki yarım saniyelik ölçüm daha bekle.
+    const fastPan = direct && this.fieldBusy && Number.isFinite(cameraX) &&
+      Number.isFinite(this.fieldStartX) && Math.abs(cameraX - this.fieldStartX) * 1000 >= 2 * this.fieldTime;
+    const recovered = this.fieldChecks >= this.fieldRecovery + (fastPan ? 2 : 0);
+    if (this.fieldBusy ? recovered : early || this.fieldChecks >= 2) {
       if (this.fieldBusy) {
         this.fieldRetry = direct ? 6 : 0;
       } else {
@@ -10654,7 +10660,8 @@ Object.assign(Game.prototype, {
         this.pitchDensity.step(raw * 1000, sample, lowest, active ? this.cam?.lx : null);
         // Dördüncü kademede çözünürlük kararını autoRes versin.
         // Beşinci kademeyi atlayarak doğrudan en alta inme.
-        if (this.pitchDensity.sampleField(raw * 1000, automatic && sample && this.measureField, this.X?.directPitch === true) && this.q?.lv === 5) {
+        if (this.pitchDensity.sampleField(raw * 1000, automatic && sample && this.measureField,
+          this.X?.directPitch === true, this.q?.lv === 4 ? this.cam?.lx : null) && this.q?.lv === 5) {
           this.pitchDensity.lowerResolution(this, now);
         }
         this.pitchDensity.goalSample(raw * 1000, lowest && match && v.sub === 'goal');
