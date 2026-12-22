@@ -2531,3 +2531,27 @@ test("Dördüncü kademede uzak modeller geniş kamera açılmadan ayrı kareler
   g.prepareRoster();
   assert.deepEqual(calls,[[0,"distant"],[2,"distant"]]);
 });
+
+test("Beşinci kademede küçük doğrudan saha için uzak ve mikro modeller ayrı karelerde hazırlanır", () => {
+  const g = field(), calls = [];
+  g.el.settings = {open:false};
+  g.el.cv = {width:540};
+  Object.assign(g, {
+    X:{directPitch:false}, pitchDensity:{opening:false,level:0}, q:{lv:5},
+    view:{phase:"ready",startAt:8000},
+    ents:[0,1].map(id=>({lowQ:true,mm:{id,far:{}}})),
+    athR:{prepare(actor,key){ calls.push([actor.id,key]); actor[key]={}; }}
+  });
+  g.prepareRoster();
+  assert.deepEqual(calls,[]);
+  g.X.directPitch=true;
+  g.el.cv.width=541;
+  for(let i=0;i<3;i++) g.prepareRoster();
+  assert.deepEqual(calls,[[0,"distant"],[1,"distant"]]);
+  g.el.cv.width=540;
+  g.prepareRoster();
+  assert.deepEqual(calls.at(-1),[0,"micro"]);
+  assert.equal(calls.length,3);
+  g.prepareRoster();
+  assert.deepEqual(calls.at(-1),[1,"micro"]);
+});

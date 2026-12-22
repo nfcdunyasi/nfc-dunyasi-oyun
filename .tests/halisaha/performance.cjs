@@ -4160,7 +4160,7 @@ test("Dördüncü kademede geniş saha yükü geçici ayrıntı azaltır, çöz�
   assert.equal(g.compactField(),false);
 });
 
-test("Doğrudan çizimde geniş çim programı dördüncü kademede geri sayım sırasında hazırlanır", () => {
+test("Doğrudan çizimde geniş çim programı dördüncü ve beşinci kademelerde geri sayım sırasında hazırlanır", () => {
   const select = Function("X","v","wide","snow","distance","Wp","mid",
     src.slice(src.indexOf("    const distant = X.shdOff"),src.indexOf("    const env = X.shdOff"))+"return turf;");
   const g = {q:{lv:4},vw:844,wideTurf:"wide",fastTurf:"fast"};
@@ -4171,15 +4171,18 @@ test("Doğrudan çizimde geniş çim programı dördüncü kademede geri sayım 
   assert.equal(choose("ready",{},642),"fast");
   assert.equal(choose("ready",{},641,true),"fast");
   assert.equal(choose("play"),"fast");
+  g.q.lv=5;
+  assert.equal(choose("ready",{},540),"wide");
+  assert.equal(choose("ready",{},609),"fast");
   g.q.lv=3;
   assert.equal(choose("ready"),"fast");
 });
 
-test("Dördüncü kademede tekrarlayan 16 ve 33 ms geçişleri ölçülür, sabit hız ve tek küme korunur", () => {
+test("Doğrudan çizimde tekrarlayan 16 ve 33 ms geçişleri ölçülür, sabit hız ve tek küme korunur", () => {
   const mixed = [16.7,16.7,33.4,16.7,33.3];
-  for (const fourth of [true,false]) {
+  for (const direct of [true,false]) {
     const q = new PitchDensity();
-    const feed = ms => assert.ok(!q.sampleField(ms,true,fourth));
+    const feed = ms => assert.ok(!q.sampleField(ms,true,direct));
     for (let i=0;i<80;i++) feed(i%2 ? 33.3 : 33.4);
     assert.equal(q.lightField,false);
     q.sampleField(0,false);
@@ -4187,16 +4190,16 @@ test("Dördüncü kademede tekrarlayan 16 ve 33 ms geçişleri ölçülür, sabi
     assert.equal(q.lightField,false);
     q.sampleField(0,false);
     for (let i=0;i<46;i++) feed(mixed[i%5]);
-    assert.equal(q.lightField,fourth);
+    assert.equal(q.lightField,direct);
     for (let i=0;i<100;i++) feed(16.7);
     assert.equal(q.lightField,false);
   }
 });
 
 test("Geniş sahada ayrıntı geri gelince yük tekrarlarsa ikinci denemeyi geciktir", () => {
-  for (const scenario of ["repeat", "reset", "stable", "fifth"]) {
+  for (const scenario of ["repeat", "reset", "stable", "buffered"]) {
     const q = new PitchDensity();
-    const feed = ms => q.sampleField(ms, true, scenario !== "fifth");
+    const feed = ms => q.sampleField(ms, true, scenario !== "buffered");
     const load = () => { for (const ms of [...fieldLoad, ...fieldLoad]) feed(ms); };
     const clear = n => { for (let i=0;i<n*25;i++) feed(20); };
     load();
@@ -4211,5 +4214,28 @@ test("Geniş sahada ayrıntı geri gelince yük tekrarlarsa ikinci denemeyi geci
     assert.equal(q.lightField, scenario === "repeat", scenario);
     clear(9);
     assert.equal(q.lightField, false);
+  }
+});
+
+test("Beşinci kademede doğrudan çizim karışık kare sürelerine çözünürlüğü değiştirmeden tepki verir", () => {
+  const start = src.indexOf("const v = this.view;", src.indexOf("const automatic = this.X"));
+  const sample = Function("window","document","training","automatic","sameSize","raw","now","rpOn",
+    src.slice(start,src.indexOf("this.lastDraw = now;",start)));
+  for (const directPitch of [true,false]) {
+    const g = {view:{phase:"play",sub:"live"}, q:{lv:5}, X:{directPitch}, scale:0.64,
+      pitchDensity:new PitchDensity(), el:{settings:{}}, perf:new FrameStats(), measureField:true};
+    let now = 5000;
+    g.perf.sample(now,true);
+    const feed = ms => sample.call(g,{}, {},false,true,true,ms/1000,now+=ms,false);
+    const mixed = () => { for(let i=0;i<46;i++) feed([16.7,16.7,33.4,16.7,33.3][i%5]); };
+    mixed();
+    assert.equal(g.pitchDensity.lightField,directPitch);
+    for(let i=0;i<75;i++) feed(20);
+    assert.equal(g.pitchDensity.lightField,false);
+    mixed();
+    for(let i=0;i<75;i++) feed(20);
+    assert.equal(g.pitchDensity.lightField,directPitch);
+    assert.equal(g.q.lv,5);
+    assert.equal(g.scale,0.64);
   }
 });

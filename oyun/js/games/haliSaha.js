@@ -4645,12 +4645,13 @@ class PitchDensity {
   }
   // Geçiş süresi tek başına yük kanıtı sayılmaz. Süre bitiminde ancak
   // üst üste iki ağır ölçüm görüldüyse azaltılmış ayrıntıyı koru.
-  sampleField(ms, enabled, fourth = false) {
-    if (!fourth || !enabled || !(ms > 0 && ms <= 500)) {
+  sampleField(ms, enabled, direct = false) {
+    const valid = enabled && ms > 0 && ms <= 500;
+    if (!direct || !valid) {
       this.fieldRetry = 0;
       this.fieldRelapse = false;
     }
-    if (!enabled || !(ms > 0 && ms <= 500)) {
+    if (!valid) {
       this.fieldBusy = false;
       this.fieldTrial = this.previousDrops = this.dropAge = 0;
       this.fieldChecks = this.fieldTime = this.fieldFrames = this.fieldQuick = this.fieldLate = this.fieldDrops = 0;
@@ -4666,11 +4667,11 @@ class PitchDensity {
       this.fieldDrops++;
     }
     if (this.fieldTime + 1e-6 < 500) return;
-    // Dördüncü kademede de 42 ms aşılmadan art arda iki ölçümde
+    // Doğrudan çizimde 42 ms aşılmadan art arda iki ölçümde
     // 16 ve 33 ms arasında gidip gelen çizim yük belirtisi olabilir.
     // Hızlı kare koşulu, sabit 30 Hz ekranın yuvarlama payını dışarıda tutar.
     const mean = this.fieldTime / this.fieldFrames;
-    const uneven = (fourth || this.fieldTrial > 0) && mean > 20.5 && this.fieldQuick * 4 >= this.fieldFrames;
+    const uneven = (direct || this.fieldTrial > 0) && mean > 20.5 && this.fieldQuick * 4 >= this.fieldFrames;
     const busy = this.fieldLate * 10 > this.fieldFrames && (uneven || (mean > 23 && this.fieldDrops > 0));
     // Ayrıntı geri geldikten sonra da yük artabilir. Sabit yenileme
     // hızını ve iki ölçüme taşan tek takılma kümesini ayır.
@@ -4691,7 +4692,7 @@ class PitchDensity {
     const recovery = this.fieldRelapse ? 12 : 3;
     if (this.fieldBusy ? this.fieldChecks >= recovery : early || this.fieldChecks >= 2) {
       this.fieldRelapse = !this.fieldBusy && this.fieldRetry > 0;
-      this.fieldRetry = fourth && this.fieldBusy ? 6 : 0;
+      this.fieldRetry = direct && this.fieldBusy ? 6 : 0;
       this.fieldBusy = !this.fieldBusy;
       this.fieldChecks = 0;
     } else if (this.fieldRetry > 0) {
@@ -8674,10 +8675,14 @@ Object.assign(Game.prototype, {
     }
     // İlk geniş kamera geçişinde tüm uzak modelleri aynı anda yükleme.
     // Önce normal kadroyu tamamla, sonra boş kare başına bir model hazırla.
-    if (this.q?.lv === 4 && this.X.directPitch && (window.devicePixelRatio || 1) <= 1 &&
+    if ((this.q?.lv === 4 || this.q?.lv === 5) && this.X.directPitch && (window.devicePixelRatio || 1) <= 1 &&
         this.view.startAt && !this.view.drill) {
       const next = this.ents.find(e => e.lowQ && !e.mm.distant);
       if (next) this.athR.prepare(next.mm, 'distant');
+      else if (this.q.lv === 5 && this.el.cv?.width <= 540) {
+        const small = this.ents.find(e => e.lowQ && !e.mm.micro);
+        if (small) this.athR.prepare(small.mm, 'micro');
+      }
       return;
     }
     // En düşük kademede açılışta yalnızca uzak modeller görünür. İlk golde
@@ -9629,8 +9634,8 @@ Object.assign(Game.prototype, {
     const distant = X.shdOff && !snow && !this.rpOn && wide && distance >= 13;
     // Sürücü ilk çizimde programı derleyebilir. Geniş çim programını
     // maçın ortasında ilk kez kullanmak yerine geri sayımda çalıştır.
-    const warmWide = v.phase === 'ready' && !v.drill && !snow && this.q?.lv === 4 &&
-      X.directPitch && Wp <= Math.round(this.vw * 0.76);
+    const warmWide = v.phase === 'ready' && !v.drill && !snow && X.directPitch &&
+      (this.q?.lv === 4 || this.q?.lv === 5) && Wp <= Math.round(this.vw * (this.q.lv === 4 ? 0.76 : 0.72));
     const turf = ((distant || warmWide) && this.wideTurf) || (X.shdOff && this.fastTurf) || mid || this.turfProg;
     const env = X.shdOff && this.envProg;
     // Uzak kamerada kaleler ve oyuncular çimden önce derinlik yazsın.
@@ -10638,7 +10643,7 @@ Object.assign(Game.prototype, {
         this.pitchDensity.step(raw * 1000, sample, lowest, active ? this.cam?.lx : null);
         // Dördüncü kademede çözünürlük kararını autoRes versin.
         // Beşinci kademeyi atlayarak doğrudan en alta inme.
-        if (this.pitchDensity.sampleField(raw * 1000, automatic && sample && this.measureField, this.q?.lv === 4) && this.q?.lv === 5) {
+        if (this.pitchDensity.sampleField(raw * 1000, automatic && sample && this.measureField, this.X?.directPitch === true) && this.q?.lv === 5) {
           this.pitchDensity.lowerResolution(this, now);
         }
         this.pitchDensity.goalSample(raw * 1000, lowest && match && v.sub === 'goal');
