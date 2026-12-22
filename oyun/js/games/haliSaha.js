@@ -1360,6 +1360,17 @@ class ContactShadows {
   }
 }
 
+// Merkez ekran dışında olsa bile halkanın kenarı veya okun ucu görünebilir.
+// Dönen işareti her yönden kapsayan kutuyu aynı karede tekrar kullan.
+function markerInFrame(mt, x, y, z, radius, height = 0) {
+  const bounds = mt.markerBounds ||= { lo: [0, 0, 0], hi: [0, 0, 0] };
+  const { lo, hi } = bounds;
+  lo[0] = x - radius; hi[0] = x + radius;
+  lo[1] = y; hi[1] = y + height;
+  lo[2] = z - radius; hi[2] = z + radius;
+  return boxInFrame(bounds, mt.VP);
+}
+
 // Oyuncu, pas ve şut halkalarında aynı 40 dilimi tek şeritle çiz.
 // Dış kenardan başlayınca her dörtgenin köşegeni ve yüz yönü korunur.
 function markerStrip(mb) {
@@ -9749,7 +9760,7 @@ Object.assign(Game.prototype, {
         M.set(m, B.x, 0.014, B.z, 0, 0, 0, radius, 1, radius);
         drawMesh(X, this.res.shadow, m, ONE3, opacity);
       }
-      if (close > 0) {
+      if (close > 0 && markerInFrame(mt, B.x, 0.016, B.z, 0.6)) {
         M.set(m, B.x, 0.016, B.z, 0, 0, 0, 0.6, 1, 0.6);
         drawMarker(X, W.disk, m, [1, 1, 0.85], 0.13 * close, gl.TRIANGLE_FAN);
       }
@@ -9760,16 +9771,19 @@ Object.assign(Game.prototype, {
       if (e.rx === undefined || e.kp) return;
       const me = i === this.meI;
       if (e.bot && !me) return;
-      const col = hexRGB(TEAM[e.team].css);
       const sc = me ? 0.78 + 0.05 * Math.sin(this.time * 5) : 0.62;
+      if (!markerInFrame(mt, e.rx, 0.02, e.rz, 0.9 * sc)) return;
+      const col = hexRGB(TEAM[e.team].css);
       M.set(m, e.rx, 0.02, e.rz, this.time * 0.8, 0, 0, sc);
       drawMarker(X, W.ring, m, me ? [1, 0.86, 0.25] : col, me ? 0.95 : 0.7);
     });
     // pas hedefi
     if (!this.rpOn && this.passTgt >= 0 && this.ents[this.passTgt]) {
       const e = this.ents[this.passTgt], sc = 0.7 + 0.08 * Math.sin(this.time * 9);
-      M.set(m, e.rx, 0.025, e.rz, -this.time, 0, 0, sc);
-      drawMarker(X, W.ring, m, [0.25, 1, 0.5], 0.95);
+      if (markerInFrame(mt, e.rx, 0.025, e.rz, 0.9 * sc)) {
+        M.set(m, e.rx, 0.025, e.rz, -this.time, 0, 0, sc);
+        drawMarker(X, W.ring, m, [0.25, 1, 0.5], 0.95);
+      }
     }
     const guide = this.shotGuide();
     if (guide) {
@@ -9802,8 +9816,11 @@ Object.assign(Game.prototype, {
     if (this.playing() && !this.rpOn && (c.pk || 0) < 0.3) {
       const e = this.ents[this.meI];
       if (e && e.rx !== undefined) {
-        M.set(m, e.rx, 2.38 + Math.sin(this.time * 4) * 0.1, e.rz, Math.atan2(c.ex - e.rx, c.ez - e.rz), 0, 0, 0.75);
-        drawMesh(X, W.chev, m, [1, 0.82, 0.2], 0.95);
+        const y = 2.38 + Math.sin(this.time * 4) * 0.1;
+        if (markerInFrame(mt, e.rx, y, e.rz, 0.34 * 0.75, 0.42 * 0.75)) {
+          M.set(m, e.rx, y, e.rz, Math.atan2(c.ex - e.rx, c.ez - e.rz), 0, 0, 0.75);
+          drawMesh(X, W.chev, m, [1, 0.82, 0.2], 0.95);
+        }
       }
     }
     const [na, nb] = this.fillParts(mt.V);

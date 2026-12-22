@@ -2269,11 +2269,13 @@ test("Top parıltısı 30 köşeyle aynı 28 üçgeni ve saydamlık geçişini k
 
 test("Top yükselince parıltı söner, görünmezken çizim gönderilmez", () => {
   const calls = [];
-  const paint = Function("M", "m", "B", "drawMarker", "X", "W", "gl", "close",
-    part("if (close > 0) {\n        M.set(m, B.x", "if (replay) this.replayBallHint"));
-  for (const close of [1, .5, 0]) {
-    paint({set(){}}, {}, {x:2,z:3}, (_,disk,m,color,alpha,mode) =>
-      calls.push([disk,color,alpha,mode]), {}, {disk:1}, {TRIANGLE_FAN:6}, close);
+  const paint = Function("M", "m", "B", "drawMarker", "X", "W", "gl", "close", "mt", "boxInFrame",
+    part("function markerInFrame(", "function markerStrip(") +
+    part("if (close > 0 && markerInFrame", "if (replay) this.replayBallHint"));
+  const mt = { VP: [1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1] };
+  for (const [close,x] of [[1,1.5],[.5,0],[0,0],[1,2]]) {
+    paint({set(){}}, {}, {x,z:0}, (_,disk,m,color,alpha,mode) =>
+      calls.push([disk,color,alpha,mode]), {}, {disk:1}, {TRIANGLE_FAN:6}, close, mt, boxInFrame);
   }
   assert.deepEqual(calls, [[1,[1,1,.85],.13,6],[1,[1,1,.85],.065,6]]);
 });
@@ -2546,4 +2548,20 @@ test("Kutlamada yalnız tamamen kadraj dışındaki parçalar elenir, büyüme v
   assert.deepEqual(fillParts.call(g,V),[18,18]);
   assert.deepEqual(hits,[[6,0,1,0.6],[0,-5,2,1]]);
   assert.equal(parts.length,5);
+});
+
+test("Oyuncu ve pas halkaları kadrajdan çıkınca çizilmez, kenarları dönünce görünür", () => {
+  const calls = [];
+  const mt = { VP: [1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1] };
+  const paint = Function("mt","markerInFrame","TEAM","hexRGB","M","m","X","W","drawMarker",
+    part("// oyuncu halkaları:", "const guide = this.shotGuide();"));
+  const visible = Function("boxInFrame",part("function markerInFrame(", "function markerStrip(") + "return markerInFrame")(boxInFrame);
+  const game = { ents: [{rx:2,rz:0,team:0},{rx:-2,rz:0,bot:true}], time:0, meI:0, passTgt:1 };
+  const render = () => paint.call(game,mt,visible,[{}],()=>[],M,M.make(),{},{},(...args)=>calls.push(args[3]));
+  render();
+  assert.equal(calls.length,0);
+  game.ents[0].rx = 1.65;
+  game.ents[1].rx = -1.6;
+  render();
+  assert.deepEqual(calls,[[1,.86,.25],[.25,1,.5]]);
 });
