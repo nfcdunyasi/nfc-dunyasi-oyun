@@ -11,6 +11,7 @@ const tab = { hidden: false };
 const viewport = { __hsNoDraw: true };
 const Game = Function("window", "document", "clamp", "lerp", [
   "const requestAnimationFrame = () => 0, autoRes = () => {}, vibrate = () => {};",
+  part("const WIND =", "\n"),
   part("const TAU =", "\n"), part("const INTERP =", "\n"),
   part("const angLerp =", "\n"), part("const sst =", "\n"),
   part("// ==HS==", "// ==/HS=="),
@@ -2590,4 +2591,30 @@ test("Saha görüntüsü kapalıyken ağ dönüşünü hatırla ve görüntü ge
   assert.deepEqual(g.sent.slice(4),[{action:"sync",payload:{}}]);
   g.checkLink(13000);
   assert.equal(g.sent.length,5);
+});
+
+test("Yönsüz şut iki takımda da kendi kalesinden uzaklaşır, kılavuz vuruşla eşleşir", () => {
+  for (const team of [0,1]) for (const side of [-1,1]) {
+    const g = field(), dir = team ? -1 : 1;
+    delete g.windUp;
+    Object.assign(g,{myTeam:team,cam:{side},keys:new Set(),iOwn:()=>true,
+      charge:{t0:performance.now()-450},surface:0});
+    Object.assign(g.me,{x:-16*dir,z:0,f:team?0:Math.PI,vx:0,vz:0,stam:1});
+    const guide = g.shotGuide();
+    assert.ok(guide.dots.every(([x])=>x*dir>0));
+    assert.ok(g.aimDir()[0]*dir<0);
+    g.windUp("shot");
+    assert.deepEqual(g.me.wind.aim,guide.aim);
+    assert.ok(g.shotPath(0.5,false,"",g.me.wind.aim,true)[3]*dir>0);
+    g.me.wind=null;
+    g.joy={x:-dir*side,y:0};
+    const back=g.shotGuide();
+    assert.ok(back.dots.every(([x])=>x*dir<0));
+    g.windUp("shot");
+    assert.equal(g.me.wind.aim[0],-dir);
+    g.me.wind=null;
+    g.joy=null;
+    g.windUp("pass");
+    assert.ok(g.me.wind.aim[0]*dir<0);
+  }
 });

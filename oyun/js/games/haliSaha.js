@@ -6104,18 +6104,28 @@ class Game {
     if (m.skill) { m.skill = null; this.drib = null; }
     const chip = mode === 'chip';
     const W = mode === 'quick' ? 35 : chip ? WIND.lob : WIND[kind] || 100;
-    const aim = this.aimDir();
+    const aim = this.aimDir(kind);
     const stick = kind === 'thru' ? this.inputVec() : null;
     if (mode !== 'heel') m.f = Math.atan2(aim[1], aim[0]);
     m.wind = { at: now + W, kind, p, plase, chip, mode, aim, target, stick };
     m.contactPoint = null;
     m.kickAt = now + W; m.kickK = chip ? 'lob' : kind === 'thru' ? 'pass' : kind; m.kickPw = chip ? 0.62 : kind === 'shot' ? (plase ? 0.6 : clamp(0.4 + p * 0.6, 0.45, 1)) : kind === 'lob' ? 0.7 : 0.45;
   }
-  aimDir() {
+  aimDir(kind) {
     const [x, z] = this.inputVec();
     const m = this.me;
     if (Math.hypot(x, z) > 0.3) { const l = Math.hypot(x, z); return [x / l, z / l]; }
-    return [Math.cos(m.f), Math.sin(m.f)];
+    const fx = Math.cos(m.f);
+    // Devralınan oyuncu kendi kalesine bakabilir. Yalnız yönsüz
+    // şutta rakip kaleyi hedefle. Pas ve elle verilen yön değişmez.
+    if (kind === 'shot' && this.view.sub === 'live' && !this.view.drill) {
+      const dir = HS.dirOf(this.myTeam);
+      if (fx * dir < 0) {
+        const dx = dir * HX - m.x, d = Math.hypot(dx, m.z);
+        return dx * dir > 0 ? [dx / d, -m.z / d] : [dir, 0];
+      }
+    }
+    return [fx, Math.sin(m.f)];
   }
   // Tahmin ve sunucu aynı hız sınırlarıyla aynı yuvarlanmış vektörden başlar.
   kickVector(S, first = false) {
@@ -6176,7 +6186,7 @@ class Game {
     const angle = Math.atan2(az, ax) + noise() * 0.06;
     return [bx, BR, bz, Math.cos(angle) * vh, low ? 0 : 0.8 + 5.9 * p * p, Math.sin(angle) * vh, spin];
   }
-  doShot(p, plase = false, mode = '', aim = this.aimDir()) {
+  doShot(p, plase = false, mode = '', aim = this.aimDir('shot')) {
     const S = this.shotPath(p, plase, mode, aim);
     this.startKick(S, 'shot', plase ? 0.6 : 0.45 + p * 0.55);
     const label = plase ? 'Plase' : mode === 'low' ? 'Yerden sert şut' : mode ? 'Falsolu şut' : '';
@@ -10064,10 +10074,12 @@ Object.assign(Game.prototype, {
     const own = this.iOwn();
     if (!own && this.seg && this.seg.own >= 0) return null;
     const now = performance.now(), power = clamp((now - c.t0) / 900, 0.12, 1);
-    const aim = this.aimDir();
+    const aim = this.aimDir(own ? 'shot' : undefined);
     const color = power > 0.88 ? [1, 0.3, 0.25] : power > 0.55 ? [0.3, 1, 0.5] : [1, 1, 1];
     if (!own || c.mode === 'chip') return { power, aim, color };
-    if (!c.dots || c.lastMode !== c.mode || now - c.previewAt > 65) {
+    if (!c.dots || c.lastMode !== c.mode || now - c.previewAt > 65 ||
+        c.previewX * aim[0] + c.previewZ * aim[1] < 0.98) {
+      c.previewX = aim[0]; c.previewZ = aim[1];
       c.dots = []; c.previewAt = now; c.lastMode = c.mode;
       const b = this.kickVector(this.shotPath(power, !c.mode && now - c.t0 < 200, c.mode, aim, true));
       for (let n = 1; n <= 60; n++) {
