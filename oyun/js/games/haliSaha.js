@@ -7454,6 +7454,7 @@ class Game {
   }
   stepBall(dt, now, A) {
     const B = this.ball, tb = this.ballT, s = A.seg;
+    let bounced = false;
     let x, y, z, vx = 0, vy = 0, vz = 0;
     if (s.own >= 0) {
       const o = s.own === this.meI && this.playing() ? { x: this.me.x, z: this.me.z, f: this.me.f, vx: this.me.vx, vz: this.me.vz } : (() => { const e = this.ents[s.own]; return e ? { x: e.rx, z: e.rz, f: e.rf, vx: e.vx, vz: e.vz } : null; })();
@@ -7528,6 +7529,7 @@ class Game {
       const b = track.at(tb, this.B6);
       x = b[0]; y = b[1]; z = b[2]; vx = b[3]; vy = b[4]; vz = b[5];
       const ev = track.ev; track.ev = 0;
+      bounced = !!ev;
       if (ev) {
         const speed = Math.max(Math.hypot(vx, vy, vz), Number.isFinite(B.vx) ? Math.hypot(B.vx, B.vy || 0, B.vz) : 0);
         if ((ev & 4) && this.netSeen !== track.seg) {
@@ -7565,9 +7567,26 @@ class Game {
     }
     // iz: hızlı topta
     const sp = Math.hypot(vx, vy, vz);
-    B.trail.unshift([B.x, B.y, B.z]);
-    if (B.trail.length > 9) B.trail.pop();
     B.fast = s.own < 0 && sp > 17 ? Math.min(1, (sp - 17) / 8) : 0;
+    // Görüntülenen top saatini kullan. Sekme ve kurtarışın iki yanını
+    // birleştirme, uzun karede tek uçuşun arasını yaklaşık 60 Hz doldur.
+    const trail = B.trail;
+    if (!B.fast) { trail.length = 0; return; }
+    const prev = trail[0], elapsed = prev ? tb - prev[3] : 0;
+    if (bounced || B.trailKey !== key || elapsed > 150 || elapsed < 0) trail.length = 0;
+    B.trailKey = key;
+    while (trail.length && tb - trail[trail.length - 1][3] > 150) trail.pop();
+    if (trail.length && elapsed === 0) return;
+    const steps = trail.length ? Math.min(8, Math.max(1, Math.round(elapsed * 60 / 1000))) : 1;
+    for (let i = 1; i <= steps; i++) {
+      const q = trail.length === 9 ? trail.pop() : [];
+      const f = i / steps;
+      q[0] = i === steps ? B.x : lerp(prev[0], B.x, f);
+      q[1] = i === steps ? B.y : lerp(prev[1], B.y, f);
+      q[2] = i === steps ? B.z : lerp(prev[2], B.z, f);
+      q[3] = tb - (1 - f) * elapsed;
+      trail.unshift(q);
+    }
   }
   hitNet(side, y, z, power) {
     const k = side > 0 ? 1 : 0, prev = this.netHits[k];

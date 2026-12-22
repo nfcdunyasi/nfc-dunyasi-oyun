@@ -336,3 +336,36 @@ test("Düşük kare hızında penaltı tek aralıkta çizgiyi geçerse tekrar vu
     assert.deepEqual(sounds, ["old","lost"].includes(mode) ? ["replay","kick"] : ["replay"], mode);
   }
 });
+
+test("Sert şut izi uzun karede kopmaz ve kurtarışta yönü sıfırlanır", () => {
+  const ball = {x:0,y:1,z:0,ox:0,oy:0,oz:0,R:[1,0,0,0,1,0,0,0,1],trail:[]};
+  const seg = {id:1,own:-1,k:"shot",t0:0};
+  const track = {seg,ev:0,at:t=>[t*.022,1,0,22,0,0]};
+  const g = Object.assign(Object.create(Game.prototype),{ball,contactTrack:track});
+  const step = t => {
+    const dt = (t-(g.ballT??-16))/1000;
+    g.ballT=t;
+    g.stepBall(dt,t,{seg,trk:track});
+  };
+  for (let i=0;i<=10;i++) step(i*16);
+  step(260);
+  assert.ok(ball.trail.length>=6 && ball.trail.length<=9);
+  for (let i=1;i<ball.trail.length;i++) {
+    assert.ok(ball.trail[i-1][0]-ball.trail[i][0]<0.5);
+    assert.ok(ball.x-ball.trail[i][0]<=3.31);
+  }
+  Object.assign(seg,{id:2,k:"parry",t0:280});
+  track.at=t=>[6-(t-280)*.022,1,0,-22,0,0];
+  step(280);
+  assert.equal(ball.trail.length,1);
+  step(300);
+  assert.ok(ball.trail[1][0]>ball.x);
+  track.ev = 1;
+  g.ballSounds = () => {};
+  step(320);
+  assert.equal(ball.trail.length,1);
+  step(340);
+  assert.ok(ball.trail.length>1);
+  step(600);
+  assert.equal(ball.trail.length,1);
+});
