@@ -6120,7 +6120,8 @@ class Game {
     // şutta rakip kaleyi hedefle. Pas ve elle verilen yön değişmez.
     if (kind === 'shot' && this.view.sub === 'live' && !this.view.drill) {
       const dir = HS.dirOf(this.myTeam);
-      if (fx * dir < 0) {
+      // cos(±π/2) sıfırdan çok az büyük olabilir.
+      if (fx * dir < -1e-9) {
         const dx = dir * HX - m.x, d = Math.hypot(dx, m.z);
         return dx * dir > 0 ? [dx / d, -m.z / d] : [dir, 0];
       }
@@ -10077,11 +10078,15 @@ Object.assign(Game.prototype, {
     const aim = this.aimDir(own ? 'shot' : undefined);
     const color = power > 0.88 ? [1, 0.3, 0.25] : power > 0.55 ? [0.3, 1, 0.5] : [1, 1, 1];
     if (!own || c.mode === 'chip') return { power, aim, color };
+    const plase = !c.mode && now - c.t0 < 200;
+    const steering = !!this.joy && Math.hypot(this.joy.x, this.joy.y) > 0.3;
     if (!c.dots || c.lastMode !== c.mode || now - c.previewAt > 65 ||
+        c.previewPlase !== plase || c.previewSteering !== steering ||
         c.previewX * aim[0] + c.previewZ * aim[1] < 0.98) {
+      c.previewPlase = plase; c.previewSteering = steering;
       c.previewX = aim[0]; c.previewZ = aim[1];
       c.dots = []; c.previewAt = now; c.lastMode = c.mode;
-      const b = this.kickVector(this.shotPath(power, !c.mode && now - c.t0 < 200, c.mode, aim, true));
+      const b = this.kickVector(this.shotPath(power, plase, c.mode, aim, true));
       for (let n = 1; n <= 60; n++) {
         if (HS.step(b, this.surface) & 7 || HS.goalSide(b)) break;
         if (n % 10 === 0) c.dots.push([b[0] - this.me.x, b[2] - this.me.z]);

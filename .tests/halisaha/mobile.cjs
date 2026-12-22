@@ -2618,3 +2618,32 @@ test("Yönsüz şut iki takımda da kendi kalesinden uzaklaşır, kılavuz vuru�
     assert.ok(g.me.wind.aim[0]*dir<0);
   }
 });
+
+test("Şut dolarken kol bırakıldığında iki takım da tam yan bakışı korur", () => {
+  for (const team of [0,1]) for (const side of [-1,1]) for (const z of [-1,1]) {
+    const g=Object.assign(field(),{myTeam:team,cam:{side},keys:new Set(),iOwn:()=>true,
+      charge:{t0:performance.now()-400},surface:0});
+    Object.assign(g.me,{f:z*Math.PI/2,vx:0,vz:0,stam:1});
+    g.joy={x:0,y:z*side};
+    const held=g.shotGuide();
+    g.joy=null;
+    assert.equal(g.shotGuide().aim[1],held.aim[1]);
+  }
+});
+
+test("Kol bırakılınca küçük açı farkı ve plaseden sert şuta geçiş izi hemen yeniler", t => {
+  let now=190;
+  t.mock.method(performance,"now",()=>now);
+  const g=Object.assign(field(),{cam:{side:1},keys:new Set(),iOwn:()=>true,
+    charge:{t0:0},surface:0,joy:{x:1,y:0.12}});
+  Object.assign(g.me,{f:0,vx:0,vz:0,stam:1});
+  const held=g.shotGuide();
+  g.joy=null;
+  const released=g.shotGuide();
+  assert.notEqual(released.dots,held.dots);
+  assert.equal(g.shotGuide().dots,released.dots);
+  now=200;
+  const hard=g.shotGuide();
+  assert.notEqual(hard.dots,released.dots);
+  assert.ok(hard.dots.every(([,z])=>z===0));
+});
