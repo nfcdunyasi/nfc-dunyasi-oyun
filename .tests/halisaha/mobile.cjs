@@ -2418,3 +2418,27 @@ test("Sabit kalitede bekleyen ölçüm kadroyu engellemez, kalite düşüşü mo
   g.prepareRoster();
   assert.deepEqual(calls,[1,"distant",2,"distant"]);
 });
+
+test("Skor animasyonu yerleşim okumadan ardışık gollerde yeniden başlar", () => {
+  const goalFx = Function("vibrate","clearTimeout","setTimeout","const HX=28;return ({" +
+    part("  goalFx(team,", "  onPhase(prev,") + "}).goalFx")(()=>{},()=>{},()=>{});
+  function score() {
+    const names = new Set();
+    return {
+      get offsetWidth() { throw Error("zorunlu yerleşim"); },
+      classList: {
+        contains: name => names.has(name),
+        add: name => names.add(name),
+        remove: (...args) => args.forEach(name => names.delete(name))
+      },
+      names
+    };
+  }
+  const s0 = score(), s1 = score();
+  const g = {el:{s0,s1,nextKO:{},replayName:{},gfx:{},gmsg:{}},view:{gg:true,sc:[0,0]},
+    ents:[],snd:{fx(){}},confetti(){},startReplay(){}};
+  for (const [team,a,b] of [[0,"pop",""],[0,"popAlt",""],[0,"pop",""],[1,"","pop"],[0,"pop",""]]) {
+    goalFx.call(g,team);
+    assert.deepEqual([[...s0.names].join(),[...s1.names].join()],[a,b]);
+  }
+});

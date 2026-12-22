@@ -2367,8 +2367,10 @@ const STYLE_HS = `
 #ky.hs .sb .clk{display:grid;place-items:center;padding:0 9px;font-size:15px;background:#ffd23f;color:#1c1633;font-variant-numeric:tabular-nums;min-width:52px}
 #ky.hs .sb .clk.gg{background:#ff8a00;color:#fff;animation:hsgg .8s ease-in-out infinite alternate}
 @keyframes hsgg{to{background:#ffd23f;color:#1c1633}}
-#ky.hs .sb .sc.pop{animation:hspop .5s cubic-bezier(.2,1.6,.4,1)}
+#ky.hs .sb .sc.pop,#ky.hs .sb .sc.popAlt{animation:hspop .5s cubic-bezier(.2,1.6,.4,1)}
 @keyframes hspop{0%{transform:scale(1.9)}100%{transform:scale(1)}}
+#ky.hs .sb .sc.popAlt{animation-name:hspopAlt}
+@keyframes hspopAlt{0%{transform:scale(1.9)}100%{transform:scale(1)}}
 #ky.hs .ctlL{position:absolute;inset:0;pointer-events:none}
 #ky.hs .joy{position:absolute;left:0;top:0;width:124px;height:124px;margin:-62px 0 0 -62px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.12),rgba(255,255,255,.04) 70%);border:3px solid rgba(255,255,255,.55);display:none;pointer-events:none}
 #ky.hs .joy i{position:absolute;left:50%;top:50%;width:54px;height:54px;margin:-27px 0 0 -27px;border-radius:50%;background:rgba(255,255,255,.88);box-shadow:0 3px 10px rgba(0,0,0,.35)}
@@ -2555,7 +2557,7 @@ const STYLE_HS = `
 #ky.hs .feed .ptag{background:#78f7d4;color:#041a32}
 @media(max-aspect-ratio:1/1){#ky.hs .feed{top:calc(94px + env(safe-area-inset-top,0px))}}
 @media(prefers-reduced-motion:reduce){
- #ky.hs .lineup,#ky.hs .feed>.on,#ky.hs .lt,#ky.hs .sb .sc.pop,#ky.hs .sb .clk.gg{animation:none}
+ #ky.hs .lineup,#ky.hs .feed>.on,#ky.hs .lt,#ky.hs .sb .sc.pop,#ky.hs .sb .sc.popAlt,#ky.hs .sb .clk.gg{animation:none}
  #ky.hs .gflash{display:none}
 }
 @keyframes hslt{0%{transform:translateX(-40px);opacity:0}10%{transform:none;opacity:1}88%{opacity:1}100%{opacity:0}}
@@ -6825,8 +6827,11 @@ class Game {
     this.shake = 0.6;
     const gx = (team === 0 ? 1 : -1) * (HX + 0.6);
     this.confetti(gx, 1.2, 0, team);
-    for (const el of [this.el.s0, this.el.s1]) { el.classList.remove('pop'); void el.offsetWidth; }
-    (team === 0 ? this.el.s0 : this.el.s1).classList.add('pop');
+    // Aynı takım tekrar gol attığında ölçüm yapmadan animasyonu yeniden başlat.
+    const score = team === 0 ? this.el.s0 : this.el.s1;
+    const pop = score.classList.contains('pop') ? 'popAlt' : 'pop';
+    for (const el of [this.el.s0, this.el.s1]) el.classList.remove('pop', 'popAlt');
+    score.classList.add(pop);
     this.goalAt = performance.now();
     this.goalTeam = team;
     this.startReplay(team);
