@@ -9195,14 +9195,22 @@ Object.assign(Game.prototype, {
     // topun izi (sert şut)
     const B = this.ball;
     if (B.fast > 0) for (let k = 1; k < B.trail.length; k++) { const q = B.trail[k], f = 1 - k / B.trail.length; if (b < Bf.length - 130) b = emitSoft(Bf, b, q[0], q[1], q[2], BR * (1.1 * f + 0.3), 1, 0.95, 0.8, 0.28 * f * B.fast, rx, ry, rz, ux, uy, uz); }
+    const { VP: m, P } = this.mats;
+    const sx = Math.abs(P[0]), sy = Math.abs(P[5]);
     for (const p of this.parts) {
-      const k = p.t / p.life, al = p.a * (1 - k * k);
+      const k = p.t / p.life;
       const s = p.s * (p.grow ? 1 + k * p.grow : 1);
-      if (p.add) { if (b < Bf.length - 130) b = emitSoft(Bf, b, p.x, p.y, p.z, s, p.c[0], p.c[1], p.c[2], al, rx, ry, rz, ux, uy, uz); }
+      // Parçacık simülasyonda kalır. Yalnız büyümüş altıgenin tamamı
+      // kadraj dışındaysa renk hesabını ve 18 köşe yazımını atla.
+      const { x, y, z, c } = p;
+      const w = m[3]*x + m[7]*y + m[11]*z + m[15], radius = s * 1.45 + 0.001;
+      if (w <= 0 || Math.abs(m[0]*x + m[4]*y + m[8]*z + m[12]) > w + radius * sx ||
+          Math.abs(m[1]*x + m[5]*y + m[9]*z + m[13]) > w + radius * sy) continue;
+      const al = p.a * (1 - k * k);
+      if (p.add) { if (b < Bf.length - 130) b = emitSoft(Bf, b, x, y, z, s, c[0], c[1], c[2], al, rx, ry, rz, ux, uy, uz); }
       else if (a < A.length - 130) {
-        let c = p.c;
-        if (p.flick != null) { const f = 0.6 + 0.4 * Math.abs(Math.sin(p.t * 9 + p.flick)); c = [p.c[0] * f, p.c[1] * f, p.c[2] * f]; }
-        a = emitSoft(A, a, p.x, p.y, p.z, s, c[0], c[1], c[2], al, rx, ry, rz, ux, uy, uz);
+        const f = p.flick == null ? 1 : 0.6 + 0.4 * Math.abs(Math.sin(p.t * 9 + p.flick));
+        a = emitSoft(A, a, x, y, z, s, c[0] * f, c[1] * f, c[2] * f, al, rx, ry, rz, ux, uy, uz);
       }
     }
     return [a / 7, b / 7];

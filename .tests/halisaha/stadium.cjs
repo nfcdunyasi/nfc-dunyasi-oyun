@@ -2530,3 +2530,20 @@ test("Tribün blokları sıra ve bayrak sınırını geçmez, hareket payı koru
     assert.equal(first, data.length / 9);
   }
 });
+
+test("Kutlamada yalnız tamamen kadraj dışındaki parçalar elenir, büyüme ve parıltı korunur", () => {
+  const hits = [];
+  const emit = (buf, offset, x, y, z, s, r) => { hits.push([x,y,s,r]); return offset + 126; };
+  const {fillParts} = Function("emitSoft","BR","return ({" +
+    part("  fillParts(V)", "  /* ---------- kamera") + "})")(emit, 0.25);
+  const V = [1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
+  const P = [2,0,0,0,0,3,0,0,0,0,-1,-1,0,0,-1,0];
+  const dot = {x:0,y:0,z:-10,t:1,life:2,a:1,s:1,c:[1,1,1]};
+  const parts = [{x:-7},{y:5,add:true},{z:1},{x:6,flick:-9},{y:-5,add:true,grow:2}]
+    .map(v => ({...dot,...v}));
+  const g = {mats:{P,VP:P},pA:new Float32Array(1024),pB:new Float32Array(1024),
+    parts,ball:{fast:0}};
+  assert.deepEqual(fillParts.call(g,V),[18,18]);
+  assert.deepEqual(hits,[[6,0,1,0.6],[0,-5,2,1]]);
+  assert.equal(parts.length,5);
+});
