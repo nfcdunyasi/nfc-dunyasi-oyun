@@ -614,6 +614,11 @@ test("Uzak çim filtresi diğer yüzeylere, yakın kameraya ve yedek çizime ta�
     assert.equal(filters[2], "iki");
     assert.equal(gl.unit, 0);
   }
+  g.q.lv = 4;
+  draw.call(g, wide, {}, {}, 0, 0, 1, false, true, false, true);
+  assert.deepEqual(during, ["tek", "tek"]);
+  check(wide, ["iki", "iki"]);
+  g.q.lv = 6;
   check(wide, ["tek", "tek"]);
   check(fallback, ["iki", "iki"]);
   X.detT = null;

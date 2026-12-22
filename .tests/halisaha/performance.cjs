@@ -4174,3 +4174,21 @@ test("Doğrudan çizimde geniş çim programı dördüncü kademede geri sayım 
   g.q.lv=3;
   assert.equal(choose("ready"),"fast");
 });
+
+test("Dördüncü kademede tekrarlayan 16 ve 33 ms geçişleri ölçülür, sabit hız ve tek küme korunur", () => {
+  const mixed = [16.7,16.7,33.4,16.7,33.3];
+  for (const fourth of [true,false]) {
+    const q = new PitchDensity();
+    const feed = ms => assert.ok(!q.sampleField(ms,true,fourth));
+    for (let i=0;i<80;i++) feed(i%2 ? 33.3 : 33.4);
+    assert.equal(q.lightField,false);
+    q.sampleField(0,false);
+    for (let i=0;i<23;i++) feed(mixed[i%5]);
+    assert.equal(q.lightField,false);
+    q.sampleField(0,false);
+    for (let i=0;i<46;i++) feed(mixed[i%5]);
+    assert.equal(q.lightField,fourth);
+    for (let i=0;i<100;i++) feed(16.7);
+    assert.equal(q.lightField,false);
+  }
+});

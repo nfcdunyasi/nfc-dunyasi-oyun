@@ -4645,7 +4645,7 @@ class PitchDensity {
   }
   // Geçiş süresi tek başına yük kanıtı sayılmaz. Süre bitiminde ancak
   // üst üste iki ağır ölçüm görüldüyse azaltılmış ayrıntıyı koru.
-  sampleField(ms, enabled) {
+  sampleField(ms, enabled, fourth = false) {
     if (!enabled || !(ms > 0 && ms <= 500)) {
       this.fieldBusy = false;
       this.fieldTrial = this.previousDrops = this.dropAge = 0;
@@ -4662,10 +4662,11 @@ class PitchDensity {
       this.fieldDrops++;
     }
     if (this.fieldTime + 1e-6 < 500) return;
-    // Artıştan sonra 16 ve 33 ms arasında gidip gelen çizim de yük belirtisi.
+    // Dördüncü kademede de 42 ms aşılmadan art arda iki ölçümde
+    // 16 ve 33 ms arasında gidip gelen çizim yük belirtisi olabilir.
     // Hızlı kare koşulu, sabit 30 Hz ekranın yuvarlama payını dışarıda tutar.
     const mean = this.fieldTime / this.fieldFrames;
-    const uneven = this.fieldTrial > 0 && mean > 20.5 && this.fieldQuick * 4 >= this.fieldFrames;
+    const uneven = (fourth || this.fieldTrial > 0) && mean > 20.5 && this.fieldQuick * 4 >= this.fieldFrames;
     const busy = this.fieldLate * 10 > this.fieldFrames && (uneven || (mean > 23 && this.fieldDrops > 0));
     // Ayrıntı geri geldikten sonra da yük artabilir. Sabit yenileme
     // hızını ve iki ölçüme taşan tek takılma kümesini ayır.
@@ -9505,7 +9506,7 @@ Object.assign(Game.prototype, {
     if (this.ref && ref && ref.visible !== false && this.view.phase === 'play') R.cast(this.ref.mm, ref);
     R.castEnd();
   },
-  drawGrass(turf, F, tod, fogA, fogB, side, snow, distant, mid) {
+  drawGrass(turf, F, tod, fogA, fogB, side, snow, distant, mid, warmWide = false) {
     const X = this.X, gl = X.gl;
     // Sadece en uzak, düşük çözünürlüklü sahada tek mip düzeyi seç.
     // İki doku da kendi düzeyinde doğrusal süzülür.
@@ -9518,7 +9519,8 @@ Object.assign(Game.prototype, {
     if (compactSnow && this.snowTurf) turf = this.snowTurf;
     useProg(X, turf, F, tod);
     const tu = turf.u;
-    const compact = compactSnow || (turf === this.wideTurf && this.compactField());
+    // Geri sayımda geniş kameranın ağını ve doku süzmesini de hazırla.
+    const compact = compactSnow || (turf === this.wideTurf && (warmWide || this.compactField()));
     if (tu.uFogR) gl.uniform2f(tu.uFogR, fogA, fogB);
     if (tu.uTurf) gl.uniform4f(tu.uTurf, 0.08, tod.stars ? 0.085 : 0.055, side || 1, 0.55);
     if (tu.uSnow) gl.uniform1f(tu.uSnow, snow ? 1 : 0);
@@ -9623,7 +9625,7 @@ Object.assign(Game.prototype, {
     // Uzak kamerada kaleler ve oyuncular çimden önce derinlik yazsın.
     // Örtülen pikseller için lif ve projektör hesabı böylece atlanabilir.
     const lateGrass = env && distant && this.wideTurf;
-    if (turf && !lateGrass) this.drawGrass(turf, F, tod, fogA, fogB, c.side, snow, distant, mid);
+    if (turf && !lateGrass) this.drawGrass(turf, F, tod, fogA, fogB, c.side, snow, distant || warmWide, mid, warmWide);
     useProg(X, X.lit, F, tod);
     if (X.lit.u.uFogR) gl.uniform2f(X.lit.u.uFogR, fogA, fogB);
     if (!turf) {
@@ -10625,7 +10627,7 @@ Object.assign(Game.prototype, {
         this.pitchDensity.step(raw * 1000, sample, lowest, active ? this.cam?.lx : null);
         // Dördüncü kademede çözünürlük kararını autoRes versin.
         // Beşinci kademeyi atlayarak doğrudan en alta inme.
-        if (this.pitchDensity.sampleField(raw * 1000, automatic && sample && this.measureField) && this.q?.lv === 5) {
+        if (this.pitchDensity.sampleField(raw * 1000, automatic && sample && this.measureField, this.q?.lv === 4) && this.q?.lv === 5) {
           this.pitchDensity.lowerResolution(this, now);
         }
         this.pitchDensity.goalSample(raw * 1000, lowest && match && v.sub === 'goal');
