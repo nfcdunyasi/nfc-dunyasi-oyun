@@ -2492,3 +2492,26 @@ test("Kar altında yalnızca uzak ve düşük çözünürlüklü maçta çevre d
   game.athR.fieldView = false;
   assert.ok(!choose.call(game, {sub:"live"}, 464));
 });
+
+test("Tribün blokları sıra ve bayrak sınırını geçmez, hareket payı korunur", () => {
+  for (const sd of [-1, 1]) for (const seed of [7, 41, 103]) {
+    const { data } = crowdVerts(sd, seed);
+    const { parts } = crowdMesh(stadiumContext(true), sd, seed);
+    let first = 0;
+    for (const p of parts) {
+      assert.equal(p.first, first);
+      assert.ok(p.end > first && p.end <= first + 48 && p.end % 6 === 0);
+      const flag = data[first * 9 + 8] < 0;
+      for (let j = first; j < p.end; j += 6) {
+        const [x, y, z] = data.subarray(j * 9, j * 9 + 3);
+        assert.equal(data[j * 9 + 8] < 0, flag);
+        assert.equal(y, data[first * 9 + 1]);
+        assert.ok(p.lo[0] <= x - (flag ? 0 : 0.5) && p.hi[0] >= x + (flag ? 2.05 : 0.5));
+        assert.ok(p.lo[1] <= y - (flag ? 0.35 : 0.02) && p.hi[1] >= y + (flag ? 1.27 : 2.32));
+        assert.ok(p.lo[2] <= z - 0.5 && p.hi[2] >= z + 0.5);
+      }
+      first = p.end;
+    }
+    assert.equal(first, data.length / 9);
+  }
+});

@@ -1071,8 +1071,20 @@ function boxInFrame({ lo, hi }, m) {
 function quadBlocks(data, stride, crowd = false, group = 16, indices) {
   const step = group * 6;
   const parts = [], count = indices ? indices.length : data.length / stride;
-  for (let first = 0; first < count; first += step) {
-    const end = Math.min(first + step, count);
+  for (let first = 0; first < count;) {
+    let end = Math.min(first + step, count);
+    // Sıra değişince x tribünün öbür ucuna döner. Aynı kutuya iki
+    // sırayı alırsak dar kamerada bile tribünün tamamı görünür sayılır.
+    const flag = crowd && data[first * stride + 8] < 0;
+    if (crowd) {
+      const y = data[first * stride + 1];
+      for (let j = first + 6; j < end; j += 6) {
+        if (data[j * stride + 1] !== y || (data[j * stride + 8] < 0) !== flag) {
+          end = j;
+          break;
+        }
+      }
+    }
     const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
     for (let j = first; j < end; j++) {
       const i = (indices ? indices[j] : j) * stride;
@@ -1082,11 +1094,12 @@ function quadBlocks(data, stride, crowd = false, group = 16, indices) {
       }
     }
     if (crowd) {
-      lo[0] -= 0.51; hi[0] += 2.06;
+      lo[0] -= 0.51; hi[0] += flag ? 2.06 : 0.51;
       lo[1] -= 0.36; hi[1] += 2.33;
       lo[2] -= 0.51; hi[2] += 0.51;
     }
     parts.push({ first, end, lo, hi });
+    first = end;
   }
   return parts;
 }
