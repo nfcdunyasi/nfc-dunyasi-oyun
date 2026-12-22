@@ -5844,7 +5844,15 @@ class Game {
     if (this.pred) return this.pred.kind === 'own';
     return !!(this.seg && this.seg.own === this.meI && this.meI >= 0);
   }
-  cancelShot() {
+  cancelAirPrep() {
+    const m = this.me;
+    if (!m.airPending) return;
+    m.airPending = false;
+    m.airAt = -1e9;
+    m.airK = m.contactPoint = null;
+  }
+  cancelShot(keepAir = false) {
+    if (!keepAir) this.cancelAirPrep();
     this.charge = this.airQ = null;
     this.el.zn.style.display = 'none';
     this.el.pw.setAttribute('stroke-dasharray', `0 ${this.CIRC}`);
@@ -5932,13 +5940,16 @@ class Game {
   primaryUp(e) {
     const c = this.charge;
     if (!c) return;
-    this.cancelShot();
-    if (!this.canAct()) return;
+    const can = this.canAct();
+    // ŞUT bırakılınca gelen topa hazırlanmayı temas anına kadar sürdür.
+    const queue = can && !this.iOwn() && !(this.seg && this.seg.own >= 0);
+    this.cancelShot(queue);
+    if (!can) return;
     const held = this.pressTime(e, c.t0) - c.t0, p = clamp(held / 900, 0.12, 1);
     // dokunup bırakmak: plase (köşeye kavisli, isabetli); basılı tutmak: sert şut (halka)
     if (this.iOwn()) { this.windUp('shot', p, held < 200 && !c.mode, c.mode); return; }
     // top serbestse (gelen pas, orta, sekme): bırakınca da bekler; top ayağına / kafana gelince ilk dokunuşta vurur
-    if (!(this.seg && this.seg.own >= 0)) {
+    if (queue) {
       // ŞUT bırakıldıktan sonra kolu kaldırmak seçilen yönü silmesin.
       const aim = this.view.sub === 'live' && !this.view.drill ? this.manualAim() : null;
       this.airQ = { p, until: performance.now() + 1300, aim, id: this.seg?.id };
@@ -5949,6 +5960,7 @@ class Game {
     if (this.charge) return clamp((performance.now() - this.charge.t0) / 900, 0.12, 1);
     const q = this.airQ;
     if (q && performance.now() < q.until) return q.p;
+    if (q) this.cancelAirPrep();
     this.airQ = null;
     return null;
   }
@@ -6331,6 +6343,7 @@ class Game {
     this.pred = { kind: 'kick', k: 'shot', seg, base: this.seg ? this.seg.id : 0, at: performance.now() };
     this.ptrk.set(seg, this.surface);
     const lat = Math.cos(m.f) * (bz - m.z) - Math.sin(m.f) * (bx - m.x);
+    m.airPending = false;
     m.contactPoint = first;
     m.airAt = now; m.airK = kind; m.airY = hy; m.airPw = p; m.airJ = lat > 0 ? 0 : 1;
     if (kind === 'ft') { m.airK = null; m.kickAt = now; m.kickK = 'shot'; m.kickPw = clamp(0.5 + p * 0.5, 0.5, 1); } else m.kickAt = -1e9;
@@ -6746,6 +6759,7 @@ class Game {
       if (prev.own !== B.by || !this.teammatePass(B)) this.ptAt = -1e9;
       this.tkQ = 0;
       this.shotCandidate = null;
+      this.cancelAirPrep();
       if (B.own !== this.meI) {
         this.cancelShot();
         this.quickPass = this.thruAt = this.me.wind = null;
@@ -7273,6 +7287,7 @@ class Game {
           if (q[1] < 0.45 || (q[1] <= HS.REACH_Y && t > 0.22)) continue;
           const px = m.x + m.vx * t, pz = m.z + m.vz * t;
           if (this.firstReach(q, px, pz)) {
+            m.airPending = true;
             m.contactPoint = q.slice(0, 3);
             m.airAt = now + t * 1000; m.airK = q[1] > HS.REACH_Y ? 'hd' : 'vo'; m.airY = q[1]; m.airPw = fp;
             m.airJ = Math.cos(m.f) * (q[2] - pz) - Math.sin(m.f) * (q[0] - px) > 0 ? 0 : 1;

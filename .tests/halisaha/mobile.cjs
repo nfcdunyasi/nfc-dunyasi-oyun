@@ -2700,3 +2700,33 @@ test("İlk vuruş beklerken şut bırakma yönü korunur, yeni yön ve yeni top 
     }
   }
 });
+
+test("Ekran dönüşü bekleyen kafa ve voleyi siler, gerçekleşen teması korur", t => {
+  const {g,page,send} = timedControls(t);
+  Object.assign(g,{snd:{syncMute(){}},contactEvents:[],cam:{side:1},ptrk:{set(){}},
+    pitchFx(){},toastK(){},sendQ(){},B6:[],me:runField(0,0,0,0).me});
+  g.el.joy={style:{}};
+  g.me.noTouch=0;
+  g.seg.own=-1;
+  g.assistMove=()=>null;
+  for (const y of [0.8,1.9]) {
+    const trk={at(time,out){return Object.assign(out,[time>5000?0.2:2,y,0,0,0,0,0]);}};
+    g.activeSeg=()=>({seg:g.seg,trk});
+    send("pb","pointerdown",1000,1000);
+    g.stepMe(1/60);
+    assert.equal(g.me.airK,y>1?"hd":"vo");
+    send("pb","pointerup",1200,1200);
+    assert.ok(g.airQ && g.me.airK);
+    [page.innerWidth,page.innerHeight]=[page.innerHeight,page.innerWidth];
+    g.onResize();
+    assert.equal(g.wantFirst(),null);
+    assert.equal(g.me.airK,null);
+    assert.equal(g.me.contactPoint,null);
+    assert.ok(g.me.airAt<0);
+  }
+  g.doFirst(0.5,[0,1.9,0,0,0,0,0]);
+  g.onBlur();
+  assert.equal(g.me.airK,"hd");
+  assert.equal(g.me.airAt,5000);
+  assert.ok(g.me.contactPoint);
+});
