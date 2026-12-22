@@ -1146,11 +1146,15 @@ function crowdMesh(X, sd, seed) {
   return mesh;
 }
 
-function crowdVisible(crowd, vp, hiddenSide, low) {
-  for (const cw of crowd) {
-    if (cw.sd !== hiddenSide && boxInFrame((low ? cw.low : cw).bounds, vp)) return true;
+// İki tribünün görünürlüğünü ayrı bitlerde sakla. Gol kamerasında
+// bir taraf görünürken diğer tarafın bütün bloklarını tarama.
+function crowdMask(crowd, vp, hiddenSide, low) {
+  let mask = 0;
+  for (let i = 0; i < crowd.length; i++) {
+    const cw = crowd[i];
+    if (cw.sd !== hiddenSide && boxInFrame((low ? cw.low : cw).bounds, vp)) mask |= 1 << i;
   }
-  return false;
+  return mask;
 }
 
 function bindCrowd(X, mesh) {
@@ -9626,7 +9630,8 @@ Object.assign(Game.prototype, {
       R.end();
     }
     const lowCrowd = this.eco || this.q?.lv >= 3;
-    if (this.tex.crowd && crowdVisible(W.crowd, mt.VP, both ? 0 : c.side, lowCrowd)) {
+    const visibleStands = this.tex.crowd && crowdMask(W.crowd, mt.VP, both ? 0 : c.side, lowCrowd);
+    if (visibleStands) {
       const P = this.crowdProg, u = P.u, V = F.V, rl = Math.hypot(V[0], V[8]) || 1;
       gl.useProgram(P.p); X.cur = P; X.lastBuf = null;
       gl.uniformMatrix4fv(u.uVP, false, F.VP);
@@ -9639,8 +9644,9 @@ Object.assign(Game.prototype, {
       gl.uniform3f(u.uLit, clamp((sk[0] * 0.5 + gd[0] * 0.3 + sc[0] * 0.55) * ln, 0.28, 0.95), clamp((sk[1] * 0.5 + gd[1] * 0.3 + sc[1] * 0.55) * ln, 0.28, 0.95), clamp((sk[2] * 0.5 + gd[2] * 0.3 + sc[2] * 0.55) * ln, 0.28, 0.95));
       gl.uniform3fv(u.uFog, F.fog); gl.uniform2f(u.uFogR, fogA, fogB);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex.crowd); gl.uniform1i(u.uTex, 0);
-      for (const cw of W.crowd) {
-        if (cw.sd === c.side && !both) continue;
+      for (let i = 0; i < W.crowd.length; i++) {
+        if (!(visibleStands & (1 << i))) continue;
+        const cw = W.crowd[i];
         const crowd = lowCrowd ? cw.low : cw;
         drawStatic(X, crowd, mt.VP, 1, bindCrowd);
       }

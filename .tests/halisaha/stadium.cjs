@@ -13,7 +13,7 @@ function part(a, b, text = src) {
 }
 
 // Gerçek tribün ve çit modellerini üret. Yalnız WebGL yükleme ve çizim çağrılarını taklit et.
-const { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, envModel, environmentMesh, standMeshes, standModel, fenceModel, goalFrameModel, lightMastModel, staticMesh, surfaceDrawExtension, blockBounds, boxInFrame, drawStatic, drawGoalFrame, drawEnvironment, groundFillsView, crowdVerts, crowdMesh, crowdVisible, bindCrowd, quadBlocks, quadMesh, visibleQuads, buildNet, drawNet, visibleGoalNet, FENCE_TINT, ContactShadows, goalNetModel, GOAL_NET_BOUNDS } =
+const { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, envModel, environmentMesh, standMeshes, standModel, fenceModel, goalFrameModel, lightMastModel, staticMesh, surfaceDrawExtension, blockBounds, boxInFrame, drawStatic, drawGoalFrame, drawEnvironment, groundFillsView, crowdVerts, crowdMesh, crowdMask, bindCrowd, quadBlocks, quadMesh, visibleQuads, buildNet, drawNet, visibleGoalNet, FENCE_TINT, ContactShadows, goalNetModel, GOAL_NET_BOUNDS } =
   Function("clamp", "upload", "drawMesh", "detailOn", [
     part("const M = {", "/* ============================ WebGL", engine),
     part("const hexRGB =", "\n", engine), part("const C = (h,", "\n", engine),
@@ -23,7 +23,7 @@ const { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, en
     part("function crowdVerts(", "// sabit tohumlu rastgele"), part("const KY_R =", "\n"),
     part("const { HX, HZ, GW, GH, GD,", "// tribün seyircileri:"),
     "const ONE = [], ONE_M = [];",
-    "return { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, envModel, environmentMesh, standMeshes, standModel, fenceModel, goalFrameModel, lightMastModel, staticMesh, surfaceDrawExtension, blockBounds, boxInFrame, drawStatic, drawGoalFrame, drawEnvironment, groundFillsView, crowdVerts, crowdMesh, crowdVisible, bindCrowd, quadBlocks, quadMesh, visibleQuads, buildNet, drawNet, visibleGoalNet, FENCE_TINT, ContactShadows, goalNetModel, GOAL_NET_BOUNDS };"
+    "return { HS, MB, M, turfGrid, turfMesh, buildIndexed, linesModel, boardsModel, envModel, environmentMesh, standMeshes, standModel, fenceModel, goalFrameModel, lightMastModel, staticMesh, surfaceDrawExtension, blockBounds, boxInFrame, drawStatic, drawGoalFrame, drawEnvironment, groundFillsView, crowdVerts, crowdMesh, crowdMask, bindCrowd, quadBlocks, quadMesh, visibleQuads, buildNet, drawNet, visibleGoalNet, FENCE_TINT, ContactShadows, goalNetModel, GOAL_NET_BOUNDS };"
   ].join("\n"))((v, a, b) => Math.min(b, Math.max(a, v)),
     (_, d, kind) => ({ b: d, n: d.length / ({lit: 10, tex: 8, un: 7})[kind], kind }),
     (calls, r) => calls.push([r.o, r.n]),
@@ -1536,6 +1536,21 @@ test("Tribün ve çevrede toplu eleme, görünen aralıkları ve son çizimi kor
   }
 });
 
+test("Tek tribün görünürken öbür tarafın seyirci grupları taranmaz", () => {
+  const X = stadiumContext(true), P = M.make(), V = M.make(), vp = M.make();
+  const list = [-1, 1].map(sd => crowdMesh(X, sd, 41));
+  M.persp(P, 0.65, 1.8, 0.4, 420);
+  for (const low of [true, false]) for (const dir of [-1, 1]) {
+    M.look(V, 0, 3, 0, 0, 2, dir * 14);
+    M.mul(vp, P, V);
+    const bit = dir === -1 ? 1 : 2;
+    assert.equal(crowdMask(list, vp, 0, low), bit);
+    assert.equal(crowdMask(list, vp, dir, low), 0);
+    assert.equal(crowdMask(list, vp, -dir, low), bit);
+    assert.equal(crowdMask(list, new Float32Array(16), 0, low), 3);
+  }
+});
+
 test("Tribün dışarıdaysa seyirci programı atlanır, tek görünür bayrak bile korunur", () => {
   const X=stadiumContext(true), P=M.make(),V=M.make(),vp=M.make();
   const list=[-1,1].map(sd=>crowdMesh(X,sd,41));
@@ -1545,7 +1560,7 @@ test("Tribün dışarıdaysa seyirci programı atlanır, tek görünür bayrak b
       M.persp(P,0.58,aspect,0.4,420);
       M.look(V,x,12,0,x+0.01,0,z);
       M.mul(vp,P,V);
-      const shown=crowdVisible(list,vp,side,low);
+      const shown=crowdMask(list,vp,side,low);
       let draws=0;
       for (const m of list) if (m.sd!==side) {
         X.calls.length=0;
