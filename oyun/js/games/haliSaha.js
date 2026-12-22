@@ -8665,6 +8665,13 @@ Object.assign(Game.prototype, {
       if (next) { this.athR.prepare(next.mm, key); return; }
       if (!this.ref.mm[key]) { this.athR.prepare(this.ref.mm, key); return; }
     }
+    // Gol kamerası yaklaşırken birkaç saha oyuncusu aynı karede tekrar
+    // ağına geçebilir. Önce açılış modellerini bitir, sonra boş kare başına
+    // bir oyuncu hazırla. Kaleciler ve hakem bu geçişi kullanmıyor.
+    if (warmSmall && !this.view.drill) {
+      const next = this.ents.find(e => e.lowQ && !e.kp && !e.mm.replay);
+      if (next) this.athR.prepare(next.mm, 'replay');
+    }
   },
 
   replayEye(c, gx, w) {

@@ -2359,7 +2359,7 @@ test("Geri sayımda doğrudan çizilen küçük saha, eksik uzak ve mikro modell
       assert.ok(log.length <= n + 1);
     }
     assert.deepEqual(log, ["1distant", ...(directPitch ? ["1micro","2micro","3micro"] : []),
-      "2far","3far",...(directPitch ? [] : ["1near"]),"2near","3near"]);
+      "2far","3far",...(directPitch ? [] : ["1near"]),"2near","3near",...(directPitch ? ["1replay"] : [])]);
     if (directPitch) {
       g.view = {phase:"play",sub:"goal",cel:{i:0}};
       g.rp = {frames:null};
@@ -2373,10 +2373,10 @@ test("Geri sayımda doğrudan çizilen küçük saha, eksik uzak ve mikro modell
         g.prepareReplay();
         assert.equal(pending.length, 1);
         run(2);
-        assert.equal(log.at(-1), "3near");
+        assert.equal(log.at(-1), "1replay");
         g.prepareReplay();
         run(10);
-        assert.deepEqual(log.slice(-2), ["3near","1near"]);
+        assert.deepEqual(log.slice(-2), ["1replay","1near"]);
         g.prepareReplay();
         run(10);
         assert.deepEqual(log.slice(-2), ["1near","4near"]);
@@ -2487,4 +2487,27 @@ test("Davul hazırlığı erken golde aynı örneklerle tamamlanır, eski tribü
   tasks.shift()();
   assert.equal(g.drum,undefined);
   assert.equal(tasks.length,0);
+});
+
+test("Dar saha geri sayımında tekrar ağı güncel saha oyuncularına kare başına bir kez yüklenir", () => {
+  const g = field(), calls = [];
+  const mesh = id => ({ id, distant:{}, micro:{}, far:{}, near:{} });
+  g.el.settings = {open:false};
+  g.el.cv = {width:464};
+  Object.assign(g, {
+    X:{directPitch:true, surface:null}, pitchDensity:{opening:false, level:3},
+    q:{lv:6}, view:{phase:"ready",startAt:8000,drill:"pass"},
+    ents:[0,1,2,3].map(i => ({kp:i===0, lowQ:true, mm:mesh(i)})),
+    ref:{mm:mesh(4)},
+    athR:{prepare(actor,key){ calls.push([actor.id,key]); actor[key]={}; }}
+  });
+  g.prepareRoster();
+  assert.deepEqual(calls, []);
+  g.view.drill = null;
+  g.prepareRoster();
+  assert.deepEqual(calls, [[1,"replay"]]);
+  g.ents.splice(2,1);
+  g.prepareRoster();
+  g.prepareRoster();
+  assert.deepEqual(calls, [[1,"replay"],[3,"replay"]]);
 });
