@@ -711,6 +711,34 @@ test("Tekrarda kadraj dışındaki model yüklenmez, oyuncu girince hazırlanır
   assert.deepEqual(loaded, ["replay"]);
 });
 
+test("Kutlama geçişinde hazır uzak saha ağı korunur, yeni mikro ağ yüklenmez", () => {
+  const r = Object.create(AthR.prototype);
+  r.X = { shdOff: true, directPitch: true };
+  r.vp = new Float32Array(16);
+  r.vp[15] = 10;
+  r.prepare = (_, key) => key;
+  const pose = { W: [new Float32Array(16)] };
+  const actor = r.make(model(false, "short"), null);
+  const at = (px, bg = true) => {
+    r.playerPixels = px * 10;
+    return r.mesh(actor, pose, true, bg);
+  };
+  assert.equal(at(30), "distant");
+  actor.micro = {};
+  r.fieldView = r.microField = true;
+  assert.equal(at(43, false), "micro");
+  r.fieldView = r.microField = false;
+  assert.equal(at(48), "micro");
+  assert.equal(at(49), "distant");
+  assert.equal(at(44), "distant");
+  assert.equal(at(43), "micro");
+  assert.equal(at(30, false), "distant");
+  r.X.directPitch = false;
+  assert.equal(at(34), "distant");
+  assert.equal(at(33), "micro");
+  assert.equal(at(39), "distant");
+});
+
 test("Gol sevincinde yalnız küçük arka plan oyuncusu tekrar ağını kullanır", () => {
   const r = Object.create(AthR.prototype);
   r.X = { shdOff: true };

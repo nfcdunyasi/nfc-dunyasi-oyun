@@ -3582,7 +3582,10 @@ class AthR {
     // Doğrudan çizilen küçük sahada kol ve bacak kesitlerini biraz
     // daha erken sadeleştir. Krampon ve eldiven temas yüzeyleri aynı.
     const microAt = this.X.directPitch ? 44 : 34;
-    actor.useMicro = this.microField && actor.tiny && this.playerPixels < depth * (microAt + (actor.useMicro ? 5 : 0));
+    // Kutlamaya geçerken uzaktaki saha oyuncusunun hazır ağını koru.
+    // Kamera yaklaşırken yeni bir mikro ağ yükleme.
+    const keepMicro = goalBackground && !!actor.micro;
+    actor.useMicro = (this.microField || keepMicro) && actor.tiny && this.playerPixels < depth * (microAt + (actor.useMicro ? 5 : 0));
     const key = actor.useMicro ? 'micro' : actor.tiny ? 'distant' : actor.small ? 'far' : (actor.useReplay || actor.goalLite) ? 'replay' : 'near';
     // Tekrar ağı henüz yoksa aynı iskeletin ayrıntılı modelini kullan.
     // Kesitlerin örnekleme farkına her eksende bir cm pay bırak.
