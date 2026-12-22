@@ -5709,6 +5709,13 @@ class Game {
       if (this.joy && this.joy.id === e.pointerId) {
         if (e.type === 'pointerup') rememberJoy(e, this.joy);
         else this.joyUsed = 0;
+        // ŞUT bırakıldıktan sonra da aynı topa son anda yön verilebilir.
+        // Kesilen dokunuşta eski nişanı geri yükleme.
+        const q = this.airQ;
+        if (q && q.id === this.seg?.id && q.until > performance.now() &&
+            this.view.sub === 'live' && !this.view.drill) {
+          q.aim = e.type === 'pointerup' ? this.manualAim() : null;
+        }
         this.joy = null;
         this.el.joy.style.display = 'none';
       }

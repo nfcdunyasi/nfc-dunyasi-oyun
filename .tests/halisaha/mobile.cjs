@@ -2730,3 +2730,29 @@ test("Ekran dönüşü bekleyen kafa ve voleyi siler, gerçekleşen teması koru
   assert.equal(g.me.airAt,5000);
   assert.ok(g.me.contactPoint);
 });
+
+for (const side of [-1,1]) for (const end of ["pointerup","pointercancel","lostpointercapture"]) {
+  test(`Bekleyen volede son kol yönü ve iptal · ${side} · ${end}`, t => {
+    const {g,touch}=timedStick(t);
+    let velocity;
+    Object.assign(g,{canAct:()=>true,ptrk:{set(){}},pitchFx(){},toastK(){},
+      sendQ:(_,data)=>{velocity=data.s;},surface:0});
+    g.seg.own=-1;
+    g.cam.side=side;
+    g.me.x=-16;
+    g.me.f=Math.PI;
+    touch("pointermove",990,100-55*side);
+    g.primaryDown();
+    touch("pointermove",1240,100-55*side);
+    g.primaryUp();
+    assert.equal(g.airQ.aim[0],-1);
+    const until=g.airQ.until;
+    touch("pointermove",1300,100,{clientY:600+55*side});
+    touch(end,1310,100,{clientY:600+55*side});
+    assert.equal(g.airQ.until,until);
+    assert.equal(g.joy,null);
+    g.doFirst(g.wantFirst(),[-16,0.8,0,-6,0,0,0]);
+    if (end==="pointerup") assert.ok(velocity[5]>0 && velocity[3]===0);
+    else assert.ok(velocity[3]>0 && velocity[5]===0);
+  });
+}
