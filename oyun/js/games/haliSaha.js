@@ -4646,6 +4646,10 @@ class PitchDensity {
   // Geçiş süresi tek başına yük kanıtı sayılmaz. Süre bitiminde ancak
   // üst üste iki ağır ölçüm görüldüyse azaltılmış ayrıntıyı koru.
   sampleField(ms, enabled, fourth = false) {
+    if (!fourth || !enabled || !(ms > 0 && ms <= 500)) {
+      this.fieldRetry = 0;
+      this.fieldRelapse = false;
+    }
     if (!enabled || !(ms > 0 && ms <= 500)) {
       this.fieldBusy = false;
       this.fieldTrial = this.previousDrops = this.dropAge = 0;
@@ -4682,9 +4686,16 @@ class PitchDensity {
     // Aynı yarım saniyede birbirinden uzak iki takılma varsa önce
     // oyuncu ve çim ayrıntısını hafiflet. Boyut için ikinci ölçümü bekle.
     const early = pressure && this.lastFieldDrop - this.firstFieldDrop >= 200;
-    if (this.fieldBusy ? this.fieldChecks >= 3 : early || this.fieldChecks >= 2) {
+    // Tam ayrıntı üç saniye içinde yeniden yük oluşturursa sonraki
+    // denemeden önce 1,5 yerine 6 saniye kesintisiz rahat çizim bekle.
+    const recovery = this.fieldRelapse ? 12 : 3;
+    if (this.fieldBusy ? this.fieldChecks >= recovery : early || this.fieldChecks >= 2) {
+      this.fieldRelapse = !this.fieldBusy && this.fieldRetry > 0;
+      this.fieldRetry = fourth && this.fieldBusy ? 6 : 0;
       this.fieldBusy = !this.fieldBusy;
       this.fieldChecks = 0;
+    } else if (this.fieldRetry > 0) {
+      this.fieldRetry--;
     }
     this.fieldTime = this.fieldFrames = this.fieldQuick = this.fieldLate = this.fieldDrops = 0;
     return lower;

@@ -4192,3 +4192,24 @@ test("Dördüncü kademede tekrarlayan 16 ve 33 ms geçişleri ölçülür, sabi
     assert.equal(q.lightField,false);
   }
 });
+
+test("Geniş sahada ayrıntı geri gelince yük tekrarlarsa ikinci denemeyi geciktir", () => {
+  for (const scenario of ["repeat", "reset", "stable", "fifth"]) {
+    const q = new PitchDensity();
+    const feed = ms => q.sampleField(ms, true, scenario !== "fifth");
+    const load = () => { for (const ms of [...fieldLoad, ...fieldLoad]) feed(ms); };
+    const clear = n => { for (let i=0;i<n*25;i++) feed(20); };
+    load();
+    assert.ok(q.lightField);
+    clear(3);
+    assert.equal(q.lightField, false);
+    if (scenario === "reset") q.sampleField(0, false);
+    if (scenario === "stable") clear(6);
+    load();
+    assert.ok(q.lightField);
+    clear(3);
+    assert.equal(q.lightField, scenario === "repeat", scenario);
+    clear(9);
+    assert.equal(q.lightField, false);
+  }
+});
