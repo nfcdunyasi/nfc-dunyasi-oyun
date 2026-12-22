@@ -5949,11 +5949,19 @@ class Game {
   }
   releaseLongShot() {
     const c = this.charge;
-    if (!c || performance.now() - c.received <= 1150 || !this.iOwn() || !this.syncInputSize()) return;
-    // Takılma sonrası ilk kare, sıradaki bırakma veya iptal olayından önce gelebilir.
-    if (c.waitForTouchEnd) {
-      c.waitForTouchEnd = false;
+    if (!c) return;
+    const now = performance.now();
+    if (now - c.received <= 1150) return;
+    if (!this.iOwn()) {
+      c.autoAt = null;
       return;
+    }
+    if (!this.syncInputSize()) return;
+    // Hızlı ekranlarda tek kare birkaç ms sürer. Bırakma ve iptal için
+    // top ayağa geldikten sonra ekran hızından bağımsız süre tanı.
+    if (c.waitForTouchEnd) {
+      c.autoAt ??= now + 32;
+      if (now < c.autoAt) return;
     }
     this.primaryUp();
   }
