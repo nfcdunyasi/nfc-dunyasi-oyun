@@ -11,54 +11,43 @@
   for (const seed of [1,2,16,42,99,123,124,45721]) {
     const initial = makeLayout(seed,KY.LEN), before = JSON.stringify(initial);
     const plan = G.districtLayout(initial);
-    const {side,coast,market,boats,stalls,gates,cross} = plan;
+    const {side,coast,market,boats,stalls,cross} = plan;
     check(JSON.stringify(initial) === before && cross === initial.cross, 'Changed shared layout');
     check(coast.a < 35 && coast.b >= 209 && coast.b < market.a, 'Coast length');
     check(!side[0].some(b => b.d < coast.b && b.d+b.w > coast.a), 'Building on waterfront');
     check(boats.length >= 4 && boats.every(b => b.x < -10 && Math.abs(b.d-coast.pier)>14), 'Boat on jetty');
     check(stalls.length > 0 && plan.festoons.length > 5, 'Bare bazaar');
-    for (const {d} of gates) {
-      check(cross.every(c => Math.abs(c-d)>10) && plan.props.every(p => Math.abs(p.d-d)>=2.8)
-        && plan.lamps.every(l => Math.abs(l.d-d)>=1.5), 'Obstructed gate');
-    }
+    check(!plan.gates && !plan.markers && !plan.bills.length,'Road signage');
     for (const {d,s} of stalls) {
       check(d >= market.a && d < market.b && cross.every(c => Math.abs(c-d)>10), 'Stall in cross street');
       check(plan.props.every(p => p.s !== s || Math.abs(p.d-d)>=4) &&
         plan.trees.every(t => t.s !== s || Math.abs(t.d-d)>=3), 'Clashing stall');
     }
   }
-  // Only the visible gate is drawn. On the bazaar course the first sign
-  // occupies slot 0 in the mesh but has atlas artwork 1 (and vice versa).
-  for (const seed of [608,673,533]) {
-    const sim=Object.assign(Object.create(G),{course:{id:'carsi'},districtTexture:{},
-      districts:{signs:{}},X:{cur:{u:{}},tex:{u:{}},gl:{
-        bindTexture(){},uniform1f(){},uniformMatrix4fv(){},
-        drawArrays(mode,first,count) { draws.push([first,count]); }
-      }}});
-    const draws=[], base=makeLayout(seed,KY.LEN), before=JSON.stringify(base);
-    const plan=sim.districtLayout(base), {coast,market,gates,boats}=plan;
-    check(JSON.stringify(base)===before && market.b<coast.a && coast.b<plan.tunnel.a,'Alternate street order');
-    check(coast.pier===plan.cross[1] && coast.light>coast.a && coast.light<coast.pier-15,'Misplaced jetty or light');
-    check(boats.every(b=>b.d>coast.a && b.d<coast.b && Math.abs(b.d-coast.pier)>14),'Misplaced boat');
-    check(plan.stalls.length>0 && plan.stalls.every(p=>p.d>=market.a && p.d<market.b),'Misplaced stall');
-    const world={first:-1,last:23,L:plan,tod:G.world.tod,chunks:new Set()};
-    const panels=new MB('tex');
-    sim.buildDistricts(new MB(),panels,world);
-    gates.forEach(({d,i},slot)=>{
-      world.chunks.add(Math.floor(d/50));
-      sim.drawDistrictSigns(world,d-.1,d+.1);
-      const [start,count]=draws.shift();
-      check(count===12 && start===slot*12 && !draws.length,'Wrong gate buffer range');
-      check(i===1-slot && Math.floor(8*panels.d[start*8+7])===i &&
-        Math.abs(panels.d[start*8+2]+d)<.2,'Wrong gate artwork');
-    });
+  for (const [id,seeds] of [['sahil',[124,45721,123]],['carsi',[608,673,533]]]) {
+    const route=Object.assign(Object.create(G),{course:{id}});
+    for (const seed of seeds) {
+      const base=makeLayout(seed,KY.LEN), before=JSON.stringify(base);
+      const plan=route.districtLayout(base);
+      check(before===JSON.stringify(base) && !plan.gates,'Shared layout or signs');
+      const blocks=plan.side.map(row=>row.filter(b=>b.d>0 && b.d<370).length);
+      if (id==='carsi') check(plan.bazaar && !plan.boats.length && plan.stalls.length &&
+        plan.festoons.length && blocks.every(n=>n>12),'Missing bazaar');
+      else check(plan.shore && plan.coast.b>=387 && !plan.stalls.length &&
+        plan.boats.length>8 && !blocks[0],'Obstructed shore');
+      route.world={L:plan};
+      const bridge=new MB();
+      route.buildBridge(bridge,plan.bridge);
+      const top=Math.max(...bridge.d.filter((_,i)=>i%10===1));
+      check(id==='carsi' ? top>1 && top<5 : top>18,'Wrong bridge');
+    }
   }
   const mb = new MB(), tb = new MB('tex');
   const offsets = G.buildDistricts(mb,tb,{first:-1,last:23,L});
   check(offsets.length === 26 && offsets[0] === 0 && offsets.at(-1)*10 === mb.d.length, 'Invalid districts');
   check(offsets.every((v,i) => v%3 === 0 && (!i || v>=offsets[i-1])), 'Invalid drawing range');
   check(mb.d.length*4 < 1024*1024 && mb.d.every(Number.isFinite), 'District mesh budget');
-  check(tb.d.length === 2*12*8 && tb.d.every(Number.isFinite), 'Missing gate panels');
+  check(tb.d.length===0,'Road signs');
   for (let j=0; j<mb.d.length; j+=10) {
     check(Math.abs(mb.d[j]) > 3.8 || mb.d[j+1] >= 5.2, 'Low scenery in a lane');
   }
@@ -86,7 +75,7 @@
   if (G.X) {
     const {gl,lit} = G.X, D = G.districts;
     check([D.mesh,D.signs,D.sea,D.boat].every(m => gl.isBuffer(m.b)), 'Missing district buffers');
-    check(gl.isTexture(G.districtTexture), 'Gate texture');
+    check(D.signs.n<=18*L.venues.length,'Venue atlas');
     check(gl.getUniform(lit.p,lit.u.uWave).every(x => x===0), 'Wave effect leaked');
     check(gl.getError() === gl.NO_ERROR, 'District WebGL error');
   }
@@ -107,7 +96,7 @@
       labels++;
       draw(...args);
     };
-    for (const d of [44,96,L.coast.pier,L.gates[1].d,L.stalls[0].d,800]) {
+    for (const d of [44,96,L.coast.pier,L.coast.a+10,L.stalls[0].d,800]) {
       g.clearRect(0,0,w,360);
       sim.drawDistricts2d(w,360,rw,180+d*9,9);
       const marked = (x,y,a,b) => g.getImageData(x,y,a,b).data.some(Boolean);
@@ -115,7 +104,7 @@
       check(marked(0,0,w,360) === (d !== 800), 'Scenery outside district');
       if (d === L.coast.pier) check(!marked(0,124,w,112), '2D pier closed');
     }
-    check(labels >= 2, 'Missing 2D gate labels');
+    check(labels===0,'Unexpected 2D signs');
   }
   return true;
 }

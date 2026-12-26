@@ -11,7 +11,10 @@
     check(JSON.stringify(base)===before && L.cross===base.cross,'Shared layout changed');
     const ranges=[[L.coast.b,L.market.a],[L.tunnel.b,L.bridge.a],[L.bridge.b,L.center.a]];
     if (practice.includes(seed)) check(L.venues.length===3,'Missing practice venue '+seed);
-    if (seed===184 || seed===414) check(L.venues.length<3,'Missing short street fallback');
+    if (seed===184 || seed===414) {
+      const narrow=G.neighborhoods({...L,side:L.side.map(row=>row.map(b=>({...b,w:5})))});
+      check(!narrow.venues.length,'Missing short street fallback');
+    }
     const fronts=G.frontList(L);
     for (const {s,kind,mount,d,w} of L.venues) {
       const [a,b]=ranges[kind];
@@ -22,7 +25,7 @@
       check(L.cross.every(c=>d>=c+7.2 || d+w<=c-7.2),'Blocked intersection');
       check(L.lamps.every(l=>l.s!==s || Math.abs(l.d-mount)>=1),'Lamp through sign');
       check(L.trees.every(t=>t.s!==s || t.d<=d-1.7*t.h || t.d>=d+w+1.7*t.h),'Tree through awning');
-      check([250,500,750,...L.labels.map(l=>l.d)].every(g=>Math.abs(g-mount)>=3),'Hidden gate');
+      check([250,500,750].every(g=>Math.abs(g-mount)>=3),'Hidden gate');
     }
     for (const {d,s} of L.murals) {
       check(L.side[s].some(p=>p.d===d) && L.cross.every(c=>Math.abs(c-d)>=7.29),'Floating mural');

@@ -20,6 +20,7 @@ export function practiceRoutes(KY) {
       return tracks.get(track);
     },
     seed(round) { return current.seeds[round-1]; },
+    timeOfDay(round) { return (current.id==='sahil' ? [0,2,1] : [2,1,0])[round-1]; },
     lock() { locked=true; },
     restart() { locked=false; },
     mount(panel,refresh) {

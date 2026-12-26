@@ -24,17 +24,16 @@
       check(Math.abs(mb.d[k]) > 4.8 && Math.abs(mb.d[k]) <= 6.7, 'Geometry outside sidewalk');
       check([mb.d[k+6],mb.d[k+7]].every(t => t >= 0 && t <= 1), 'Invalid atlas coordinates');
     }
-    if (y > 4 && Math.abs(x2-x) > 1) {
-      check((x2-x)*nz > 0, 'Reversed sign');
-      check(L.trees.every(t => t.s !== Number(x>0) || Math.abs(t.d+z) > 1.7*t.h), 'Sign inside tree');
-      if (nz > 0) signs.push(Math.floor(u*16) + 16*Math.floor(v*8));
+    if (y>3) {
+      check(nx*x<0 && Math.abs(x)>6.4 && y<4.1,'Projecting sign');
+      signs.push(Math.floor(u*8)+8*Math.floor(v*16));
     }
     if (y < 3) {
       check(nx*x < 0 && Math.sign(x2 || x) === Math.sign(x), 'Window faces away from street');
       if (u >= .75) { if (y < .2) shopDoors++; else homeDoors++; }
     }
   }
-  check(signs.join() === '26,5,3', 'Wrong shop pictogram or blocked mounting');
+  check(signs.join() === '26,5,3,1', 'Wrong shop fascia');
   check(shopDoors === 4 && homeDoors === 1, 'Store or apartment entrance missing');
 
   const sheet = G.makeFrontArt();
@@ -42,11 +41,11 @@
   const art = sheet.getContext('2d').getImageData(0,0,1024,128).data;
   for (let n=0; n<32; n++) {
     let ink = 0;
-    for (let y=10; y<54; y++) for (let x=10; x<54; x++) {
-      const i = 4*((Math.floor(n/16)*64+y)*1024+(n%16)*64+x);
-      if (art[i]>235 && art[i+1]>230 && art[i+2]>215) ink++;
+    for (let y=4; y<28; y++) for (let x=4; x<124; x++) {
+      const i = 4*((Math.floor(n/8)*32+y)*1024+(n%8)*128+x);
+      if (art[i]>185 && art[i+1]>170 && art[i+2]>150) ink++;
     }
-    check(ink > 100, 'Missing pictogram ' + n);
+    check(ink > 25, 'Missing lettering ' + n);
   }
   if (G.X) {
     const gl = G.X.gl, {mesh,offsets} = G.fronts;

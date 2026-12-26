@@ -90,10 +90,10 @@ def play(browser,data,version,preview):
           const {G:g,KY}=game._dbg(), bazaar=id==='carsi', L=g.world.L;
           return g.course.id===id && g.cuts.gates.length===2 && g.cuts===routes.shortcuts(g.track) && g.track.seed===view.seed && view.seed===(bazaar?608:124)
             && JSON.stringify(g.track)===JSON.stringify(KY.track(view.seed))
-            && g.rainOn && !g.started && g.me.d===0 && bots.every(d=>d.r.t===0)
+            && g.rainOn===bazaar && view.tod===(bazaar?2:0) && !g.started && g.me.d===0 && bots.every(d=>d.r.t===0)
             && g.recordKey==='kuryeYarisi:personal:v1'+(bazaar?':carsi':'')
-            && L.gates[0].i===+bazaar && L.coast.pier===L.cross[+bazaar]
-            && (bazaar ? L.market.b<L.coast.a : L.coast.b<L.market.a);
+            && !L.gates
+            && (bazaar ? L.bazaar && !L.boats.length && L.stalls.length && L.market.b===440 : L.shore && L.coast.b>=387 && !L.stalls.length && L.boats.length>8);
         }""",course)
     print('OK practice course selection, scene, weather and reset')
     page.tap('.ky-start button')

@@ -9,8 +9,8 @@ async () => {
       const cues=route.districtCues(L), ferry=cues.find(q=>q.kind==='ferry');
       const stalls=cues.filter(q=>q.kind==='stall');
       check(JSON.stringify(L)===before,'Mutated scenery');
-      check(ferry.d===L.coast.pier-9 && ferry.side===-1,'Harbour position');
-      check(stalls.length>0 && (ferry.d<stalls[0].d)===(id==='sahil'),'Wrong course order');
+      check(id==='sahil' ? ferry?.d===L.coast.pier-9 && ferry.side===-1 : !ferry,'Harbour position');
+      check(!!stalls.length===(id==='carsi'),'Wrong course order');
       check(stalls.every((q,i)=>L.stalls.some(p=>p.d===q.d && (p.s?1:-1)===q.side) &&
         (!i || q.d-stalls[i-1].d>=52)),'Crowded market');
       check(cues.every((q,i)=>!i || q.d>cues[i-1].d),'Unsorted or duplicate cues');

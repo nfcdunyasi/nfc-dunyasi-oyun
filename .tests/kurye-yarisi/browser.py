@@ -187,7 +187,7 @@ def run(browser):
     assert not page.locator('[data-course]').count()
     assert page.evaluate("""()=>{
         const g=games['kurye-yarisi']._dbg().G;
-        return !g.course && !g.cuts && g.world.L.gates[0].i===0 && g.track.seed===g.view.seed;
+        return !g.course && !g.cuts && !g.world.L.gates && g.track.seed===g.view.seed;
     }""")
     page.wait_for_function("""['ready', 'controls', 'hud', 'results'].every(key =>
         document.querySelector(`#ky.ky-courier link[href*="/kuryeYarisi/${key}.css?"]`)?.sheet)""")
@@ -310,7 +310,7 @@ def run(browser):
     triangles = page.evaluate(Path(__file__).with_name('street.js').read_text())
     print('OK roads, junctions, scrolling, start and finish,', triangles, 'triangles')
     assert page.evaluate(Path(__file__).with_name('fronts.js').read_text())
-    print('OK storefronts, split shops, 32 pictograms, tree clearance and 2D canopies')
+    print('OK storefronts, split shops, 32 painted fascias and 2D canopies')
     assert page.evaluate(Path(__file__).with_name('districts.js').read_text())
     assert page.evaluate(Path(__file__).with_name('neighborhoods.js').read_text())
     print('OK 65 street layouts, venue clearance, murals, sign atlas, five 2D widths')
@@ -318,7 +318,7 @@ def run(browser):
     print('OK gulls, moving lanterns, clock, road clearance and reduced motion')
     assert page.evaluate(Path(__file__).with_name('landmarks.js').read_text())
     print('OK tunnel, bridge, clock square, rain exclusion and road clearance')
-    print('OK coast and bazaar, route integrity, gate clearance, boat motion and rendering state')
+    print('OK coast and bazaar, route integrity, road clearance, boat motion and rendering state')
     assert page.evaluate(Path(__file__).with_name('daylight.js').read_text())
     print('OK daylight, shadow direction, tunnel transitions and headlight alignment')
     levels = page.evaluate(Path(__file__).with_name('audio.js').read_text())
